@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>改进与纠正措施 · 中医院肿瘤数据登记系统 数据质量控制平台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="act">
+
+<!-- ===== APP SHELL · NAV（各页逐字一致，勿改） ===== -->
+<aside class="app-nav">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <div class="brand-t">肿瘤数据登记系统</div>
+      <div class="brand-s">DATA QUALITY CONTROL</div>
+    </div>
+  </div>
+  <div class="nav-sec">质量控制</div>
+  <nav class="nav-list">
+    <a class="nav-item" data-nav="overview" href="index.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>质控总览</a>
+    <a class="nav-item" data-nav="pdca" href="pdca.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>PDCA 质控闭环</a>
+    <a class="nav-item" data-nav="rules" href="rules.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>校验规则库<span class="badge">496</span></a>
+    <a class="nav-item" data-nav="check" href="check.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>质控执行与异常<span class="badge">12</span></a>
+    <a class="nav-item" data-nav="act" href="act.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.2 9.2a2.1 2.1 0 0 1-3-3z"/><path d="M19.7 11.3 22 9a5.5 5.5 0 0 0-7-7l2.3 2.3"/></svg>改进与纠正措施</a>
+    <a class="nav-item" data-nav="report" href="report.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>质控报告中心</a>
+  </nav>
+  <div class="nav-foot">
+    <div class="nav-user">
+      <div class="nav-ava">刘</div>
+      <div><b>刘倩</b><span>数据管理组 · 质控负责人</span></div>
+    </div>
+  </div>
+</aside>
+
+<div class="app-body">
+  <header class="app-top">
+    <button class="btn btn-ghost btn-sm" id="navToggle" aria-label="菜单"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+    <div class="crumb"><span class="crumb-cur">数据质量控制</span></div>
+    <div class="top-t">质控总览</div>
+    <div class="top-sub">数据质量实时看板</div>
+    <div class="top-right">
+      <span class="pill-live"><i class="dot-live"></i>规则引擎运行中</span>
+      <button class="btn btn-sm" onclick="demoTip('已刷新实时数据')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>刷新</button>
+    </div>
+  </header>
+  <!-- ===== /APP SHELL ===== -->
+
+  <main class="app-content">
+
+    <div class="page-hd">
+      <div>
+        <h1>ACT 改进与纠正措施</h1>
+        <p>数据质疑（Query）管理 · 数据修正与审计追踪 · 根因分析 · 规则库版本迭代 —— 形成「发现问题 → 分析原因 → 制定措施 → 验证效果」的完整闭环</p>
+      </div>
+      <div class="hd-actions">
+        <button class="btn" onclick="demoTip('已导出 CAPA 纠正预防措施台账（演示）')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>导出 CAPA 台账</button>
+        <a class="btn btn-primary" href="pdca.html#A"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>回到 PDCA 闭环</a>
+      </div>
+    </div>
+
+    <!-- Query 三级分级 -->
+    <div class="grid g3" id="qlRow"></div>
+
+    <!-- Query 台账 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3>数据质疑（Query）处理台账</h3>
+        <div class="right flex gap8">
+          <div class="seg" id="qSeg"></div>
+          <button class="btn btn-sm btn-primary" onclick="demoTip('已新建 Query 并派发至录入责任人')">新建 Query</button>
+        </div>
+      </div>
+      <div class="card-bd tight">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:100px">Query 编号</th><th style="width:66px">级别</th><th>质疑内容</th><th style="width:88px">患者</th><th style="width:70px">责任人</th><th style="width:82px">发起</th><th style="width:100px">剩余时限</th><th style="width:88px">状态</th></tr></thead>
+            <tbody id="qTbl"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-ft"><span class="sub" id="qFt"></span><span class="right sub">点击任意行查看质疑详情与回复记录</span></div>
+    </div>
+
+    <!-- 根因分析 -->
+    <div class="grid g-2-1 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3>根因分析（Root Cause Analysis）与纠正预防措施</h3>
+          <div class="right sub">统计周期：2026-08-08 ~ 2026-09-07</div>
+        </div>
+        <div class="card-bd tight">
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>问题根因</th><th style="width:64px">类型</th><th style="width:120px">占比</th><th>纠正 / 预防措施</th><th style="width:70px">责任人</th><th style="width:82px">完成期限</th><th style="width:78px">状态</th></tr></thead>
+              <tbody id="rcTbl"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card-ft"><span class="sub">系统性问题优先回流至 PLAN 阶段修订标准与流程；偶发问题通过培训与提示语优化解决</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><h3>改进措施成效</h3></div>
+        <div class="card-bd" id="effBox"></div>
+      </div>
+    </div>
+
+    <!-- 审计追踪 + 规则版本 -->
+    <div class="grid g-3-2 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3>数据修正审计追踪</h3>
+          <div class="right"><span class="tag tag-brand">21 CFR Part 11 合规留痕</span></div>
+        </div>
+        <div class="card-bd tight">
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th style="width:112px">修改时间</th><th style="width:66px">操作人</th><th style="width:84px">患者</th><th>字段与变更</th><th>修改理由</th><th style="width:66px">审核人</th><th style="width:64px">签名</th></tr></thead>
+              <tbody id="auTbl"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card-ft"><span class="sub">审计日志只增不改不删，保留期 ≥ 研究结束后 10 年，支持按患者 / 字段 / 时间维度追溯</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <h3>校验规则库版本迭代</h3>
+          <div class="right"><a class="btn btn-sm" href="rules.html">规则库</a></div>
+        </div>
+        <div class="card-bd" id="verBox"></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Query 详情弹窗 -->
+<div class="modal-mask" id="mQ">
+  <div class="modal wide">
+    <div class="modal-hd">
+      <h3 id="mqT">Query 详情</h3>
+      <button class="x" onclick="closeModal('mQ')">×</button>
+    </div>
+    <div class="modal-bd" id="mqBd"></div>
+    <div class="modal-ft">
+      <button class="btn" onclick="closeModal('mQ')">关闭</button>
+      <button class="btn" onclick="demoTip('已催办，通知已发送至责任人')">催办</button>
+      <button class="btn btn-primary" onclick="closeModal('mQ');demoTip('Query 已审核关闭，纳入解决率统计')">审核并关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+let QL = '';
+/* QUERIES.level 为中文级别，QUERY_LEVELS.key 为英文键，此处做映射 */
+const QMAP = { '紧急':'urgent', '重要':'major', '一般':'minor' };
+function qlOf(lv){ return QUERY_LEVELS.find(x=>x.key===QMAP[lv]) || QUERY_LEVELS[2]; }
+
+function renderQL(){
+  document.getElementById('qlRow').innerHTML = QUERY_LEVELS.map(q=>`
+    <div class="card reveal" style="border-top:3px solid ${q.color}">
+      <div class="card-bd">
+        <div class="flex between">
+          <div><b style="font-size:14.5px;color:${q.color}">${q.name}</b>
+            <div class="sub" style="margin-top:3px">响应时限 ${q.sla} · ${q.scope}</div></div>
+          <div style="text-align:right"><span class="numf" style="font-size:22px;font-weight:700;color:${q.color}" data-count="${q.open}">0</span>
+            <span class="sub" style="font-size:12px"> / ${q.total} 未闭环</span></div>
+        </div>
+        <div class="flex between mt16" style="font-size:12.5px"><span class="muted">按时解决率</span><span><b class="numf">${q.actual}%</b> <span class="sub">目标 ${q.target}%</span></span></div>
+        <div class="bar mt8"><i class="bar-fill" style="width:${q.actual}%;background:${q.actual>=q.target?'var(--ok)':q.color}"></i></div>
+      </div>
+    </div>`).join('');
+}
+
+function renderSeg(){
+  const arr = [['','全部'],['紧急','紧急'],['重要','重要'],['一般','一般']];
+  document.getElementById('qSeg').innerHTML = arr.map(([k,n])=>
+    `<button class="seg-item${QL===k?' active':''}" onclick="QL='${k}';renderSeg();renderQ()">${n}</button>`).join('');
+}
+
+function renderQ(){
+  const list = QUERIES.filter(q=>!QL||q.level===QL);
+  document.getElementById('qTbl').innerHTML = list.length ? list.map(q=>{
+    const L = qlOf(q.level);
+    const over = q.left.indexOf('超期')>=0;
+    return `<tr class="clickable" onclick="openQ('${q.id}')">
+      <td class="mono">${q.id}</td>
+      <td><span class="tag" style="background:${L.color}1A;color:${L.color}">${q.level}</span></td>
+      <td>${q.title}<div class="sub" style="font-size:11.5px">关联：${q.ref}</div></td>
+      <td class="mono">${q.patient}</td>
+      <td>${q.owner}</td>
+      <td class="mono sub">${q.created}</td>
+      <td style="color:${over?'var(--danger)':q.status==='已关闭'?'var(--text-mute)':'var(--text)'};font-weight:${over?'600':'400'}">${q.left}</td>
+      <td>${statusTag(q.status)}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="8" class="tbl-empty">没有匹配的 Query 记录</td></tr>`;
+  const open = list.filter(q=>q.status!=='已关闭').length;
+  document.getElementById('qFt').innerHTML = `共 <b>${list.length}</b> 条 Query · 未闭环 <b style="color:var(--warn)">${open}</b> 条 · 整体按时解决率 <b>95.7%</b>`;
+}
+
+function openQ(id){
+  const q = QUERIES.find(x=>x.id===id);
+  const L = qlOf(q.level);
+  document.getElementById('mqT').innerHTML = `<span class="mono">${q.id}</span> · ${q.title}`;
+  document.getElementById('mqBd').innerHTML = `
+    <div class="grid g4">
+      <div><div class="sub">质疑级别</div><div class="mt8"><span class="tag" style="background:${L.color}1A;color:${L.color}">${L.name}</span></div></div>
+      <div><div class="sub">患者编号</div><div class="mt8"><b class="mono">${q.patient}</b></div></div>
+      <div><div class="sub">响应时限</div><div class="mt8"><b>${L.sla}</b></div></div>
+      <div><div class="sub">当前状态</div><div class="mt8">${statusTag(q.status)}</div></div>
+    </div>
+    <div class="divider"></div>
+    <div class="sec-t">质疑内容</div>
+    <div class="codebox mt8">关联异常：${q.ref}
+质疑描述：${q.title}
+发起时间：${q.created}
+应答期限：${q.due}（${q.left}）
+责任人：${q.owner}</div>
+    <div class="sec-t mt16">处理时间线</div>
+    <div class="mt8">
+      ${[['系统自动发现异常并命中规则', q.created+' 02:14', true],
+         ['数据管理员审核后派发 Query', q.created+' 09:05', true],
+         ['责任人核对源数据并回复', q.status==='待回复'?'待处理':q.created+' 15:30', q.status!=='待回复'],
+         ['数据管理员审核回复并关闭', q.status==='已关闭'?q.due+' 10:20':'待处理', q.status==='已关闭']]
+        .map(([t,d,ok])=>`<div class="flex gap12" style="align-items:flex-start;margin-bottom:11px">
+          <span style="flex:none;width:8px;height:8px;border-radius:50%;margin-top:6px;background:${ok?'var(--ok)':'var(--border-strong)'}"></span>
+          <div><div style="font-size:13px">${t}</div><div class="sub mono" style="font-size:11.5px">${d}</div></div></div>`).join('')}
+    </div>
+    <div class="note mt16">质疑闭环要求：${L.scope}，按时解决率目标 ${L.target}%，当前实际 ${L.actual}%。所有回复与修正均记入审计追踪。</div>`;
+  openModal('mQ');
+}
+
+function pageInit(){
+  renderQL(); renderSeg(); renderQ();
+
+  document.getElementById('rcTbl').innerHTML = ROOTCAUSE.map(r=>`
+    <tr>
+      <td><b>${r.cat}</b><div class="sub" style="font-size:11.5px">近 30 日 ${r.n} 条 · ${r.repeat}</div></td>
+      <td><span class="tag ${r.type==='系统性'?'tag-danger':r.type==='外部'?'tag-warn':'tag-info'}">${r.type}</span></td>
+      <td><div class="flex between" style="font-size:12.5px"><span class="numf">${r.pct}%</span></div>
+        <div class="bar thin mt8"><i class="bar-fill" style="width:${r.pct*2.2}%;background:${r.type==='系统性'?'var(--danger)':'var(--brand)'}"></i></div></td>
+      <td>${r.action}</td>
+      <td>${r.owner}</td>
+      <td class="mono sub">${r.due}</td>
+      <td>${statusTag(r.state)}</td>
+    </tr>`).join('');
+
+  const eff = [
+    {n:'月度异常触发量', a:'186 条', b:'127 条', p:-31.7},
+    {n:'必填字段缺失率', a:'2.9%', b:'1.6%', p:-44.8},
+    {n:'Query 平均闭环时长', a:'3.4 天', b:'2.1 天', p:-38.2},
+    {n:'规则误报率', a:'4.0%', b:'3.2%', p:-20.0},
+    {n:'数据完整性', a:'97.1%', b:'98.4%', p:+1.3}
+  ];
+  document.getElementById('effBox').innerHTML = eff.map(e=>`
+    <div class="stat-row"><span style="font-size:12.8px">${e.n}</span>
+      <span><span class="sub mono">${e.a}</span> <span class="muted">→</span> <b class="mono">${e.b}</b>
+      <span class="tag ${e.p<0?'tag-ok':'tag-ok'}" style="margin-left:6px">${e.p>0?'+':''}${e.p}%</span></span></div>`).join('')
+    + `<div class="divider"></div><div class="note">改进措施实施后连续 3 个月各项指标持续向好，本轮闭环措施判定为<b>有效</b>，纳入标准作业流程（SOP v2.3）固化。</div>
+    <div class="mt16"><a class="btn btn-sm btn-primary" href="report.html">生成改进成效报告</a></div>`;
+
+  document.getElementById('auTbl').innerHTML = AUDITS.map(a=>`
+    <tr>
+      <td class="mono sub" style="font-size:11.8px">${a.time}</td>
+      <td style="font-size:12.2px">${a.who}</td>
+      <td class="mono" style="font-size:12px">${a.patient}</td>
+      <td><b class="mono" style="font-size:12.4px">${a.field}</b>
+        <div class="sub" style="font-size:11.6px;margin-top:2px"><span style="text-decoration:line-through">${a.from}</span> <span class="muted">→</span> <span style="color:var(--ok)">${a.to}</span></div></td>
+      <td class="sub" style="font-size:12px">${a.why}</td>
+      <td style="font-size:12.2px">${a.approver}</td>
+      <td><span class="tag tag-ok">${a.sign}</span></td>
+    </tr>`).join('');
+
+  document.getElementById('verBox').innerHTML = RULE_VERSIONS.map(v=>`
+    <div class="reveal" style="border-left:2px solid ${v.state==='生产'?'var(--ok)':v.state==='灰度中'?'var(--warn)':'var(--border-strong)'};padding:0 0 0 12px;margin-bottom:14px">
+      <div class="flex between"><b class="mono" style="font-size:13.5px">${v.ver}</b>${statusTag(v.state)}</div>
+      <div class="sub mono" style="font-size:11.5px;margin-top:2px">${v.date} · ${v.by}</div>
+      <div class="flex gap8 mt8" style="font-size:11.8px">
+        <span class="tag tag-ok">新增 ${v.add}</span><span class="tag tag-info">修订 ${v.mod}</span><span class="tag tag-mute">停用 ${v.off}</span>
+      </div>
+      <div class="sub mt8" style="line-height:1.65">${v.note}</div>
+    </div>`).join('') + `<div class="divider"></div>
+    <button class="btn btn-sm" onclick="demoTip('已提交新版本规则发布申请，进入灰度验证')">提交新版本</button>`;
+
+  initCount(); initBars(); initReveal();
+}
+</script>
+</body>
+</html>

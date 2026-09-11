@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 肿瘤专科</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="onco" data-title="肿瘤专科" data-crumb="肿瘤专科">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div class="page-head">
+    <div class="eyebrow">定位维度 D-02 · 肿瘤专科</div>
+    <h1>TNM 分期 · 疗效评价 · 生存随访全周期覆盖</h1>
+    <p>以 ICD-O-3 肿瘤形态学编码与 RECIST 1.1 实体瘤疗效评价标准为基准，贯通诊断分期、治疗应答与生存随访三段链路，实现全周期数据可追溯、可评价。</p>
+  </div>
+
+  <!-- ===== 01 关键指标 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <h2>关键指标</h2>
+      <span class="sh-sub">统计周期 · 2026 年 8 月</span>
+      <div class="sh-right">
+        <span class="tag tag-blue tag-mono">ICD-O-3</span>
+        <span class="tag tag-blue tag-mono">RECIST 1.1</span>
+      </div>
+    </div>
+    <div class="grid g4" id="onco-kpi"></div>
+  </div>
+
+  <!-- ===== 02 TNM 分期分布矩阵 ===== -->
+  <div class="section" id="sec-02">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <h2>TNM 分期分布矩阵</h2>
+      <span class="sh-sub">TNM 分期三要素完整性 · 规则 COMP-027</span>
+      <div class="sh-right"><button class="btn btn-sm btn-ghost" id="btn-tnm-rule">分期校验说明</button></div>
+    </div>
+    <div class="grid g-2-1">
+      <div class="card">
+        <div class="card-head">
+          <h3>T 分期 × N 分期 病例热力矩阵</h3>
+          <div class="ch-right"><span class="faint mono" id="tnm-total"></span></div>
+        </div>
+        <div class="card-body">
+          <div class="stage-grid" id="tnm-grid"></div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:14px">
+            <span class="faint" style="font-size:11.5px">病例密度</span>
+            <span class="sg-l0" style="padding:2px 12px;border-radius:6px;font-size:11px">低</span>
+            <span class="sg-l1" style="padding:2px 12px;border-radius:6px;font-size:11px">较低</span>
+            <span class="sg-l2" style="padding:2px 12px;border-radius:6px;font-size:11px">中</span>
+            <span class="sg-l3" style="padding:2px 12px;border-radius:6px;font-size:11px">较高</span>
+            <span class="sg-l4" style="padding:2px 12px;border-radius:6px;font-size:11px">高</span>
+            <span class="faint mono" style="margin-left:auto;font-size:11.5px">单位：例</span>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>分期录入质量</h3>
+          <div class="ch-right"><span class="tag tag-amber">N 分期偏弱</span></div>
+        </div>
+        <div class="card-body" id="tnm-side"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 03 癌种覆盖 ===== -->
+  <div class="section" id="sec-03">
+    <div class="section-head">
+      <span class="section-num">03</span>
+      <h2>癌种覆盖与登记质量</h2>
+      <span class="sh-sub">按 ICD-10 部位编码归类的重点癌种</span>
+      <div class="sh-right"><span class="tag tag-gray tag-mono" id="cancer-sum"></span></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h3>重点癌种明细</h3>
+        <div class="ch-right"><button class="btn btn-sm" id="btn-cancer-export">导出登记表</button></div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>癌种</th>
+              <th>ICD 编码</th>
+              <th class="num">在管病例</th>
+              <th style="width:150px">随访完成率</th>
+              <th style="width:150px">疗效评价规范率</th>
+              <th class="nowrap">评级</th>
+            </tr>
+          </thead>
+          <tbody id="cancer-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 04 RECIST 疗效评价 ===== -->
+  <div class="section" id="sec-04">
+    <div class="section-head">
+      <span class="section-num">04</span>
+      <h2>RECIST 1.1 疗效评价分布</h2>
+      <span class="sh-sub">靶病灶径线合理区间 · 规则 ACCU-011</span>
+      <div class="sh-right"><span class="tag tag-green tag-mono" id="orr-tag"></span></div>
+    </div>
+    <div class="grid g-1-2">
+      <div class="card">
+        <div class="card-head"><h3>客观缓解率 ORR</h3></div>
+        <div class="card-body">
+          <div style="display:flex;justify-content:center;margin-bottom:14px" id="recist-donut"></div>
+          <dl class="dl">
+            <dt>评价例数</dt><dd class="mono" id="recist-n"></dd>
+            <dt>疾病控制率</dt><dd class="mono" id="dcr-val"></dd>
+            <dt>评价标准</dt><dd><span class="tag tag-blue tag-mono">RECIST 1.1</span></dd>
+            <dt>复核方式</dt><dd class="muted">影像科双人独立盲态复核</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>应答类别分布</h3>
+          <div class="ch-right"><span class="faint" style="font-size:11.5px">点击类别查看定义</span></div>
+        </div>
+        <div class="card-body" id="recist-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 05 随访完成度 ===== -->
+  <div class="section" id="sec-05">
+    <div class="section-head">
+      <span class="section-num">05</span>
+      <h2>生存随访全周期完成度</h2>
+      <span class="sh-sub">随访记录 30 日内上报 · 规则 TIME-004</span>
+      <div class="sh-right"><span class="tag tag-amber tag-mono">远期随访衰减</span></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h3>随访节点完成情况</h3>
+        <div class="ch-right"><button class="btn btn-sm btn-primary" id="btn-follow-push">推送催办</button></div>
+      </div>
+      <div class="card-body" id="follow-list"></div>
+    </div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+
+  /* — 01 关键指标 — */
+  const kpis = [
+    { label: 'TNM 分期完整率', value: '97.6', unit: '%', icon: 'layers', dir: 'up', trend: '+1.4', foot: 'T/N/M 三要素齐全' },
+    { label: '在管肿瘤病例', value: '28,040', unit: '例', icon: 'users', dir: 'up', trend: '+862', foot: '六大重点癌种合计' },
+    { label: '疗效评价规范率', value: '95.2', unit: '%', icon: 'target', dir: 'up', trend: '+0.9', foot: '符合 RECIST 1.1' },
+    { label: '随访总体完成率', value: '88.5', unit: '%', icon: 'clock', dir: 'down', trend: '-1.2', foot: '12 月节点拖累明显' }
+  ];
+  document.getElementById('onco-kpi').innerHTML = kpis.map(k => `
+    <div class="kpi reveal">
+      <div class="k-label">${ic(k.icon, 14)} ${k.label}</div>
+      <div class="k-val">${k.value} <small>${k.unit}</small></div>
+      <div class="k-foot"><span class="trend-${k.dir}">${k.dir === 'up' ? '↑' : '↓'} ${k.trend}</span> ${k.foot}</div>
+    </div>
+  `).join('');
+
+  /* — 02 TNM 矩阵 — */
+  const TM = M.tnmMatrix;
+  const flat = TM.data.reduce((a, r) => a.concat(r), []);
+  const maxV = Math.max.apply(null, flat);
+  const sumV = flat.reduce((s, v) => s + v, 0);
+  document.getElementById('tnm-total').textContent = '合计 ' + sumV.toLocaleString() + ' 例';
+
+  function lv(v) {
+    const r = v / maxV;
+    if (r >= 0.8) return 'sg-l4';
+    if (r >= 0.6) return 'sg-l3';
+    if (r >= 0.4) return 'sg-l2';
+    if (r >= 0.2) return 'sg-l1';
+    return 'sg-l0';
+  }
+  let gh = '<div class="sg-h"></div>' + TM.tCols.map(c => `<div class="sg-h">${c}</div>`).join('');
+  TM.nRows.forEach((rn, ri) => {
+    gh += `<div class="sg-h">${rn}</div>`;
+    TM.data[ri].forEach((v, ci) => {
+      gh += `<div class="sg-cell ${lv(v)}" data-r="${ri}" data-c="${ci}">${v.toLocaleString()}</div>`;
+    });
+  });
+  const grid = document.getElementById('tnm-grid');
+  grid.innerHTML = gh;
+  grid.addEventListener('click', function (e) {
+    const cell = e.target.closest('.sg-cell');
+    if (!cell) return;
+    const r = +cell.dataset.r, c = +cell.dataset.c, v = TM.data[r][c];
+    window.openModal(TM.tCols[c] + ' × ' + TM.nRows[r] + ' 分期明细',
+      `<dl class="dl">
+        <dt>T 分期</dt><dd class="mono">${TM.tCols[c]}</dd>
+        <dt>N 分期</dt><dd class="mono">${TM.nRows[r]}</dd>
+        <dt>病例数</dt><dd class="mono">${v.toLocaleString()} 例</dd>
+        <dt>占比</dt><dd class="mono">${(v / sumV * 100).toFixed(1)}%</dd>
+        <dt>校验规则</dt><dd><span class="tag tag-blue tag-mono">COMP-027</span> <span class="tag tag-blue tag-mono">CONS-009</span></dd>
+        <dt>数据来源</dt><dd class="muted">肿瘤登记表 × EMR 出院诊断</dd>
+      </dl>`,
+      '<button class="btn" data-close>关闭</button><button class="btn btn-primary" data-close>导出该分组</button>');
+  });
+  document.getElementById('btn-tnm-rule').addEventListener('click', function () {
+    window.toast('分期须同时具备 T、N、M 三要素方可通过 COMP-027 校验');
+  });
+
+  const tnmSide = [
+    { name: 'T 分期填写率', v: 99.1, cls: 'green' },
+    { name: 'N 分期填写率', v: 94.3, cls: 'amber' },
+    { name: 'M 分期填写率', v: 98.4, cls: 'green' },
+    { name: '分期与诊断一致率', v: 92.6, cls: '' },
+    { name: '病理分期回填率', v: 87.2, cls: 'amber' }
+  ];
+  document.getElementById('tnm-side').innerHTML = tnmSide.map(s => `
+    <div style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <span style="font-size:13px">${s.name}</span>
+        <span class="mono" style="font-size:12.5px;color:var(--c-primary-700)">${s.v}%</span>
+      </div>
+      <div class="bar ${s.cls}"><i data-w="${s.v}" style="width:0"></i></div>
+    </div>
+  `).join('');
+
+  /* — 03 癌种覆盖 — */
+  const cSum = M.cancerTypes.reduce((s, x) => s + x.cases, 0);
+  document.getElementById('cancer-sum').textContent = '在管 ' + cSum.toLocaleString() + ' 例';
+  function grade(f, r) {
+    const s = (f + r) / 2;
+    if (s >= 95) return '<span class="tag tag-green">A 级</span>';
+    if (s >= 92) return '<span class="tag tag-blue">B 级</span>';
+    return '<span class="tag tag-amber">C 级</span>';
+  }
+  document.getElementById('cancer-tbody').innerHTML = M.cancerTypes.map(c => `
+    <tr>
+      <td class="dim-name">${c.name}</td>
+      <td><span class="tag tag-gray tag-mono">${c.icd}</span></td>
+      <td class="num">${c.cases.toLocaleString()}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:9px">
+          <div class="bar ${c.follow >= 92 ? 'green' : 'amber'}" style="flex:1"><i data-w="${c.follow}" style="width:0"></i></div>
+          <span class="mono" style="font-size:12px;color:var(--c-primary-700)">${c.follow}%</span>
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:9px">
+          <div class="bar ${c.recist >= 95 ? 'green' : ''}" style="flex:1"><i data-w="${c.recist}" style="width:0"></i></div>
+          <span class="mono" style="font-size:12px;color:var(--c-primary-700)">${c.recist}%</span>
+        </div>
+      </td>
+      <td>${grade(c.follow, c.recist)}</td>
+    </tr>
+  `).join('');
+  document.getElementById('btn-cancer-export').addEventListener('click', function () {
+    window.toast('癌种登记表已加入导出队列（ICD-O-3 编码格式）');
+  });
+
+  /* — 04 RECIST — */
+  const rN = M.recist.reduce((s, x) => s + x.n, 0);
+  const orr = M.recist.filter(x => x.abbr === 'CR' || x.abbr === 'PR').reduce((s, x) => s + x.pct, 0);
+  const dcr = M.recist.filter(x => x.abbr !== 'PD').reduce((s, x) => s + x.pct, 0);
+  document.getElementById('orr-tag').textContent = 'ORR ' + orr.toFixed(1) + '%';
+  document.getElementById('recist-n').textContent = rN.toLocaleString() + ' 例';
+  document.getElementById('dcr-val').textContent = dcr.toFixed(1) + '%';
+  document.getElementById('recist-donut').innerHTML = window.donut(orr, orr.toFixed(1) + '%', 'CR + PR 客观缓解', '#1677cf');
+
+  const RDEF = {
+    CR: '所有靶病灶消失，全部病理淋巴结短径缩小至 10mm 以下，并维持至少 4 周。',
+    PR: '靶病灶径线总和较基线缩小 ≥ 30%，并维持至少 4 周。',
+    SD: '靶病灶变化介于 PR 与 PD 之间，未达缩小或增大的判定阈值。',
+    PD: '靶病灶径线总和较最小值增加 ≥ 20% 且绝对值增加 ≥ 5mm，或出现新病灶。'
+  };
+  document.getElementById('recist-list').innerHTML = M.recist.map(r => `
+    <button class="rule-cat" data-abbr="${r.abbr}" style="margin-bottom:9px">
+      <span class="rc-ico" style="color:${r.color}">${ic('pie-chart', 16)}</span>
+      <span class="rc-main">
+        <b>${r.name}</b>
+        <span>占比 ${r.pct}% · 评价例数 ${r.n.toLocaleString()}</span>
+        <span class="bar" style="display:block;margin-top:6px"><i data-w="${r.pct}" style="width:0;background:${r.color}"></i></span>
+      </span>
+      <span class="rc-num" style="color:${r.color}">${r.pct}%</span>
+    </button>
+  `).join('');
+  document.getElementById('recist-list').addEventListener('click', function (e) {
+    const b = e.target.closest('.rule-cat');
+    if (!b) return;
+    this.querySelectorAll('.rule-cat').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    const a = b.dataset.abbr;
+    const item = M.recist.filter(x => x.abbr === a)[0];
+    window.openModal(item.name + ' · RECIST 1.1 判定标准',
+      `<p style="margin:0 0 14px;font-size:13.5px">${RDEF[a]}</p>
+       <dl class="dl">
+         <dt>缩写</dt><dd><span class="tag tag-blue tag-mono">${item.abbr}</span></dd>
+         <dt>评价例数</dt><dd class="mono">${item.n.toLocaleString()} 例</dd>
+         <dt>占比</dt><dd class="mono">${item.pct}%</dd>
+         <dt>关联规则</dt><dd><span class="tag tag-blue tag-mono">ACCU-011</span></dd>
+       </dl>`,
+      '<button class="btn btn-primary" data-close>知道了</button>');
+  });
+
+  /* — 05 随访完成度 — */
+  document.getElementById('follow-list').innerHTML = M.followStages.map((f, i) => `
+    <div style="margin-bottom:14px">
+      <div style="display:flex;align-items:baseline;gap:9px;margin-bottom:5px">
+        <span class="mono faint" style="font-size:11px">S${String(i + 1).padStart(2, '0')}</span>
+        <span style="font-size:13px;font-weight:500">${f.name}</span>
+        <span class="faint mono" style="font-size:11.5px">${f.done.toLocaleString()} / ${f.total.toLocaleString()}</span>
+        <span class="mono" style="margin-left:auto;font-size:12.5px;color:var(--c-primary-700)">${f.rate}%</span>
+        ${f.rate >= 95 ? '<span class="tag tag-green">达标</span>' : f.rate >= 85 ? '<span class="tag tag-blue">观察</span>' : '<span class="tag tag-amber">预警</span>'}
+      </div>
+      <div class="bar ${f.rate >= 95 ? 'green' : f.rate >= 85 ? '' : 'amber'}"><i data-w="${f.rate}" style="width:0"></i></div>
+    </div>
+  `).join('');
+  document.getElementById('btn-follow-push').addEventListener('click', function () {
+    window.toast('已向随访中心推送 3 个低完成度节点的催办提醒');
+  });
+
+  /* — 驱动动画 — */
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

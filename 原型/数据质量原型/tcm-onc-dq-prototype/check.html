@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>质控执行与异常 · 中医院肿瘤数据登记系统 数据质量控制平台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="check">
+
+<!-- ===== APP SHELL · NAV（各页逐字一致，勿改） ===== -->
+<aside class="app-nav">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <div class="brand-t">肿瘤数据登记系统</div>
+      <div class="brand-s">DATA QUALITY CONTROL</div>
+    </div>
+  </div>
+  <div class="nav-sec">质量控制</div>
+  <nav class="nav-list">
+    <a class="nav-item" data-nav="overview" href="index.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>质控总览</a>
+    <a class="nav-item" data-nav="pdca" href="pdca.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>PDCA 质控闭环</a>
+    <a class="nav-item" data-nav="rules" href="rules.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>校验规则库<span class="badge">496</span></a>
+    <a class="nav-item" data-nav="check" href="check.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>质控执行与异常<span class="badge">12</span></a>
+    <a class="nav-item" data-nav="act" href="act.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.2 9.2a2.1 2.1 0 0 1-3-3z"/><path d="M19.7 11.3 22 9a5.5 5.5 0 0 0-7-7l2.3 2.3"/></svg>改进与纠正措施</a>
+    <a class="nav-item" data-nav="report" href="report.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>质控报告中心</a>
+  </nav>
+  <div class="nav-foot">
+    <div class="nav-user">
+      <div class="nav-ava">刘</div>
+      <div><b>刘倩</b><span>数据管理组 · 质控负责人</span></div>
+    </div>
+  </div>
+</aside>
+
+<div class="app-body">
+  <header class="app-top">
+    <button class="btn btn-ghost btn-sm" id="navToggle" aria-label="菜单"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+    <div class="crumb"><span class="crumb-cur">数据质量控制</span></div>
+    <div class="top-t">质控总览</div>
+    <div class="top-sub">数据质量实时看板</div>
+    <div class="top-right">
+      <span class="pill-live"><i class="dot-live"></i>规则引擎运行中</span>
+      <button class="btn btn-sm" onclick="demoTip('已刷新实时数据')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>刷新</button>
+    </div>
+  </header>
+  <!-- ===== /APP SHELL ===== -->
+
+  <main class="app-content">
+
+    <div class="page-hd">
+      <div>
+        <h1>CHECK 质控执行与异常处理</h1>
+        <p>2026-09-07 · 今日运行 4 个批次、执行规则 496 条 · 命中异常 127 条，已修正 96 条，待处理 12 条</p>
+      </div>
+      <div class="hd-actions">
+        <button class="btn" onclick="demoTip('已启动 SDV 抽样，随机抽取 26.4% 病例')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>发起 SDV 抽核</button>
+        <button class="btn btn-primary" onclick="demoTip('已重新执行全量 496 条规则（演示）')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>重跑全量规则</button>
+      </div>
+    </div>
+
+    <div class="grid g4" id="ckKpi"></div>
+
+    <!-- 今日批次 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3>今日质控执行批次</h3>
+        <div class="right sub">规则引擎 v3.4.0 · 实时校验 + 批量校验 + 增量校验 + 人工核查</div>
+      </div>
+      <div class="card-bd tight">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:112px">批次编号</th><th>批次名称</th><th style="width:88px" class="num">规则数</th><th style="width:96px" class="num">记录数</th><th style="width:80px" class="num">触发</th><th style="width:78px">耗时</th><th style="width:76px">开始</th><th style="width:104px">状态</th></tr></thead>
+            <tbody id="batchTbl"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 异常清单 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3>异常记录清单</h3>
+        <div class="right flex gap8">
+          <div class="seg" id="exSeg"></div>
+          <div class="field"><select class="sel" id="fSt" onchange="renderEx()">
+            <option value="">全部状态</option><option>待处理</option><option>处理中</option><option>已修正</option><option>已关闭</option>
+          </select></div>
+        </div>
+      </div>
+      <div class="card-bd tight">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:104px">异常编号</th><th style="width:96px">患者编号</th><th>异常描述</th><th style="width:72px">级别</th><th style="width:100px">数据来源</th><th style="width:74px">责任人</th><th style="width:82px">状态</th></tr></thead>
+            <tbody id="exTbl"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-ft"><span class="sub" id="exFt"></span><span class="right sub">点击任意行查看异常详情并派发 Query</span></div>
+    </div>
+
+    <!-- SDV + 口径 -->
+    <div class="grid g-2-1 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3>SDV 源数据核查（Source Data Verification）</h3>
+          <div class="right sub">抽核率 26.4% · 目标区间 20% – 30%</div>
+        </div>
+        <div class="card-bd" id="sdvBox"></div>
+        <div class="card-ft"><span class="sub">核查依据：门诊/住院病历、病理报告、影像报告、检验报告、医嘱与用药记录原始凭证</span></div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h3>质控指标口径</h3></div>
+        <div class="card-bd" id="stdBox"></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- 异常详情弹窗 -->
+<div class="modal-mask" id="mEx">
+  <div class="modal wide">
+    <div class="modal-hd">
+      <h3 id="meT">异常详情</h3>
+      <button class="x" onclick="closeModal('mEx')">×</button>
+    </div>
+    <div class="modal-bd" id="meBd"></div>
+    <div class="modal-ft">
+      <button class="btn" onclick="closeModal('mEx')">关闭</button>
+      <button class="btn" onclick="demoTip('已标记为误报，将纳入规则误报率统计')">标记误报</button>
+      <button class="btn btn-primary" onclick="closeModal('mEx');demoTip('Query 已派发至责任人，可在「改进与纠正措施」跟踪')">派发 Query</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+let LV = '';
+
+function renderKpi(){
+  const items = [
+    {lb:'今日触发异常', v:127, u:'条', m:'较昨日下降 11 条', c:'var(--warn)'},
+    {lb:'已修正', v:96, u:'条', m:'当日修正率 75.6%', c:'var(--ok)'},
+    {lb:'待处理', v:12, u:'条', m:'其中严重 2 条需 24h 内闭环', c:'var(--danger)'},
+    {lb:'SDV 已核查', v:339, u:'例', m:'占登记总量 1,284 例的 26.4%', c:'var(--brand)'}
+  ];
+  document.getElementById('ckKpi').innerHTML = items.map(k=>`
+    <div class="card kpi reveal">
+      <div class="kpi-lb">${k.lb}</div>
+      <div class="kpi-num"><span class="numf" data-count="${k.v}" style="color:${k.c}">0</span><span class="kpi-unit">${k.u}</span></div>
+      <div class="kpi-meta"><span class="sub">${k.m}</span></div>
+    </div>`).join('');
+}
+
+function renderBatch(){
+  document.getElementById('batchTbl').innerHTML = BATCHES.map(b=>`
+    <tr>
+      <td class="mono">${b.id}</td>
+      <td><b>${b.name}</b></td>
+      <td class="num numf">${b.rules}</td>
+      <td class="num numf">${b.records.toLocaleString()}</td>
+      <td class="num numf" style="color:${b.trig>0?'var(--warn)':'var(--text-mute)'}">${b.trig}</td>
+      <td class="mono">${b.dur}</td>
+      <td class="mono">${b.start}</td>
+      <td>${statusTag(b.state)}</td>
+    </tr>`).join('');
+}
+
+function renderSeg(){
+  const lvs = ['','严重','重要','一般'];
+  document.getElementById('exSeg').innerHTML = lvs.map(l=>
+    `<button class="seg-item${LV===l?' active':''}" onclick="LV='${l}';renderSeg();renderEx()">${l||'全部级别'}</button>`).join('');
+}
+
+function renderEx(){
+  const st = document.getElementById('fSt').value;
+  const list = EXCEPTIONS.filter(e=>(!LV||e.level===LV)&&(!st||e.status===st));
+  document.getElementById('exTbl').innerHTML = list.length ? list.map(e=>`
+    <tr class="clickable" onclick="openEx('${e.id}')">
+      <td class="mono">${e.id}</td>
+      <td class="mono">${e.patient}</td>
+      <td>${e.msg}<div class="sub" style="font-size:11.5px">${e.rule} · ${dimName(e.dim)} · 字段 ${e.field}</div></td>
+      <td>${levelTag(e.level)}</td>
+      <td class="sub" style="font-size:12px">${e.src}</td>
+      <td>${e.owner}</td>
+      <td>${statusTag(e.status)}</td>
+    </tr>`).join('') : `<tr><td colspan="7" class="tbl-empty">当前筛选条件下没有异常记录</td></tr>`;
+  const open = list.filter(e=>e.status==='待处理'||e.status==='处理中').length;
+  document.getElementById('exFt').innerHTML = `共 <b>${list.length}</b> 条异常 · 未闭环 <b style="color:var(--danger)">${open}</b> 条`;
+}
+
+function openEx(id){
+  const e = EXCEPTIONS.find(x=>x.id===id);
+  const sla = e.level==='严重'?'24 小时':e.level==='重要'?'3 个工作日':'7 个工作日';
+  document.getElementById('meT').innerHTML = `<span class="mono">${e.id}</span> · ${e.msg}`;
+  document.getElementById('meBd').innerHTML = `
+    <div class="grid g4">
+      <div><div class="sub">患者编号</div><div class="mt8"><b class="mono">${e.patient}</b></div></div>
+      <div><div class="sub">质控维度</div><div class="mt8"><span class="tag" style="background:${dimColor(e.dim)}1A;color:${dimColor(e.dim)}">${dimName(e.dim)}</span></div></div>
+      <div><div class="sub">严重级别</div><div class="mt8">${levelTag(e.level)}</div></div>
+      <div><div class="sub">当前状态</div><div class="mt8">${statusTag(e.status)}</div></div>
+    </div>
+    <div class="divider"></div>
+    <div class="sec-t">异常字段与取值</div>
+    <div class="codebox mt8">字段：${e.field}
+当前值：${e.value}
+命中规则：${e.rule}
+发现时间：${e.found}
+数据来源：${e.src}</div>
+    <div class="sec-t mt16">处置要求</div>
+    <div class="dl mt8">
+      <div><span class="k">Query 时限</span><span class="c">${sla}内完成核实与修正</span></div>
+      <div><span class="k">责任人</span><span class="c">${e.owner}</span></div>
+      <div><span class="k">修正方式</span><span class="c">调阅原始病历核对 → 在 eCRF 中修正 → 填写修改理由 → 电子签名留痕</span></div>
+      <div><span class="k">留痕要求</span><span class="c">符合 21 CFR Part 11，记录修改人 / 时间 / 修改前后值 / 修改理由，不可删除</span></div>
+    </div>
+    <div class="note mt16">修正完成后系统将自动重跑该条记录的关联规则；连续 3 次命中同一规则的字段将进入根因分析池，触发规则或流程迭代。</div>
+    <div class="flex gap8 mt16">
+      <a class="btn btn-sm" href="rules.html?dim=${e.dim}">查看该维度规则</a>
+      <a class="btn btn-sm" href="act.html">进入修正台账</a>
+    </div>`;
+  openModal('mEx');
+}
+
+function pageInit(){
+  renderKpi(); renderBatch(); renderSeg(); renderEx();
+
+  const sdv = [
+    {n:'关键疗效变量', pct:100, d:'客观缓解、无进展生存、总生存等主要终点变量 100% 核查'},
+    {n:'安全性变量', pct:100, d:'严重不良事件（SAE）相关字段 100% 核查'},
+    {n:'诊断与分期', pct:42, d:'病理诊断、ICD-O-3 编码、AJCC 第 8 版 TNM 分期抽核'},
+    {n:'治疗记录', pct:30, d:'手术、放疗、化疗、靶向、免疫及中医方剂/针灸记录抽核'},
+    {n:'随访记录', pct:26, d:'随访时间窗、生存状态、复发转移信息抽核'},
+    {n:'一般人口学', pct:15, d:'性别、出生日期、联系方式等基础字段抽核'}
+  ];
+  document.getElementById('sdvBox').innerHTML = sdv.map(s=>`
+    <div class="reveal" style="margin-bottom:13px">
+      <div class="flex between"><span style="font-size:13px"><b>${s.n}</b> <span class="sub">· ${s.d}</span></span><b class="numf" style="font-size:13px">${s.pct}%</b></div>
+      <div class="bar mt8"><i class="bar-fill" style="width:${s.pct}%;background:${s.pct===100?'var(--ok)':'var(--brand)'}"></i></div>
+    </div>`).join('') + `<div class="divider"></div>
+    <div class="grid g3">
+      <div class="stat-row"><span>本月核查病例</span><b class="numf">339 例</b></div>
+      <div class="stat-row"><span>核查发现问题</span><b class="numf" style="color:var(--warn)">41 条</b></div>
+      <div class="stat-row"><span>源数据符合率</span><b class="numf" style="color:var(--ok)">98.8%</b></div>
+    </div>`;
+
+  const std = [
+    {k:'数据完整性', v:'必填字段非空记录数 ÷ 应填记录总数', t:'≥ 98%'},
+    {k:'数据准确性', v:'SDV 核查一致记录数 ÷ 核查记录总数', t:'≥ 99%'},
+    {k:'数据一致性', v:'跨表单/多源取值一致记录数 ÷ 校验记录总数', t:'≥ 97%'},
+    {k:'数据及时性', v:'诊疗发生至录入完成的时间间隔', t:'< 48 小时'},
+    {k:'查询解决率', v:'已关闭 Query 数 ÷ 已派发 Query 总数', t:'≥ 95%'},
+    {k:'严重错误项', v:'严重级别未闭环异常条数', t:'= 0'},
+    {k:'规则误报率', v:'确认为误报的命中数 ÷ 总命中数', t:'≤ 5%'}
+  ];
+  document.getElementById('stdBox').innerHTML = std.map(s=>`
+    <div style="margin-bottom:11px">
+      <div class="flex between"><b style="font-size:13px">${s.k}</b><span class="tag tag-brand">${s.t}</span></div>
+      <div class="sub" style="font-size:11.8px;line-height:1.6;margin-top:3px">${s.v}</div>
+    </div>`).join('') + `<div class="divider"></div>
+    <a class="btn btn-sm" href="report.html">查看质控报告口径说明</a>`;
+
+  initCount(); initBars(); initReveal();
+}
+</script>
+</body>
+</html>

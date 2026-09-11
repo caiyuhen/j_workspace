@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDCA 质控闭环 · 中医院肿瘤数据登记系统 数据质量控制平台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="pdca">
+
+<!-- ===== APP SHELL · NAV（各页逐字一致，勿改） ===== -->
+<aside class="app-nav">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <div class="brand-t">肿瘤数据登记系统</div>
+      <div class="brand-s">DATA QUALITY CONTROL</div>
+    </div>
+  </div>
+  <div class="nav-sec">质量控制</div>
+  <nav class="nav-list">
+    <a class="nav-item" data-nav="overview" href="index.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>质控总览</a>
+    <a class="nav-item" data-nav="pdca" href="pdca.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>PDCA 质控闭环</a>
+    <a class="nav-item" data-nav="rules" href="rules.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>校验规则库<span class="badge">496</span></a>
+    <a class="nav-item" data-nav="check" href="check.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>质控执行与异常<span class="badge">12</span></a>
+    <a class="nav-item" data-nav="act" href="act.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.2 9.2a2.1 2.1 0 0 1-3-3z"/><path d="M19.7 11.3 22 9a5.5 5.5 0 0 0-7-7l2.3 2.3"/></svg>改进与纠正措施</a>
+    <a class="nav-item" data-nav="report" href="report.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>质控报告中心</a>
+  </nav>
+  <div class="nav-foot">
+    <div class="nav-user">
+      <div class="nav-ava">刘</div>
+      <div><b>刘倩</b><span>数据管理组 · 质控负责人</span></div>
+    </div>
+  </div>
+</aside>
+
+<div class="app-body">
+  <header class="app-top">
+    <button class="btn btn-ghost btn-sm" id="navToggle" aria-label="菜单"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+    <div class="crumb"><span class="crumb-cur">数据质量控制</span></div>
+    <div class="top-t">质控总览</div>
+    <div class="top-sub">数据质量实时看板</div>
+    <div class="top-right">
+      <span class="pill-live"><i class="dot-live"></i>规则引擎运行中</span>
+      <button class="btn btn-sm" onclick="demoTip('已刷新实时数据')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>刷新</button>
+    </div>
+  </header>
+  <!-- ===== /APP SHELL ===== -->
+
+  <main class="app-content">
+
+    <div class="page-hd">
+      <div>
+        <h1>PDCA 数据质量控制闭环</h1>
+        <p>计划（Plan）→ 执行（Do）→ 检查（Check）→ 改进（Act）→ 回流计划 · 持续迭代的全生命周期质量管理</p>
+      </div>
+      <div class="hd-actions">
+        <a class="btn" href="report.html">闭环执行报告</a>
+        <button class="btn btn-primary" onclick="demoTip('演示原型：已启动新一轮 PDCA 循环（第 15 轮）')">启动新一轮循环</button>
+      </div>
+    </div>
+
+    <!-- 闭环图 + 阶段详情 -->
+    <div class="grid g-2-1">
+      <div class="card">
+        <div class="card-hd">
+          <h3>质控闭环全景</h3><span class="sub">点击任一阶段查看详情</span>
+          <div class="right"><span class="tag tag-brand">当前第 14 轮 · 进行中</span></div>
+        </div>
+        <div class="card-bd"><div id="cycle"></div></div>
+        <div class="card-ft">闭环回流：ACT 阶段的根因分析结论与规则库新版本，将回流至 PLAN 阶段更新标准体系，形成持续改进螺旋</div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><h3>阶段关键指标</h3></div>
+        <div class="card-bd" id="stageKpi"></div>
+        <div class="card-ft" id="stageOut"></div>
+      </div>
+    </div>
+
+    <!-- 阶段详情面板 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3 id="detailT">PLAN 计划与标准制定</h3>
+        <span class="sub" id="detailS"></span>
+        <div class="right"><div class="seg" id="stageSeg"></div></div>
+      </div>
+      <div class="card-bd" id="detailBd"></div>
+    </div>
+
+    <!-- 阶段 - 动作 - 产出 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3>阶段 · 关键动作 · 交付产出对照表</h3>
+        <div class="right"><button class="btn btn-sm" onclick="demoTip('演示原型：已导出 PDCA 闭环执行清单')">导出清单</button></div>
+      </div>
+      <div class="card-bd tight"><div class="tbl-wrap"><table class="tbl" id="pdcaTbl"></table></div></div>
+    </div>
+
+    <!-- 质量目标 + 回流机制 -->
+    <div class="grid g2 mt16">
+      <div class="card">
+        <div class="card-hd"><h3>闭环质量目标达成</h3><div class="right"><a class="btn btn-sm" href="index.html">实时看板</a></div></div>
+        <div class="card-bd" id="goalBox"></div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h3>本轮闭环回流事项</h3><div class="right"><a class="btn btn-sm" href="act.html">改进措施</a></div></div>
+        <div class="card-bd tight"><div class="tbl-wrap"><table class="tbl" id="backTbl"></table></div></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast"></div>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+let CUR = 'P';
+
+function renderStage(key){
+  CUR = key;
+  const p = PDCA.find(x=>x.key===key);
+
+  /* 环形高亮 */
+  document.querySelectorAll('[data-stage]').forEach(el=>{
+    const on = el.dataset.stage===key;
+    el.style.boxShadow = on ? '0 0 0 3px #fff, 0 0 0 5px '+PDCA.find(x=>x.key===el.dataset.stage).color : 'none';
+    el.style.opacity = on ? '1' : '.82';
+  });
+  document.querySelectorAll('#stageSeg .seg-item').forEach(el=>el.classList.toggle('active', el.dataset.seg===key));
+
+  /* 指标 */
+  document.getElementById('stageKpi').innerHTML = `
+    <div class="flex center gap12" style="margin-bottom:12px">
+      <span style="width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;font-weight:800;font-family:var(--f-num);color:#fff;background:${p.color}">${p.key}</span>
+      <span><b style="font-size:14px">${p.name}</b><span class="kpi-meta" style="display:block">${p.tag}</span></span>
+    </div>
+    <div class="note">${p.summary}</div>
+    ${p.metric.map((m,i)=>`
+      <div class="stat-row" style="justify-content:space-between;padding:11px 0;border-bottom:${i<p.metric.length-1?'1px solid #F0F5FC':'none'}">
+        <span class="sub" style="font-size:13px">${m.k}</span><b class="numf" style="font-size:15px;color:${p.color}">${m.v}</b>
+      </div>`).join('')}`;
+  document.getElementById('stageOut').innerHTML = `阶段产出物：<b>${p.output}</b>`;
+
+  /* 详情 */
+  document.getElementById('detailT').textContent = p.name;
+  document.getElementById('detailS').textContent = p.summary;
+  document.getElementById('detailBd').innerHTML = `
+    <div class="grid g2">
+      ${p.items.map(it=>`
+        <div style="border:1px solid var(--border);border-radius:var(--r-md);padding:13px 14px;background:var(--surface-2)">
+          <div class="flex center gap8" style="margin-bottom:6px">
+            <span style="width:6px;height:6px;border-radius:2px;background:${p.color};display:inline-block"></span>
+            <b style="font-size:13.5px">${it.t}</b>
+          </div>
+          <div class="sub" style="font-size:12.5px;line-height:1.8">${it.d}</div>
+        </div>`).join('')}
+    </div>
+    <div class="divider"></div>
+    <div class="flex center gap12 wrap">
+      <span class="sub">本阶段可跳转：</span>
+      ${stageLinks(p.key)}
+    </div>`;
+  initReveal();
+}
+
+function stageLinks(k){
+  const map = {
+    P:[['查看质量阈值标准','index.html'],['查看规则库版本','act.html']],
+    D:[['查看今日采集批次','check.html'],['查看异常隔离清单','check.html']],
+    C:[['进入 496 条规则库','rules.html'],['查看异常与 SDV','check.html'],['查看质控报告','report.html']],
+    A:[['查询与修正台账','act.html'],['根因分析与规则迭代','act.html']]
+  };
+  return map[k].map(([t,h])=>`<a class="btn btn-sm" href="${h}">${t}</a>`).join('');
+}
+
+function pageInit(){
+  /* --- 闭环环形（SVG 圆周四节点） --- */
+  const R=118, cx=190, cy=176, pos=[[cx,cy-R],[cx+R,cy],[cx,cy+R],[cx-R,cy]];
+  document.getElementById('cycle').innerHTML = `
+  <div style="position:relative;height:352px;max-width:380px;margin:0 auto">
+    <svg viewBox="0 0 380 352" style="position:absolute;inset:0;width:100%;height:100%">
+      <defs>
+        <marker id="ah" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+          <path d="M1 1 L7 4 L1 7 Z" fill="#9CC2FF"/>
+        </marker>
+      </defs>
+      <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#E2EDFF" stroke-width="26"/>
+      <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#2B6CE8" stroke-width="26" stroke-opacity=".10"
+              stroke-dasharray="${2*Math.PI*R*0.75} ${2*Math.PI*R}" transform="rotate(-90 ${cx} ${cy})" stroke-linecap="round"/>
+      ${[0,1,2,3].map(i=>{
+        const a0=(-90+i*90+22)*Math.PI/180, a1=(-90+(i+1)*90-22)*Math.PI/180;
+        return `<path d="M${cx+R*Math.cos(a0)},${cy+R*Math.sin(a0)} A${R},${R} 0 0 1 ${cx+R*Math.cos(a1)},${cy+R*Math.sin(a1)}"
+                fill="none" stroke="#9CC2FF" stroke-width="1.6" marker-end="url(#ah)"/>`}).join('')}
+      <circle cx="${cx}" cy="${cy}" r="58" fill="#F2F7FF" stroke="#C7DCFF"/>
+      <text x="${cx}" y="${cy-8}" text-anchor="middle" font-size="15" font-weight="700" fill="#14233D">PDCA</text>
+      <text x="${cx}" y="${cy+10}" text-anchor="middle" font-size="11" fill="#64748B">持续改进闭环</text>
+      <text x="${cx}" y="${cy+28}" text-anchor="middle" font-size="11" font-weight="700" fill="#2B6CE8">第 14 轮</text>
+    </svg>
+    ${PDCA.map((p,i)=>`
+      <button data-stage="${p.key}" onclick="renderStage('${p.key}')" title="${p.name}"
+        style="position:absolute;left:${pos[i][0]/380*100}%;top:${pos[i][1]/352*100}%;transform:translate(-50%,-50%);
+        width:78px;height:78px;border-radius:50%;border:none;cursor:pointer;background:${p.color};color:#fff;
+        display:grid;place-items:center;line-height:1.25;transition:.2s">
+        <span style="font-family:var(--f-num);font-size:22px;font-weight:800">${p.key}</span>
+        <span style="font-size:11px;opacity:.92">${p.name.split(' ')[0]}</span>
+      </button>`).join('')}
+  </div>`;
+
+  /* --- 阶段切换段控 --- */
+  document.getElementById('stageSeg').innerHTML = PDCA.map(p=>
+    `<button class="seg-item" data-seg="${p.key}" onclick="renderStage('${p.key}')">${p.key} · ${p.tag}</button>`).join('');
+
+  /* --- 对照表 --- */
+  document.getElementById('pdcaTbl').innerHTML = `
+    <thead><tr><th style="width:78px">阶段</th><th style="width:190px">阶段名称</th><th>关键动作</th><th style="width:250px">交付产出</th><th style="width:110px">状态</th></tr></thead>
+    <tbody>${PDCA.map((p,i)=>`<tr class="clickable" onclick="renderStage('${p.key}');location.hash='${p.key}'">
+      <td><span class="tag" style="background:${p.color}14;color:${p.color};border-color:${p.color}33">${p.key}</span></td>
+      <td><b>${p.name}</b><div class="kpi-meta">${p.tag}</div></td>
+      <td><div class="sub" style="font-size:12.5px;line-height:1.9">${p.items.map(it=>'· '+it.t).join('<br>')}</div></td>
+      <td class="sub" style="font-size:12.5px">${p.output}</td>
+      <td>${i<3?'<span class="tag tag-ok">已完成</span>':'<span class="tag tag-warn">进行中</span>'}</td>
+    </tr>`).join('')}</tbody>`;
+
+  /* --- 质量目标 --- */
+  const goals = [
+    { n:'数据完整性', t:98, v:KPI.completeness.value },
+    { n:'数据准确性', t:99, v:KPI.accuracy.value },
+    { n:'数据一致性', t:97, v:KPI.consistency.value },
+    { n:'查询解决率', t:95, v:95.7 },
+    { n:'及时性达标率', t:95, v:KPI.timeliness.value }
+  ];
+  document.getElementById('goalBox').innerHTML = goals.map((g,i)=>`
+    <div style="padding:${i?'11px':'0'} 0 11px;border-bottom:${i<goals.length-1?'1px solid #F0F5FC':'none'}">
+      <div class="flex between center">
+        <span style="font-size:13px;font-weight:600">${g.n}</span>
+        <span class="stat-row"><b class="numf" style="color:var(--ok)">${g.v}%</b><span class="sub">/ 目标 ${g.t}%</span></span>
+      </div>
+      <div class="bar"><div class="bar-fill" data-w="${g.v}"></div></div>
+    </div>`).join('');
+
+  /* --- 回流事项 --- */
+  document.getElementById('backTbl').innerHTML = `
+    <thead><tr><th>回流事项</th><th>来源</th><th>去向阶段</th><th>状态</th></tr></thead>
+    <tbody>${ROOTCAUSE.map(r=>`<tr class="clickable" onclick="location.href='act.html'">
+      <td><b>${r.action}</b><div class="kpi-meta">${r.cat} · ${r.type} · 复发率 ${r.repeat}</div></td>
+      <td class="sub">根因分析</td>
+      <td><span class="tag tag-brand">${r.type==='系统性'?'PLAN 标准修订':'DO 采集加固'}</span></td>
+      <td>${statusTag(r.state)}</td>
+    </tr>`).join('')}</tbody>`;
+
+  /* --- 锚点定位 --- */
+  const h = (location.hash||'').replace('#','').toUpperCase();
+  renderStage(['P','D','C','A'].includes(h) ? h : 'P');
+  initCount(); initBars();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 平台总览</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="home" data-title="平台总览" data-crumb="总览">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div class="page-head">
+    <div class="eyebrow">平台总览 · 综合数据驾驶舱</div>
+    <h1>数据质量全景</h1>
+    <p>实时反映中医肿瘤数据质量平台五大定位维度的运行状态与核心指标</p>
+  </div>
+
+  <!-- ===== KPI 栏 ===== -->
+  <div class="grid g4" style="margin-bottom:26px" id="kpi-bar"></div>
+
+  <!-- ===== 五维度卡片 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <h2>系统定位五个维度</h2>
+      <span class="sh-sub">源自「系统定位五个维度」· 页码 05</span>
+      <div class="sh-right"><span class="tag tag-blue tag-mono">综合质量分 90.5</span></div>
+    </div>
+    <div class="grid g5" id="dim-grid"></div>
+  </div>
+
+  <!-- ===== 趋势 + 质量六性 ===== -->
+  <div class="grid g-2-1" style="margin-bottom:26px">
+    <div class="section" id="sec-02">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <h2>综合质量分趋势</h2>
+        <span class="sh-sub">近 30 天</span>
+        <div class="sh-right"><span class="tag tag-mono" style="background:var(--c-primary-50);color:var(--c-primary-700);border-color:var(--c-primary-100)">目标 ≥ 90</span></div>
+      </div>
+      <div class="card" style="padding:16px 18px">
+        <div id="trend-chart" style="height:170px;width:100%"></div>
+      </div>
+    </div>
+    <div class="section" id="sec-03">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <h2>质量六性分析</h2>
+      </div>
+      <div class="card" style="padding:16px 18px" id="quality-axes"></div>
+    </div>
+  </div>
+
+  <!-- ===== 数据管线 + 近期动态 ===== -->
+  <div class="grid g-2-1" style="margin-bottom:26px">
+    <div class="section" id="sec-04">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <h2>数据管线</h2>
+        <span class="sh-sub">实时 ETL 链路</span>
+      </div>
+      <div id="pipeline-view"></div>
+    </div>
+    <div class="section" id="sec-05">
+      <div class="section-head">
+        <span class="section-num">05</span>
+        <h2>近期动态</h2>
+        <div class="sh-right"><span class="tag tag-green tag-mono">实时更新</span></div>
+      </div>
+      <div class="card" style="padding:16px">
+        <div class="timeline" id="recent-timeline"></div>
+      </div>
+    </div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+
+  /* — KPI 栏 — */
+  const kpiIcons = ['pie-chart', 'users', 'alert-triangle', 'shield-check'];
+  document.getElementById('kpi-bar').innerHTML = M.kpis.map((k, i) => `
+    <div class="kpi reveal">
+      <div class="k-label">${ic(kpiIcons[i], 14)} ${k.label}</div>
+      <div class="k-val">${k.value} <small>${k.unit}</small></div>
+      <div class="k-foot"><span class="trend-${k.dir}">${k.dir === 'up' ? '↑' : '↓'} ${k.trend}</span> ${k.foot}</div>
+    </div>
+  `).join('');
+
+  /* — 五维度卡片（点击跳转目标页并定位到对应章节） — */
+  document.getElementById('dim-grid').innerHTML = M.dimensions.map(d => `
+    <a href="${d.href}${d.anchor ? '#' + d.anchor : ''}" class="dim-card reveal" title="进入${d.name} · 定位「${d.anchorLabel || '概览'}」">
+      <div class="dc-idx">${d.idx}</div>
+      <div class="dc-ico">${ic(d.icon, 22)}</div>
+      <h3>${d.name}</h3>
+      <p>${d.desc}</p>
+      <div class="dc-std">${d.std.map(s => `<span class="tag tag-blue tag-mono">${s}</span>`).join('')}</div>
+      <div class="dc-jump">${ic('corner-down-right', 13)}<span>定位「${d.anchorLabel || '概览'}」</span>${ic('arrow-right', 13)}</div>
+    </a>
+  `).join('');
+
+  /* — 30 天趋势 — */
+  document.getElementById('trend-chart').innerHTML = window.lineChart(M.trend30, { w: 640, h: 170, min: 79, max: 100, color: '#1677cf' });
+
+  /* — 质量六性 — */
+  document.getElementById('quality-axes').innerHTML = M.qualityAxes.map(a => `
+    <div style="margin-bottom:12px" class="reveal">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <span style="font-size:13px;font-weight:500">${a.name}</span>
+        <span>
+          <span class="mono" style="color:var(--c-primary-700);font-size:13px">${a.score}</span>
+          <span class="${a.delta.startsWith('+') ? 'trend-up' : 'trend-down'}" style="margin-left:5px;font-size:11.5px">${a.delta}</span>
+          <span class="faint" style="margin-left:6px;font-size:11.5px">${a.issues} 项</span>
+        </span>
+      </div>
+      <div class="bar ${a.level}"><i data-w="${a.score}" style="width:0"></i></div>
+    </div>
+  `).join('');
+
+  /* — 数据管线 — */
+  document.getElementById('pipeline-view').innerHTML = `<div class="pipe">${M.pipeline.map(p => `
+    <div class="pipe-node">
+      <div class="pn-k">${p.k}</div>
+      <b>${p.name}</b>
+      <div class="pn-v">${p.v}</div>
+      <div class="pn-s">${p.s}</div>
+    </div>
+  `).join('')}</div>`;
+
+  /* — 近期动态 — */
+  const events = [
+    { time: '今日 09:24', tag: '稽核', cls: 'hot', text: '日间全量质控稽核完成，扫描 128.4 万条记录，检出 317 项问题' },
+    { time: '今日 07:12', tag: '规则', cls: 'ok', text: '新增「中药方剂与辨证关联校验」规则，规则总数达 496 条' },
+    { time: '昨日 16:45', tag: '工单', cls: 'hot', text: '肿瘤内科「TNM 分期缺失」工单进入整改阶段' },
+    { time: '昨日 14:20', tag: '集成', cls: 'ok', text: 'ePRO 系统完成第 24 批次数据拉取，本月累计 52,300 条' },
+    { time: '昨日 10:08', tag: '合规', cls: 'ok', text: 'CDISC SDTM 3.4 映射方案通过专家评审，字段映射率 96.2%' },
+    { time: '2026-09-05', tag: '闭环', cls: '', text: '上月 PDCA 闭环率 86.4%，较前月提升 3.2 个百分点' }
+  ];
+  const tagCls = { hot: 'red', ok: 'green' };
+  document.getElementById('recent-timeline').innerHTML = events.map(e => `
+    <div class="tl-item ${e.cls}">
+      <b><span class="tag tag-${tagCls[e.cls] || 'gray'}">${e.tag}</span></b>
+      <span>${e.text}</span>
+      <time>${e.time}</time>
+    </div>
+  `).join('');
+
+  /* — 驱动动画 — */
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

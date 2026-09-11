@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedFusion - 医疗多模态数据融合平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans SC', 'sans-serif'],
+                    },
+                    colors: {
+                        medical: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            200: '#bae6fd',
+                            300: '#7dd3fc',
+                            400: '#38bdf8',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            800: '#075985',
+                            900: '#0c4a6e',
+                        },
+                        slate: {
+                            850: '#1e293b',
+                            900: '#0f172a',
+                            950: '#020617',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * { scrollbar-width: thin; scrollbar-color: #cbd5e1 #f1f5f9; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(15, 23, 42, 0.08);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }
+        
+        .fusion-node {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .fusion-node:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(14, 165, 233, 0.15);
+        }
+        
+        .pulse-ring {
+            animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        @keyframes pulse-ring {
+            0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.4); }
+            70% { box-shadow: 0 0 0 10px rgba(14, 165, 233, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
+        }
+        
+        .data-stream {
+            animation: stream-flow 3s linear infinite;
+        }
+        
+        @keyframes stream-flow {
+            0% { stroke-dashoffset: 20; }
+            100% { stroke-dashoffset: 0; }
+        }
+        
+        .fade-in-up {
+            animation: fadeInUp 0.6s ease-out forwards;
+            opacity: 0;
+        }
+        
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .ecg-line {
+            animation: ecg-draw 4s ease-in-out infinite;
+        }
+        
+        @keyframes ecg-draw {
+            0% { stroke-dashoffset: 1000; }
+            50% { stroke-dashoffset: 0; }
+            100% { stroke-dashoffset: -1000; }
+        }
+        
+        .heatmap-cell {
+            transition: all 0.3s ease;
+        }
+        
+        .heatmap-cell:hover {
+            transform: scale(1.1);
+            z-index: 10;
+        }
+        
+        .progress-bar {
+            transition: width 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-700 font-sans antialiased overflow-hidden">
+
+    <!-- 顶部导航栏 -->
+    <header class="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-5 shrink-0">
+        <div class="flex items-center gap-4">
+            <div class="w-8 h-8 bg-medical-600 rounded-lg flex items-center justify-center">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-sm font-semibold text-slate-900 tracking-wide">MedFusion</h1>
+                <p class="text-[10px] text-slate-500">医疗多模态数据融合平台</p>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-6">
+            <div class="flex items-center gap-3 px-4 py-1.5 bg-slate-100/70 rounded-full border border-slate-300">
+                <div class="w-2 h-2 bg-emerald-500 rounded-full pulse-ring"></div>
+                <span class="text-xs text-slate-600">患者: XX</span>
+                <span class="text-slate-400">|</span>
+                <span class="text-xs text-slate-500">328829, 778829</span>
+                <span class="text-slate-400">|</span>
+                <span class="text-xs text-slate-500">ID: 20240724001</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button class="px-3 py-1.5 text-xs bg-medical-600 hover:bg-medical-500 text-white rounded-md transition-colors">开始融合分析</button>
+                <button class="px-3 py-1.5 text-xs bg-slate-100 hover:bg-slate-300 text-slate-600 rounded-md transition-colors border border-slate-300">导出报告</button>
+            </div>
+        </div>
+    </header>
+
+    <div class="flex h-[calc(100vh-56px)]">
+        <!-- 左侧边栏 - 模态选择 -->
+        <aside class="w-16 bg-white border-r border-slate-200 flex flex-col items-center py-4 gap-2 shrink-0">
+            <button onclick="switchModal('imaging')" id="btn-imaging" class="modal-btn w-11 h-11 rounded-xl flex items-center justify-center transition-all bg-medical-600 text-white shadow-lg shadow-medical-900/30">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                </svg>
+            </button>
+            <span class="text-[9px] text-slate-500">影像</span>
+            
+            <button onclick="switchModal('text')" id="btn-text" class="modal-btn w-11 h-11 rounded-xl flex items-center justify-center transition-all text-slate-500 hover:text-white hover:bg-slate-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+            </button>
+            <span class="text-[9px] text-slate-500">文本</span>
+            
+            <button onclick="switchModal('signal')" id="btn-signal" class="modal-btn w-11 h-11 rounded-xl flex items-center justify-center transition-all text-slate-500 hover:text-white hover:bg-slate-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"/>
+                </svg>
+            </button>
+            <span class="text-[9px] text-slate-500">信号</span>
+            
+            <button onclick="switchModal('tcm')" id="btn-tcm" class="modal-btn w-11 h-11 rounded-xl flex items-center justify-center transition-all text-slate-500 hover:text-white hover:bg-slate-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                </svg>
+            </button>
+            <span class="text-[9px] text-slate-500">中医</span>
+            
+            <button onclick="switchModal('genomic')" id="btn-genomic" class="modal-btn w-11 h-11 rounded-xl flex items-center justify-center transition-all text-slate-500 hover:text-white hover:bg-slate-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/>
+                </svg>
+            </button>
+            <span class="text-[9px] text-slate-500">基因</span>
+            
+            <div class="mt-auto mb-2">
+                <button onclick="switchModal('fusion')" id="btn-fusion" class="modal-btn w-11 h-11 rounded-xl flex items-center justify-center transition-all text-amber-400 hover:text-amber-300 hover:bg-slate-100 border border-amber-200">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                    </svg>
+                </button>
+                <span class="text-[9px] text-amber-400">融合</span>
+            </div>
+        </aside>
+
+        <!-- 主工作区 -->
+        <main class="flex-1 flex flex-col min-w-0">
+            
+            <!-- 影像模态 -->
+            <div id="panel-imaging" class="modal-panel flex-1 flex flex-col p-5 gap-4 overflow-auto">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-900">医学影像数据</h2>
+                    <div class="flex gap-2">
+                        <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">CT</span>
+                        <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">MRI</span>
+                        <span class="px-2 py-0.5 text-[10px] bg-medical-50 text-medical-700 rounded border border-medical-300">X-Ray</span>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-3 gap-4">
+                    <!-- CT影像 -->
+                    <div class="glass-panel rounded-xl p-4 fade-in-up" style="animation-delay: 0.1s">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-600">胸部CT</span>
+                            <span class="text-[10px] text-slate-400">2024-07-20</span>
+                        </div>
+                        <div class="aspect-square bg-white rounded-lg relative overflow-hidden group cursor-pointer">
+                            <img src="assets/ct-chest.jpg" class="w-full h-full object-cover" alt="胸部CT">
+                            <div class="absolute inset-0 bg-medical-600/0 group-hover:bg-medical-600/10 transition-colors flex items-center justify-center">
+                                <span class="text-xs text-slate-900 opacity-0 group-hover:opacity-100 transition-opacity bg-white/80 px-2 py-1 rounded">查看详情</span>
+                            </div>
+                        </div>
+                        <div class="mt-3 flex items-center gap-2">
+                            <span class="text-[10px] px-1.5 py-0.5 bg-red-50 text-red-600 rounded">疑似病灶</span>
+                            <span class="text-[10px] text-slate-400">右肺上叶, 8mm</span>
+                        </div>
+                    </div>
+                    
+                    <!-- MRI影像 -->
+                    <div class="glass-panel rounded-xl p-4 fade-in-up" style="animation-delay: 0.2s">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-600">脑部MRI</span>
+                            <span class="text-[10px] text-slate-400">2024-07-22</span>
+                        </div>
+                        <div class="aspect-square bg-white rounded-lg relative overflow-hidden group cursor-pointer">
+                            <img src="assets/mri-brain.jpg" class="w-full h-full object-cover" alt="脑部MRI">
+                            <div class="absolute top-2 right-2">
+                                <span class="text-[9px] px-1.5 py-0.5 bg-purple-500/30 text-purple-300 rounded border border-purple-200">T2加权</span>
+                            </div>
+                        </div>
+                        <div class="mt-3 flex items-center gap-2">
+                            <span class="text-[10px] px-1.5 py-0.5 bg-purple-50 text-purple-700 rounded">异常信号</span>
+                            <span class="text-[10px] text-slate-400">左侧基底节区</span>
+                        </div>
+                    </div>
+                    
+                    <!-- X光 -->
+                    <div class="glass-panel rounded-xl p-4 fade-in-up" style="animation-delay: 0.3s">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-600">胸部X光</span>
+                            <span class="text-[10px] text-slate-400">2024-07-18</span>
+                        </div>
+                        <div class="aspect-square bg-white rounded-lg relative overflow-hidden">
+                            <img src="assets/xray-chest.jpg" class="w-full h-full object-cover" alt="胸部X光">
+                        </div>
+                        <div class="mt-3 flex items-center gap-2">
+                            <span class="text-[10px] px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded">正常</span>
+                            <span class="text-[10px] text-slate-400">心肺未见明显异常</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 影像特征提取 -->
+                <div class="glass-panel rounded-xl p-4 fade-in-up" style="animation-delay: 0.4s">
+                    <h3 class="text-xs font-medium text-slate-600 mb-3">影像特征提取</h3>
+                    <div class="grid grid-cols-4 gap-3">
+                        <div class="bg-slate-100/70 rounded-lg p-3 text-center">
+                            <div class="text-lg font-semibold text-medical-400">87.3%</div>
+                            <div class="text-[10px] text-slate-400 mt-1">结节检测置信度</div>
+                        </div>
+                        <div class="bg-slate-100/70 rounded-lg p-3 text-center">
+                            <div class="text-lg font-semibold text-purple-400">12</div>
+                            <div class="text-[10px] text-slate-400 mt-1">提取特征数</div>
+                        </div>
+                        <div class="bg-slate-100/70 rounded-lg p-3 text-center">
+                            <div class="text-lg font-semibold text-amber-400">8mm</div>
+                            <div class="text-[10px] text-slate-400 mt-1">最大病灶直径</div>
+                        </div>
+                        <div class="bg-slate-100/70 rounded-lg p-3 text-center">
+                            <div class="text-lg font-semibold text-emerald-400">0.72</div>
+                            <div class="text-[10px] text-slate-400 mt-1">恶性概率评分</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 文本模态 -->
+            <div id="panel-text" class="modal-panel hidden flex-1 flex flex-col p-5 gap-4 overflow-auto">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-900">临床文本数据</h2>
+                    <div class="flex gap-2">
+                        <span class="px-2 py-0.5 text-[10px] bg-medical-50 text-medical-700 rounded border border-medical-300">病历</span>
+                        <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">检验</span>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <!-- 电子病历 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">电子病历摘要</h3>
+                        <div class="bg-slate-100/70 rounded-lg p-3 space-y-2 text-[11px] leading-relaxed text-slate-600">
+                            <p><span class="text-medical-400 font-medium">主诉:</span> 咳嗽伴胸痛2周，加重3天</p>
+                            <p><span class="text-medical-400 font-medium">现病史:</span> 患者2周前无明显诱因出现<span class="bg-red-50 text-red-600 px-1 rounded">咳嗽</span>，呈阵发性，咳少量白黏痰。近3天出现<span class="bg-red-50 text-red-600 px-1 rounded">右侧胸痛</span>，深呼吸时加重...</p>
+                            <p><span class="text-medical-400 font-medium">既往史:</span> 高血压病史5年，吸烟史30年，20支/日</p>
+                            <p><span class="text-medical-400 font-medium">家族史:</span> 父亲因肺癌去世</p>
+                        </div>
+                        
+                        <!-- NER标注 -->
+                        <div class="mt-3">
+                            <h4 class="text-[10px] font-medium text-slate-500 mb-2">医疗实体识别 (NER)</h4>
+                            <div class="flex flex-wrap gap-1.5">
+                                <span class="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 rounded border border-red-200">咳嗽</span>
+                                <span class="px-2 py-0.5 text-[10px] bg-red-50 text-red-600 rounded border border-red-200">胸痛</span>
+                                <span class="px-2 py-0.5 text-[10px] bg-blue-50 text-blue-700 rounded border border-blue-200">白黏痰</span>
+                                <span class="px-2 py-0.5 text-[10px] bg-amber-50 text-amber-700 rounded border border-amber-200">高血压</span>
+                                <span class="px-2 py-0.5 text-[10px] bg-purple-50 text-purple-700 rounded border border-purple-200">吸烟</span>
+                                <span class="px-2 py-0.5 text-[10px] bg-emerald-50 text-emerald-700 rounded border border-emerald-200">肺癌</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 检验报告 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">检验报告</h3>
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between py-1.5 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">CEA (癌胚抗原)</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-medium text-red-400">8.5 ng/mL</span>
+                                    <span class="text-[9px] text-slate-400">↑ 参考: 0-5</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-1.5 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">CYFRA21-1</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-medium text-red-400">4.2 ng/mL</span>
+                                    <span class="text-[9px] text-slate-400">↑ 参考: 0-3.3</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-1.5 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">NSE</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-medium text-slate-600">15.2 ng/mL</span>
+                                    <span class="text-[9px] text-slate-400">参考: 0-16.3</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-1.5 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">WBC (白细胞)</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-medium text-slate-600">7.2 ×10⁹/L</span>
+                                    <span class="text-[9px] text-slate-400">参考: 4-10</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-1.5 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">CRP (C反应蛋白)</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-medium text-amber-400">12 mg/L</span>
+                                    <span class="text-[9px] text-slate-400">↑ 参考: 0-8</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-3 p-2 bg-amber-50 rounded border border-amber-200">
+                            <p class="text-[10px] text-amber-300">⚠ 肿瘤标志物轻度升高，建议结合影像学检查进一步评估</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 文本特征 -->
+                <div class="glass-panel rounded-xl p-4">
+                    <h3 class="text-xs font-medium text-slate-600 mb-3">文本特征向量</h3>
+                    <div class="h-24 flex items-end gap-1">
+                        <script>
+                            document.write(Array.from({length: 40}, (_, i) => {
+                                const h = 20 + Math.random() * 80;
+                                const colors = ['bg-medical-500', 'bg-purple-500', 'bg-emerald-500', 'bg-amber-500'];
+                                const color = colors[Math.floor(Math.random() * colors.length)];
+                                return `<div class="flex-1 ${color} rounded-t opacity-60 hover:opacity-100 transition-opacity" style="height: ${h}%"></div>`;
+                            }).join(''));
+                        </script>
+                    </div>
+                    <div class="flex justify-between mt-2 text-[9px] text-slate-400">
+                        <span>症状特征</span>
+                        <span>病史特征</span>
+                        <span>检验特征</span>
+                        <span>语义嵌入</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 信号模态 -->
+            <div id="panel-signal" class="modal-panel hidden flex-1 flex flex-col p-5 gap-4 overflow-auto">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-900">生理信号数据</h2>
+                    <div class="flex gap-2">
+                        <span class="px-2 py-0.5 text-[10px] bg-medical-50 text-medical-700 rounded border border-medical-300">心电</span>
+                        <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">血压</span>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <!-- 心电图 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-medium text-slate-600">12导联心电图</h3>
+                            <span class="text-[10px] text-slate-400">采样率: 500Hz</span>
+                        </div>
+                        <div class="bg-slate-100/70 rounded-lg p-3 h-48 relative overflow-hidden">
+                            <img src="assets/ecg-12lead.jpg" class="w-full h-full object-cover rounded" alt="12导联心电图">
+                            
+                            <!-- 心率显示 -->
+                            <div class="absolute top-3 right-3 text-right">
+                                <div class="text-2xl font-bold text-emerald-400">72</div>
+                                <div class="text-[9px] text-slate-400">bpm</div>
+                            </div>
+                        </div>
+                        
+                        <div class="grid grid-cols-3 gap-2 mt-3">
+                            <div class="bg-slate-50/70 rounded p-2 text-center">
+                                <div class="text-xs font-medium text-slate-600">PR间期</div>
+                                <div class="text-[10px] text-emerald-400">160ms</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-2 text-center">
+                                <div class="text-xs font-medium text-slate-600">QRS</div>
+                                <div class="text-[10px] text-emerald-400">88ms</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-2 text-center">
+                                <div class="text-xs font-medium text-slate-600">QTc</div>
+                                <div class="text-[10px] text-emerald-400">420ms</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 血压趋势 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-medium text-slate-600">24小时血压监测</h3>
+                            <span class="text-[10px] text-slate-400">mmHg</span>
+                        </div>
+                        <div class="bg-slate-100/70 rounded-lg p-3 h-48 relative">
+                            <svg class="w-full h-full" viewBox="0 0 400 150">
+                                <defs>
+                                    <linearGradient id="bpGrad" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.3"/>
+                                        <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+                                    </linearGradient>
+                                </defs>
+                                <!-- 收缩压 -->
+                                <polyline points="0,80 30,75 60,70 90,85 120,65 150,60 180,70 210,55 240,65 270,75 300,70 330,80 360,75 400,70" 
+                                          fill="none" stroke="#0ea5e9" stroke-width="2"/>
+                                <polygon points="0,80 30,75 60,70 90,85 120,65 150,60 180,70 210,55 240,65 270,75 300,70 330,80 360,75 400,70 400,150 0,150" 
+                                         fill="url(#bpGrad)"/>
+                                
+                                <!-- 舒张压 -->
+                                <polyline points="0,110 30,105 60,100 90,115 120,95 150,90 180,100 210,85 240,95 270,105 300,100 330,110 360,105 400,100" 
+                                          fill="none" stroke="#8b5cf6" stroke-width="2"/>
+                                
+                                <!-- 参考线 -->
+                                <line x1="0" y1="60" x2="400" y2="60" stroke="#ef4444" stroke-width="0.5" stroke-dasharray="4" opacity="0.5"/>
+                                <line x1="0" y1="90" x2="400" y2="90" stroke="#8b5cf6" stroke-width="0.5" stroke-dasharray="4" opacity="0.5"/>
+                            </svg>
+                            
+                            <div class="absolute bottom-2 left-2 flex gap-3">
+                                <div class="flex items-center gap-1">
+                                    <div class="w-2 h-2 rounded-full bg-medical-500"></div>
+                                    <span class="text-[9px] text-slate-500">收缩压</span>
+                                </div>
+                                <div class="flex items-center gap-1">
+                                    <div class="w-2 h-2 rounded-full bg-purple-500"></div>
+                                    <span class="text-[9px] text-slate-500">舒张压</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="grid grid-cols-2 gap-2 mt-3">
+                            <div class="bg-slate-50/70 rounded p-2">
+                                <div class="text-[10px] text-slate-400">平均收缩压</div>
+                                <div class="text-sm font-semibold text-medical-400">138 <span class="text-[9px] text-slate-400">mmHg</span></div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-2">
+                                <div class="text-[10px] text-slate-400">平均舒张压</div>
+                                <div class="text-sm font-semibold text-purple-400">88 <span class="text-[9px] text-slate-400">mmHg</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 信号特征 -->
+                <div class="glass-panel rounded-xl p-4">
+                    <h3 class="text-xs font-medium text-slate-600 mb-3">信号特征提取</h3>
+                    <div class="grid grid-cols-5 gap-3">
+                        <div class="text-center">
+                            <div class="w-12 h-12 mx-auto rounded-full border-2 border-emerald-200 flex items-center justify-center">
+                                <span class="text-xs font-semibold text-emerald-400">窦性</span>
+                            </div>
+                            <div class="text-[9px] text-slate-400 mt-1">心律类型</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="w-12 h-12 mx-auto rounded-full border-2 border-medical-500/30 flex items-center justify-center">
+                                <span class="text-xs font-semibold text-medical-400">0.85</span>
+                            </div>
+                            <div class="text-[9px] text-slate-400 mt-1">HRV指数</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="w-12 h-12 mx-auto rounded-full border-2 border-amber-200 flex items-center justify-center">
+                                <span class="text-xs font-semibold text-amber-400">轻</span>
+                            </div>
+                            <div class="text-[9px] text-slate-400 mt-1">血压负荷</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="w-12 h-12 mx-auto rounded-full border-2 border-purple-200 flex items-center justify-center">
+                                <span class="text-xs font-semibold text-purple-400">正常</span>
+                            </div>
+                            <div class="text-[9px] text-slate-400 mt-1">ST段</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="w-12 h-12 mx-auto rounded-full border-2 border-slate-400/40 flex items-center justify-center">
+                                <span class="text-xs font-semibold text-slate-600">无</span>
+                            </div>
+                            <div class="text-[9px] text-slate-400 mt-1">心律失常</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 脑电图 -->
+                <div class="glass-panel rounded-xl p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-xs font-medium text-slate-600">脑电图 (EEG)</h3>
+                        <div class="flex gap-2">
+                            <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">Fp1-Fp2-F3-F4</span>
+                            <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">C3-C4-P3-P4</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-slate-100/70 rounded-lg p-3 h-56 relative overflow-hidden">
+                            <img src="assets/eeg-brainwave.jpg" class="w-full h-full object-cover rounded" alt="脑电图">
+                        </div>
+                        <div class="space-y-3">
+                            <div class="bg-slate-50/70 rounded-lg p-3">
+                                <h4 class="text-[10px] font-medium text-slate-500 mb-2">频谱功率分析</h4>
+                                <div class="space-y-2">
+                                    <div>
+                                        <div class="flex items-center justify-between mb-1">
+                                            <span class="text-[10px] text-blue-400">Alpha (8-13Hz)</span>
+                                            <span class="text-[10px] text-slate-600">42%</span>
+                                        </div>
+                                        <div class="h-1.5 bg-slate-100 rounded-full">
+                                            <div class="h-full bg-blue-500 rounded-full" style="width: 42%"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center justify-between mb-1">
+                                            <span class="text-[10px] text-red-400">Beta (13-30Hz)</span>
+                                            <span class="text-[10px] text-slate-600">28%</span>
+                                        </div>
+                                        <div class="h-1.5 bg-slate-100 rounded-full">
+                                            <div class="h-full bg-red-500 rounded-full" style="width: 28%"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center justify-between mb-1">
+                                            <span class="text-[10px] text-emerald-400">Theta (4-8Hz)</span>
+                                            <span class="text-[10px] text-slate-600">18%</span>
+                                        </div>
+                                        <div class="h-1.5 bg-slate-100 rounded-full">
+                                            <div class="h-full bg-emerald-500 rounded-full" style="width: 18%"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center justify-between mb-1">
+                                            <span class="text-[10px] text-purple-400">Delta (&lt;4Hz)</span>
+                                            <span class="text-[10px] text-slate-600">12%</span>
+                                        </div>
+                                        <div class="h-1.5 bg-slate-100 rounded-full">
+                                            <div class="h-full bg-purple-500 rounded-full" style="width: 12%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="bg-slate-50/70 rounded p-2 text-center">
+                                    <div class="text-xs font-medium text-slate-600"> dominant rhythm</div>
+                                    <div class="text-[10px] text-blue-400">Alpha</div>
+                                </div>
+                                <div class="bg-slate-50/70 rounded p-2 text-center">
+                                    <div class="text-xs font-medium text-slate-600">对称性</div>
+                                    <div class="text-[10px] text-emerald-400">正常</div>
+                                </div>
+                                <div class="bg-slate-50/70 rounded p-2 text-center">
+                                    <div class="text-xs font-medium text-slate-600">反应性</div>
+                                    <div class="text-[10px] text-emerald-400">良好</div>
+                                </div>
+                                <div class="bg-slate-50/70 rounded p-2 text-center">
+                                    <div class="text-xs font-medium text-slate-600">异常放电</div>
+                                    <div class="text-[10px] text-slate-600">未检出</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 中医模态 -->
+            <div id="panel-tcm" class="modal-panel hidden flex-1 flex flex-col p-5 gap-4 overflow-auto">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-900">中医四诊数据</h2>
+                    <div class="flex gap-2">
+                        <span class="px-2 py-0.5 text-[10px] bg-amber-50 text-amber-700 rounded border border-amber-300">舌诊</span>
+                        <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">脉诊</span>
+                        <span class="px-2 py-0.5 text-[10px] bg-slate-100 text-slate-600 rounded border border-slate-300">体质</span>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-medium text-slate-600">舌诊分析</h3>
+                            <span class="text-[10px] text-slate-400">2024-07-23</span>
+                        </div>
+                        <div class="aspect-video bg-white rounded-lg relative overflow-hidden group cursor-pointer">
+                            <img src="assets/tcm-tongue.jpg" class="w-full h-full object-cover" alt="舌诊图像">
+                            <div class="absolute top-2 left-2">
+                                <span class="text-[9px] px-1.5 py-0.5 bg-amber-500/30 text-amber-300 rounded border border-amber-200">RGB舌象采集</span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-4 gap-2 mt-3">
+                            <div class="bg-slate-50/70 rounded p-1.5 text-center">
+                                <div class="text-[9px] text-slate-400">舌色</div>
+                                <div class="text-[10px] font-medium text-rose-300">淡红</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-1.5 text-center">
+                                <div class="text-[9px] text-slate-400">舌形</div>
+                                <div class="text-[10px] font-medium text-amber-300">胖大</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-1.5 text-center">
+                                <div class="text-[9px] text-slate-400">舌苔色</div>
+                                <div class="text-[10px] font-medium text-slate-700">薄白</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-1.5 text-center">
+                                <div class="text-[9px] text-slate-400">齿痕</div>
+                                <div class="text-[10px] font-medium text-amber-400">轻度</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-xs font-medium text-slate-600">脉诊分析</h3>
+                            <span class="text-[10px] text-slate-400">寸关尺三部</span>
+                        </div>
+                        <div class="bg-slate-100/70 rounded-lg p-3 h-40 relative overflow-hidden">
+                            <img src="assets/tcm-pulse.jpg" class="w-full h-full object-cover rounded" alt="脉诊波形">
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 mt-3">
+                            <div class="bg-slate-50/70 rounded p-2 text-center">
+                                <div class="text-[9px] text-slate-400">寸脉</div>
+                                <div class="text-[10px] font-medium text-amber-300">浮</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-2 text-center">
+                                <div class="text-[9px] text-slate-400">关脉</div>
+                                <div class="text-[10px] font-medium text-amber-300">滑</div>
+                            </div>
+                            <div class="bg-slate-50/70 rounded p-2 text-center">
+                                <div class="text-[9px] text-slate-400">尺脉</div>
+                                <div class="text-[10px] font-medium text-slate-600">沉</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">中医体质辨识</h3>
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between py-2 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">痰湿质</span>
+                                <div class="flex items-center gap-2">
+                                    <div class="w-24 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-amber-500 rounded-full" style="width:72%"></div></div>
+                                    <span class="text-[10px] font-medium text-amber-400">72%</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-2 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">气虚质</span>
+                                <div class="flex items-center gap-2">
+                                    <div class="w-24 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-purple-500 rounded-full" style="width:58%"></div></div>
+                                    <span class="text-[10px] font-medium text-purple-400">58%</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-2 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">湿热质</span>
+                                <div class="flex items-center gap-2">
+                                    <div class="w-24 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-emerald-500 rounded-full" style="width:35%"></div></div>
+                                    <span class="text-[10px] font-medium text-emerald-400">35%</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between py-2 border-b border-slate-200">
+                                <span class="text-[11px] text-slate-500">平和质</span>
+                                <div class="flex items-center gap-2">
+                                    <div class="w-24 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-slate-500 rounded-full" style="width:22%"></div></div>
+                                    <span class="text-[10px] font-medium text-slate-500">22%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-3 p-2 bg-amber-50 rounded border border-amber-200">
+                            <p class="text-[10px] text-amber-300">主要体质：痰湿质（倾向）兼气虚质</p>
+                        </div>
+                    </div>
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">中医证型分析</h3>
+                        <div class="space-y-3">
+                            <div class="p-2.5 bg-amber-50 rounded border border-amber-200">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-amber-400">痰湿蕴肺证</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded">主证</span>
+                                </div>
+                                <div class="text-[10px] text-slate-500 mt-1">咳嗽痰多，色白质黏；胸闷脘痞；舌苔白腻，脉滑</div>
+                            </div>
+                            <div class="p-2.5 bg-purple-50 rounded border border-purple-200">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-purple-400">肺脾气虚证</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-purple-50 text-purple-700 rounded">兼证</span>
+                                </div>
+                                <div class="text-[10px] text-slate-500 mt-1">气短乏力，纳差便溏，舌淡胖有齿痕，脉沉细</div>
+                            </div>
+                            <div class="p-2.5 bg-slate-100 rounded border border-slate-300">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-slate-600">瘀血阻络证</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-slate-300 text-slate-500 rounded">待排</span>
+                                </div>
+                                <div class="text-[10px] text-slate-400 mt-1">胸痛固定，舌暗有瘀斑 — 需结合影像进一步确认</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="glass-panel rounded-xl p-4">
+                    <h3 class="text-xs font-medium text-slate-600 mb-3">中医特征提取</h3>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <h4 class="text-[10px] font-medium text-slate-500 mb-2">舌象特征向量</h4>
+                            <div class="h-16 flex items-end gap-0.5">
+                                <script>
+                                    document.write(Array.from({length:32},(_,i)=>{const h=15+Math.random()*85;const c=['bg-amber-500','bg-rose-500','bg-amber-600','bg-slate-400'];return'<div class="flex-1 '+c[Math.floor(Math.random()*4)]+' rounded-t opacity-50 hover:opacity-100 transition-opacity" style="height:'+h+'%"></div>';}).join(''));
+                                </script>
+                            </div>
+                            <div class="flex justify-between mt-1 text-[8px] text-slate-400"><span>舌色</span><span>舌形</span><span>苔色</span><span>苔质</span></div>
+                        </div>
+                        <div>
+                            <h4 class="text-[10px] font-medium text-slate-500 mb-2">脉象特征向量</h4>
+                            <div class="h-16 flex items-end gap-0.5">
+                                <script>
+                                    document.write(Array.from({length:32},(_,i)=>{const h=15+Math.random()*85;const c=['bg-amber-500','bg-amber-600','bg-yellow-600','bg-slate-400'];return'<div class="flex-1 '+c[Math.floor(Math.random()*4)]+' rounded-t opacity-50 hover:opacity-100 transition-opacity" style="height:'+h+'%"></div>';}).join(''));
+                                </script>
+                            </div>
+                            <div class="flex justify-between mt-1 text-[8px] text-slate-400"><span>深度</span><span>频率</span><span>节律</span><span>力度</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 基因组模态 -->
+            <div id="panel-genomic" class="modal-panel hidden flex-1 flex flex-col p-5 gap-4 overflow-auto">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-900">基因组数据</h2>
+                    <div class="flex gap-2">
+                        <span class="px-2 py-0.5 text-[10px] bg-medical-50 text-medical-700 rounded border border-medical-300">NGS</span>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-3 gap-4">
+                    <!-- 突变图谱 -->
+                    <div class="glass-panel rounded-xl p-4 col-span-2">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">基因突变热图</h3>
+                        <div class="bg-slate-100/70 rounded-lg p-3">
+                            <div class="grid grid-cols-8 gap-1">
+                                <script>
+                                    const genes = ['EGFR', 'KRAS', 'ALK', 'ROS1', 'BRAF', 'MET', 'RET', 'NTRK'];
+                                    const samples = ['样本1', '样本2', '样本3', '样本4', '样本5', '样本6'];
+                                    document.write(genes.map((gene, i) => 
+                                        `<div class="text-[9px] text-slate-500 text-right pr-1">${gene}</div>` +
+                                        samples.map((_, j) => {
+                                            const intensity = Math.random();
+                                            let color;
+                                            if (intensity > 0.8) color = 'bg-red-500';
+                                            else if (intensity > 0.5) color = 'bg-amber-500';
+                                            else if (intensity > 0.2) color = 'bg-emerald-500/40';
+                                            else color = 'bg-slate-300';
+                                            return `<div class="heatmap-cell aspect-square rounded ${color} cursor-pointer" title="${gene} - ${samples[j]}"></div>`;
+                                        }).join('')
+                                    ).join(''));
+                                </script>
+                            </div>
+                            <div class="flex justify-center gap-3 mt-3">
+                                <div class="flex items-center gap-1">
+                                    <div class="w-2 h-2 rounded bg-red-500"></div>
+                                    <span class="text-[9px] text-slate-400">高频突变</span>
+                                </div>
+                                <div class="flex items-center gap-1">
+                                    <div class="w-2 h-2 rounded bg-amber-500"></div>
+                                    <span class="text-[9px] text-slate-400">中频突变</span>
+                                </div>
+                                <div class="flex items-center gap-1">
+                                    <div class="w-2 h-2 rounded bg-emerald-500/40"></div>
+                                    <span class="text-[9px] text-slate-400">低频突变</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 关键突变 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">关键突变</h3>
+                        <div class="space-y-2">
+                            <div class="p-2 bg-red-50 rounded border border-red-200">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-red-400">EGFR L858R</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-red-50 text-red-600 rounded">致病</span>
+                                </div>
+                                <div class="text-[9px] text-slate-400 mt-1">丰度: 12.5% | 外显子21</div>
+                            </div>
+                            <div class="p-2 bg-amber-50 rounded border border-amber-200">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-amber-400">TP53 R273H</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded">可能致病</span>
+                                </div>
+                                <div class="text-[9px] text-slate-400 mt-1">丰度: 8.3% | 外显子8</div>
+                            </div>
+                            <div class="p-2 bg-slate-100 rounded border border-slate-300">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-slate-600">PIK3CA</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-slate-300 text-slate-500 rounded">野生型</span>
+                                </div>
+                            </div>
+                            <div class="p-2 bg-slate-100 rounded border border-slate-300">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-medium text-slate-600">EML4-ALK</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 bg-slate-300 text-slate-500 rounded">未融合</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- MSI / TMB -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">肿瘤突变负荷 (TMB)</h3>
+                        <div class="flex items-center gap-4">
+                            <div class="relative w-24 h-24">
+                                <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                    <circle cx="50" cy="50" r="40" fill="none" stroke="#e2e8f0" stroke-width="8"/>
+                                    <circle cx="50" cy="50" r="40" fill="none" stroke="#0ea5e9" stroke-width="8" 
+                                            stroke-dasharray="175.9" stroke-dashoffset="88" stroke-linecap="round"/>
+                                </svg>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                    <span class="text-lg font-bold text-medical-400">8.5</span>
+                                    <span class="text-[9px] text-slate-400">mut/Mb</span>
+                                </div>
+                            </div>
+                            <div class="flex-1">
+                                <div class="text-[11px] text-slate-600 mb-1">TMB评分: <span class="text-medical-400 font-medium">中等</span></div>
+                                <div class="text-[10px] text-slate-400">该患者可能从免疫治疗中获益，建议进一步评估PD-L1表达水平。</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">微卫星不稳定性 (MSI)</h3>
+                        <div class="flex items-center gap-4">
+                            <div class="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-200 flex items-center justify-center">
+                                <span class="text-sm font-bold text-emerald-400">MSS</span>
+                            </div>
+                            <div class="flex-1">
+                                <div class="text-[11px] text-slate-600 mb-1">微卫星稳定型</div>
+                                <div class="text-[10px] text-slate-400">未检测到微卫星高度不稳定性，免疫治疗单药效果可能有限。</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 融合分析 -->
+            <div id="panel-fusion" class="modal-panel hidden flex-1 flex flex-col p-5 gap-4 overflow-auto">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-900">多模态融合分析</h2>
+                    <div class="flex items-center gap-2">
+                        <div class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
+                        <span class="text-[10px] text-emerald-400">融合模型运行中</span>
+                    </div>
+                </div>
+                
+                <!-- 融合架构图 -->
+                <div class="glass-panel rounded-xl p-5">
+                    <h3 class="text-xs font-medium text-slate-600 mb-4">融合网络架构</h3>
+                    <div class="flex items-center justify-between gap-3">
+                        <!-- 输入层 -->
+                        <div class="flex flex-col gap-2">
+                            <div class="fusion-node w-20 py-2 bg-slate-100 rounded-lg border border-slate-300 text-center">
+                                <div class="text-[10px] text-slate-500">影像</div>
+                                <div class="text-[9px] text-slate-400">CNN</div>
+                            </div>
+                            <div class="fusion-node w-20 py-2 bg-slate-100 rounded-lg border border-slate-300 text-center">
+                                <div class="text-[10px] text-slate-500">文本</div>
+                                <div class="text-[9px] text-slate-400">BERT</div>
+                            </div>
+                            <div class="fusion-node w-20 py-2 bg-slate-100 rounded-lg border border-slate-300 text-center">
+                                <div class="text-[10px] text-slate-500">信号</div>
+                                <div class="text-[9px] text-slate-400">LSTM</div>
+                            </div>
+                            <div class="fusion-node w-20 py-2 bg-slate-100 rounded-lg border border-slate-300 text-center">
+                                <div class="text-[10px] text-slate-500">基因</div>
+                                <div class="text-[9px] text-slate-400">GNN</div>
+                            </div>
+                            <div class="fusion-node w-20 py-2 bg-slate-100 rounded-lg border border-amber-300 text-center">
+                                <div class="text-[10px] text-amber-400">中医</div>
+                                <div class="text-[9px] text-amber-700/70">TCM-Net</div>
+                            </div>
+                        </div>
+                        
+                        <!-- 连接线 -->
+                        <div class="flex flex-col gap-6">
+                            <svg width="40" height="175" viewBox="0 0 40 175">
+                                <line x1="0" y1="14" x2="40" y2="87" stroke="#0ea5e9" stroke-width="1" stroke-dasharray="3" opacity="0.5" class="data-stream"/>
+                                <line x1="0" y1="42" x2="40" y2="87" stroke="#0ea5e9" stroke-width="1" stroke-dasharray="3" opacity="0.5" class="data-stream"/>
+                                <line x1="0" y1="70" x2="40" y2="87" stroke="#0ea5e9" stroke-width="1" stroke-dasharray="3" opacity="0.5" class="data-stream"/>
+                                <line x1="0" y1="98" x2="40" y2="87" stroke="#0ea5e9" stroke-width="1" stroke-dasharray="3" opacity="0.5" class="data-stream"/>
+                                <line x1="0" y1="126" x2="40" y2="87" stroke="#d97706" stroke-width="1" stroke-dasharray="3" opacity="0.5" class="data-stream"/>
+                            </svg>
+                        </div>
+                        
+                        <!-- 融合层 -->
+                        <div class="fusion-node w-28 h-28 bg-medical-50 rounded-xl border border-medical-300 flex flex-col items-center justify-center">
+                            <div class="w-10 h-10 rounded-full bg-medical-100 border border-medical-400 flex items-center justify-center mb-1">
+                                <svg class="w-5 h-5 text-medical-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/>
+                                </svg>
+                            </div>
+                            <div class="text-[10px] text-medical-300 font-medium">注意力融合</div>
+                            <div class="text-[9px] text-slate-400">Multi-Head</div>
+                        </div>
+                        
+                        <!-- 连接线 -->
+                        <svg width="40" height="30" viewBox="0 0 40 30">
+                            <line x1="0" y1="15" x2="40" y2="15" stroke="#0ea5e9" stroke-width="1.5" stroke-dasharray="3" class="data-stream"/>
+                        </svg>
+                        
+                        <!-- 输出层 -->
+                        <div class="flex flex-col gap-2">
+                            <div class="fusion-node w-24 py-2 bg-emerald-50 rounded-lg border border-emerald-200 text-center">
+                                <div class="text-[10px] text-emerald-400">诊断</div>
+                            </div>
+                            <div class="fusion-node w-24 py-2 bg-amber-50 rounded-lg border border-amber-200 text-center">
+                                <div class="text-[10px] text-amber-400">预后</div>
+                            </div>
+                            <div class="fusion-node w-24 py-2 bg-purple-50 rounded-lg border border-purple-200 text-center">
+                                <div class="text-[10px] text-purple-400">治疗</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <!-- 融合特征空间 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">融合特征空间可视化</h3>
+                        <div class="bg-slate-100/70 rounded-lg p-3 h-48 relative overflow-hidden">
+                            <img src="assets/fusion-tsne.jpg" class="w-full h-full object-cover rounded" alt="融合特征空间t-SNE可视化">
+                        </div>
+                    </div>
+                    
+                    <!-- 融合结果 -->
+                    <div class="glass-panel rounded-xl p-4">
+                        <h3 class="text-xs font-medium text-slate-600 mb-3">融合诊断结果</h3>
+                        <div class="space-y-3">
+                            <div>
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] text-slate-500">肺癌 (腺癌) 概率</span>
+                                    <span class="text-[11px] font-medium text-red-400">82.5%</span>
+                                </div>
+                                <div class="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div class="progress-bar h-full bg-red-500 rounded-full" style="width: 0%" data-width="82.5%"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] text-slate-500">良性病变概率</span>
+                                    <span class="text-[11px] font-medium text-emerald-400">12.3%</span>
+                                </div>
+                                <div class="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div class="progress-bar h-full bg-emerald-500 rounded-full" style="width: 0%" data-width="12.3%"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] text-slate-500">炎症概率</span>
+                                    <span class="text-[11px] font-medium text-amber-400">5.2%</span>
+                                </div>
+                                <div class="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div class="progress-bar h-full bg-amber-500 rounded-full" style="width: 0%" data-width="5.2%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-4 p-3 bg-medical-50 rounded border border-medical-200">
+                            <h4 class="text-[10px] font-medium text-medical-300 mb-1">融合分析建议</h4>
+                            <p class="text-[10px] text-slate-500 leading-relaxed">
+                                综合影像、文本、信号、基因组及中医四诊数据，患者右肺上叶结节恶性可能性高。EGFR L858R突变阳性，建议优先考虑靶向治疗。TMB中等水平，可考虑联合免疫治疗方案。中医辨证为痰湿蕴肺兼肺脾气虚证，建议配合化痰祛湿、健脾益气中药辅助治疗，可能改善患者整体状态及治疗耐受性。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 各模态贡献度 -->
+                <div class="glass-panel rounded-xl p-4">
+                    <h3 class="text-xs font-medium text-slate-600 mb-3">各模态贡献度分析</h3>
+                    <div class="flex items-center gap-6">
+                        <div class="flex-1 flex items-center gap-3">
+                            <div class="w-16 text-right">
+                                <div class="text-[10px] text-slate-500">影像</div>
+                            </div>
+                            <div class="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="progress-bar h-full bg-medical-500 rounded-full flex items-center justify-end pr-1" style="width: 0%" data-width="35%">
+                                    <span class="text-[8px] text-white">35%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex-1 flex items-center gap-3">
+                            <div class="w-16 text-right">
+                                <div class="text-[10px] text-slate-500">文本</div>
+                            </div>
+                            <div class="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="progress-bar h-full bg-purple-500 rounded-full flex items-center justify-end pr-1" style="width: 0%" data-width="25%">
+                                    <span class="text-[8px] text-white">25%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex-1 flex items-center gap-3">
+                            <div class="w-16 text-right">
+                                <div class="text-[10px] text-slate-500">基因</div>
+                            </div>
+                            <div class="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="progress-bar h-full bg-amber-500 rounded-full flex items-center justify-end pr-1" style="width: 0%" data-width="28%">
+                                    <span class="text-[8px] text-white">28%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex-1 flex items-center gap-3">
+                            <div class="w-16 text-right">
+                                <div class="text-[10px] text-slate-500">信号</div>
+                            </div>
+                            <div class="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="progress-bar h-full bg-emerald-500 rounded-full flex items-center justify-end pr-1" style="width: 0%" data-width="10%">
+                                    <span class="text-[8px] text-white">10%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex-1 flex items-center gap-3">
+                            <div class="w-16 text-right">
+                                <div class="text-[10px] text-amber-400">中医</div>
+                            </div>
+                            <div class="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="progress-bar h-full bg-amber-500 rounded-full flex items-center justify-end pr-1" style="width: 0%" data-width="18%">
+                                    <span class="text-[8px] text-white">18%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+        
+        <!-- 右侧边栏 - 融合结果摘要 -->
+        <aside class="w-64 bg-white border-l border-slate-200 p-4 flex flex-col gap-4 overflow-auto shrink-0">
+            <h3 class="text-xs font-semibold text-slate-900">融合状态</h3>
+            
+            <div class="glass-panel rounded-xl p-3">
+                <div class="flex items-center gap-2 mb-2">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                    <span class="text-[10px] text-slate-600">影像数据</span>
+                    <span class="ml-auto text-[9px] text-emerald-400">已加载</span>
+                </div>
+                <div class="flex items-center gap-2 mb-2">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                    <span class="text-[10px] text-slate-600">文本数据</span>
+                    <span class="ml-auto text-[9px] text-emerald-400">已加载</span>
+                </div>
+                <div class="flex items-center gap-2 mb-2">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                    <span class="text-[10px] text-slate-600">信号数据</span>
+                    <span class="ml-auto text-[9px] text-emerald-400">已加载</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                    <span class="text-[10px] text-slate-600">基因数据</span>
+                    <span class="ml-auto text-[9px] text-emerald-400">已加载</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full"></div>
+                    <span class="text-[10px] text-slate-600">中医数据</span>
+                    <span class="ml-auto text-[9px] text-emerald-400">已加载</span>
+                </div>
+            </div>
+            
+            <h3 class="text-xs font-semibold text-slate-900">模型性能</h3>
+            <div class="glass-panel rounded-xl p-3 space-y-3">
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] text-slate-500">准确率</span>
+                        <span class="text-[10px] text-medical-400">94.2%</span>
+                    </div>
+                    <div class="h-1 bg-slate-100 rounded-full">
+                        <div class="h-full bg-medical-500 rounded-full" style="width: 94.2%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] text-slate-500">AUC-ROC</span>
+                        <span class="text-[10px] text-purple-400">0.967</span>
+                    </div>
+                    <div class="h-1 bg-slate-100 rounded-full">
+                        <div class="h-full bg-purple-500 rounded-full" style="width: 96.7%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] text-slate-500">F1 Score</span>
+                        <span class="text-[10px] text-emerald-400">0.918</span>
+                    </div>
+                    <div class="h-1 bg-slate-100 rounded-full">
+                        <div class="h-full bg-emerald-500 rounded-full" style="width: 91.8%"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <h3 class="text-xs font-semibold text-slate-900">处理日志</h3>
+            <div class="glass-panel rounded-xl p-3 flex-1 overflow-auto">
+                <div class="space-y-2 text-[9px]">
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:32:01</span>
+                        <span class="text-emerald-400">影像特征提取完成</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:32:15</span>
+                        <span class="text-emerald-400">文本NER识别完成</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:32:28</span>
+                        <span class="text-emerald-400">信号特征提取完成</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:32:45</span>
+                        <span class="text-emerald-400">基因变异注释完成</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:32:52</span>
+                        <span class="text-amber-400">中医四诊特征提取完成</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:33:02</span>
+                        <span class="text-medical-400">多模态融合开始...</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:33:18</span>
+                        <span class="text-medical-400">注意力权重计算...</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <span class="text-slate-400">14:33:35</span>
+                        <span class="text-amber-400">融合分析完成</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        function switchModal(modal) {
+            // 隐藏所有面板
+            document.querySelectorAll('.modal-panel').forEach(p => p.classList.add('hidden'));
+            document.getElementById('panel-' + modal).classList.remove('hidden');
+            
+            // 更新按钮状态
+            document.querySelectorAll('.modal-btn').forEach(btn => {
+                btn.classList.remove('bg-medical-600', 'text-white', 'shadow-lg', 'shadow-medical-900/30');
+                btn.classList.add('text-slate-500');
+            });
+            
+            const activeBtn = document.getElementById('btn-' + modal);
+            if (modal === 'fusion') {
+                activeBtn.classList.remove('text-amber-400');
+                activeBtn.classList.add('bg-amber-600', 'text-white');
+                setTimeout(() => {
+                    activeBtn.classList.remove('bg-amber-600', 'text-white');
+                    activeBtn.classList.add('text-amber-400');
+                }, 200);
+            } else {
+                activeBtn.classList.remove('text-slate-500');
+                activeBtn.classList.add('bg-medical-600', 'text-white', 'shadow-lg', 'shadow-medical-900/30');
+            }
+            
+            // 触发动画
+            if (modal === 'fusion') {
+                setTimeout(() => {
+                    document.querySelectorAll('#panel-fusion .progress-bar').forEach(bar => {
+                        bar.style.width = bar.dataset.width;
+                    });
+                }, 300);
+            }
+        }
+        
+        // 初始化进度条动画
+        setTimeout(() => {
+            document.querySelectorAll('.progress-bar').forEach(bar => {
+                if (bar.dataset.width) {
+                    bar.style.width = bar.dataset.width;
+                }
+            });
+        }, 500);
+    </script>
+</body>
+</html>

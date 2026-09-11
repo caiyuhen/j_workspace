@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 问题工单</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="issues" data-title="问题工单" data-crumb="问题工单">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:22px">
+    <div class="page-head" style="margin-bottom:0;flex:1;min-width:0">
+      <div class="eyebrow">运营 06 · 质量问题闭环管理</div>
+      <h1>问题工单</h1>
+      <p>质控规则命中后自动生成工单，按责任科室派发，经整改、复核直至闭环，全流程留痕可追溯</p>
+    </div>
+    <div style="display:flex;gap:8px;flex:none">
+      <button class="btn" id="btn-remind">批量催办</button>
+      <button class="btn btn-primary" id="btn-new">新建工单</button>
+    </div>
+  </div>
+
+  <!-- ===== 01 关键指标 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <h2>工单概览</h2>
+      <span class="sh-sub">按工单状态统计</span>
+      <div class="sh-right"><span class="tag tag-blue tag-mono" id="ov-total">共 6 张工单</span></div>
+    </div>
+    <div class="grid g4" id="i-kpi"></div>
+  </div>
+
+  <!-- ===== 02 状态筛选 + 03 工单表 ===== -->
+  <div class="section" id="sec-02">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <h2>工单列表</h2>
+      <span class="sh-sub" id="list-sub">全部状态</span>
+      <div class="sh-right">
+        <div class="segmented" id="st-seg">
+          <button class="on" data-st="all">全部</button>
+          <button data-st="todo">待处理</button>
+          <button data-st="doing">整改中</button>
+          <button data-st="review">待复核</button>
+          <button data-st="done">已闭环</button>
+        </div>
+        <span class="tag tag-gray tag-mono" id="list-count">6 条</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>工单编号</th>
+              <th>问题描述</th>
+              <th>责任科室</th>
+              <th>触发规则</th>
+              <th>级别</th>
+              <th class="num">影响条数</th>
+              <th>责任人</th>
+              <th>状态</th>
+              <th class="nowrap">整改期限</th>
+              <th class="nowrap">操作</th>
+            </tr>
+          </thead>
+          <tbody id="issue-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 04 趋势 + 科室分布 ===== -->
+  <div class="grid g-2-1" style="margin-bottom:26px">
+    <div class="section" id="sec-03" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <h2>问题检出趋势</h2>
+        <span class="sh-sub">近 20 个稽核批次</span>
+        <div class="sh-right"><span class="tag tag-green tag-mono">↓ 持续收敛</span></div>
+      </div>
+      <div class="card">
+        <div class="card-body" style="padding:16px 18px">
+          <div id="i-trend" style="height:170px;width:100%"></div>
+          <div style="display:flex;gap:22px;margin-top:10px;border-top:1px dashed var(--c-border);padding-top:10px">
+            <div><div class="faint" style="font-size:11.5px">峰值批次</div><div class="mono" style="font-size:15px;color:var(--c-primary-700)" id="it-max">—</div></div>
+            <div><div class="faint" style="font-size:11.5px">最新批次</div><div class="mono" style="font-size:15px;color:var(--c-primary-700)" id="it-last">—</div></div>
+            <div><div class="faint" style="font-size:11.5px">批次均值</div><div class="mono" style="font-size:15px;color:var(--c-primary-700)" id="it-avg">—</div></div>
+            <div style="margin-left:auto"><div class="faint" style="font-size:11.5px">较峰值降幅</div><div class="mono trend-down" style="font-size:15px" id="it-drop">—</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="sec-04" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <h2>责任科室分布</h2>
+        <span class="sh-sub">按影响条数</span>
+      </div>
+      <div class="card">
+        <div class="card-body" style="padding:16px 18px">
+          <div id="dept-rank"></div>
+          <div style="border-top:1px dashed var(--c-border);padding-top:12px;margin-top:2px">
+            <div class="faint" style="font-size:11.5px;margin-bottom:8px">高频触发规则</div>
+            <div id="rule-rank"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 05 规则分类命中分布 ===== -->
+  <div class="section" id="sec-05">
+    <div class="section-head">
+      <span class="section-num">05</span>
+      <h2>规则分类命中分布</h2>
+      <span class="sh-sub">7 类 496 条规则</span>
+      <div class="sh-right"><a class="btn btn-sm" href="quality.html">前往数据质控</a></div>
+    </div>
+    <div class="grid g4" id="cat-cards"></div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+  const ST_NAME = { all: '全部状态', todo: '待处理', doing: '整改中', review: '待复核', done: '已闭环' };
+  const LV_NAME = { high: '高', mid: '中', low: '低' };
+
+  /* ---------- 01 关键指标 ---------- */
+  const cnt = function (st) { return M.issues.filter(function (i) { return i.status === st; }).length; };
+  const sum = function (st) { return M.issues.filter(function (i) { return i.status === st; }).reduce(function (s, i) { return s + i.count; }, 0); };
+  document.getElementById('ov-total').textContent = '共 ' + M.issues.length + ' 张工单';
+
+  const kpiList = [
+    { i: 'inbox', label: '待处理', n: cnt('todo'), rec: sum('todo'), dir: 'down', trend: '-2', foot: '需 48 小时内认领' },
+    { i: 'workflow', label: '整改中', n: cnt('doing'), rec: sum('doing'), dir: 'up', trend: '+1', foot: '责任科室处置中' },
+    { i: 'eye', label: '待复核', n: cnt('review'), rec: sum('review'), dir: 'up', trend: '+1', foot: '质控组复核排队' },
+    { i: 'check-circle', label: '已闭环', n: cnt('done'), rec: sum('done'), dir: 'up', trend: '+2', foot: '本月闭环率 86.4%' }
+  ];
+  document.getElementById('i-kpi').innerHTML = kpiList.map(function (k) {
+    return '<div class="kpi reveal">'
+      + '<div class="k-label">' + ic(k.i, 14) + ' ' + k.label + '</div>'
+      + '<div class="k-val">' + k.n + ' <small>张 / ' + k.rec + ' 条记录</small></div>'
+      + '<div class="k-foot"><span class="trend-' + k.dir + '">' + (k.dir === 'up' ? '↑' : '↓') + ' ' + k.trend + '</span> ' + k.foot + '</div>'
+      + '</div>';
+  }).join('');
+
+  /* ---------- 03 工单表 ---------- */
+  const body = document.getElementById('issue-body');
+
+  function renderIssues(list) {
+    document.getElementById('list-count').textContent = list.length + ' 条';
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="10"><div class="empty">' + ic('inbox', 30) + '<p>当前筛选条件下暂无工单</p></div></td></tr>';
+      return;
+    }
+    body.innerHTML = list.map(function (t) {
+      return '<tr>'
+        + '<td class="mono nowrap">' + t.id + '</td>'
+        + '<td class="dim-name">' + t.title + '</td>'
+        + '<td class="muted nowrap">' + t.dept + '</td>'
+        + '<td class="mono nowrap" style="font-size:12px">' + t.rule + '</td>'
+        + '<td>' + LEVEL_TAG[t.level] + '</td>'
+        + '<td class="num">' + t.count + '</td>'
+        + '<td class="muted nowrap">' + t.owner + '</td>'
+        + '<td>' + STATUS_TAG[t.status] + '</td>'
+        + '<td class="mono nowrap" style="font-size:12px">' + t.due + '</td>'
+        + '<td><button class="btn btn-sm" data-issue="' + t.id + '">处理</button></td>'
+        + '</tr>';
+    }).join('');
+
+    body.querySelectorAll('[data-issue]').forEach(function (b) {
+      b.addEventListener('click', function () { showIssue(b.dataset.issue); });
+    });
+  }
+
+  function showIssue(id) {
+    const t = M.issues.filter(function (x) { return x.id === id; })[0];
+    if (!t) return;
+    const r = M.rules.filter(function (x) { return x.id === t.rule; })[0];
+    const html = '<dl class="dl">'
+      + '<dt>工单编号</dt><dd class="mono">' + t.id + '</dd>'
+      + '<dt>问题描述</dt><dd>' + t.title + '</dd>'
+      + '<dt>责任科室</dt><dd>' + t.dept + ' · ' + t.owner + '</dd>'
+      + '<dt>触发规则</dt><dd><span class="tag tag-blue tag-mono">' + t.rule + '</span>' + (r ? ' <span class="muted" style="margin-left:6px">' + r.name + '</span>' : '') + '</dd>'
+      + '<dt>校验对象</dt><dd>' + (r ? r.target : '—') + '</dd>'
+      + '<dt>关联标准</dt><dd>' + (r ? '<span class="tag tag-gray tag-mono">' + r.std + '</span>' : '—') + '</dd>'
+      + '<dt>优先级</dt><dd>' + LEVEL_TAG[t.level] + ' <span class="faint" style="margin-left:6px">' + LV_NAME[t.level] + '优先级</span></dd>'
+      + '<dt>影响条数</dt><dd class="mono">' + t.count + ' 条记录</dd>'
+      + '<dt>当前状态</dt><dd>' + STATUS_TAG[t.status] + '</dd>'
+      + '<dt>整改期限</dt><dd class="mono">' + t.due + '</dd>'
+      + '<dt>处置建议</dt><dd class="muted">由责任科室核对源系统记录并补录或修正，修正结果次日稽核批次自动复验，连续两批次未命中即可闭环。</dd>'
+      + '</dl>';
+    const foot = '<button class="btn" data-close>取消</button>'
+      + '<button class="btn" id="m-assign">转派他人</button>'
+      + '<button class="btn btn-primary" id="m-done">标记整改完成</button>';
+    window.openModal('工单处理 · ' + t.id, html, foot);
+
+    const md = document.getElementById('m-done');
+    if (md) md.addEventListener('click', function () {
+      window.closeModal();
+      window.toast('工单 ' + t.id + ' 已标记整改完成，等待质控组复核');
+    });
+    const ma = document.getElementById('m-assign');
+    if (ma) ma.addEventListener('click', function () {
+      window.closeModal();
+      window.toast('工单 ' + t.id + ' 转派申请已提交至 ' + t.dept + ' 负责人');
+    });
+  }
+
+  /* ---------- 02 状态筛选 ---------- */
+  const seg = document.getElementById('st-seg');
+  seg.querySelectorAll('[data-st]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      const st = b.dataset.st;
+      document.getElementById('list-sub').textContent = ST_NAME[st];
+      api.getIssues(st).then(renderIssues);
+    });
+  });
+
+  renderIssues(M.issues);
+
+  /* ---------- 04 趋势 ---------- */
+  const t = M.issueTrend;
+  document.getElementById('i-trend').innerHTML = window.lineChart(t, { w: 640, h: 170, min: 40, max: 170, color: '#1677cf' });
+  const mx = Math.max.apply(null, t);
+  document.getElementById('it-max').textContent = mx;
+  document.getElementById('it-last').textContent = t[t.length - 1];
+  document.getElementById('it-avg').textContent = Math.round(t.reduce(function (s, v) { return s + v; }, 0) / t.length);
+  document.getElementById('it-drop').textContent = '-' + ((mx - t[t.length - 1]) / mx * 100).toFixed(1) + '%';
+
+  /* ---------- 04 科室分布 ---------- */
+  const deptMap = {};
+  M.issues.forEach(function (i) {
+    if (!deptMap[i.dept]) deptMap[i.dept] = { name: i.dept, value: 0, n: 0 };
+    deptMap[i.dept].value += i.count;
+    deptMap[i.dept].n += 1;
+  });
+  const deptItems = Object.keys(deptMap).map(function (k) {
+    return { name: deptMap[k].name, value: deptMap[k].value, sub: deptMap[k].n + ' 张工单' };
+  }).sort(function (a, b) { return b.value - a.value; });
+  document.getElementById('dept-rank').innerHTML = window.rankBar(deptItems, { suffix: ' 条' });
+
+  const ruleItems = M.issues.map(function (i) {
+    const r = M.rules.filter(function (x) { return x.id === i.rule; })[0];
+    return { name: i.rule, value: i.count, sub: r ? r.target : i.dept };
+  }).sort(function (a, b) { return b.value - a.value; }).slice(0, 5);
+  document.getElementById('rule-rank').innerHTML = window.rankBar(ruleItems, { suffix: ' 条', cls: 'amber' });
+
+  /* ---------- 05 规则分类命中分布 ---------- */
+  const maxCat = Math.max.apply(null, M.ruleCats.map(function (c) { return c.count; }));
+  document.getElementById('cat-cards').innerHTML = M.ruleCats.map(function (c) {
+    return '<div class="card reveal">'
+      + '<div class="card-head" style="padding:11px 14px;gap:7px">'
+      + ic(c.icon, 15)
+      + '<h3 style="font-size:13px">' + c.name + '</h3>'
+      + '<div class="ch-right"><span class="tag tag-gray tag-mono">' + c.code + '</span></div>'
+      + '</div>'
+      + '<div class="card-body" style="padding:12px 14px">'
+      + '<div style="display:flex;align-items:baseline;gap:6px;margin-bottom:7px">'
+      + '<span class="mono" style="font-size:20px;color:var(--c-primary-900)">' + c.count + '</span>'
+      + '<span class="faint" style="font-size:11.5px">条规则</span>'
+      + '<span class="mono faint" style="margin-left:auto;font-size:11.5px">' + (c.count / 496 * 100).toFixed(1) + '%</span>'
+      + '</div>'
+      + '<div class="bar"><i data-w="' + (c.count / maxCat * 100).toFixed(1) + '" style="width:0"></i></div>'
+      + '<div class="muted" style="font-size:11.5px;margin-top:8px">' + c.desc + '</div>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+
+  /* ---------- 顶部操作 ---------- */
+  document.getElementById('btn-remind').addEventListener('click', function () {
+    const pending = M.issues.filter(function (i) { return i.status === 'todo' || i.status === 'doing'; }).length;
+    window.toast('已向 ' + pending + ' 张未闭环工单的责任人发送催办提醒');
+  });
+  document.getElementById('btn-new').addEventListener('click', function () {
+    const html = '<dl class="dl">'
+      + '<dt>工单来源</dt><dd>人工登记（非规则自动生成）</dd>'
+      + '<dt>建议规则</dt><dd class="muted">可关联现有 496 条质控规则之一，便于后续自动复验</dd>'
+      + '<dt>责任科室</dt><dd class="muted">按数据产生环节指派，默认抄送信息科</dd>'
+      + '<dt>整改期限</dt><dd class="muted">高优先级 3 个工作日，中低优先级 7 个工作日</dd>'
+      + '</dl>'
+      + '<div class="muted" style="margin-top:12px;font-size:12.5px">原型演示环境，工单创建表单未开放填写。</div>';
+    window.openModal('新建问题工单', html, '<button class="btn" data-close>关闭</button>');
+  });
+
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

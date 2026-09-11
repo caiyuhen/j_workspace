@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数字孪生患者 · 中西医整合诊疗系统</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@300;400;500;700&family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef4fb;
+  --bg-grad-a:#f7fafd;
+  --bg-grad-b:#e3ecf7;
+  --panel:#ffffff;
+  --panel-alt:#f8fbfe;
+  --line:#dbe7f4;
+  --line-soft:#eaf1f9;
+  --ink:#0e2440;
+  --ink-2:#3d5a7d;
+  --ink-3:#8aa2bd;
+  --blue:#1667d6;
+  --blue-deep:#0b3f8f;
+  --blue-soft:#e8f1fd;
+  --cyan:#0e9ecf;
+  --teal:#12a594;
+  --amber:#d98a0b;
+  --red:#d94a4a;
+  --violet:#5b5bd6;
+  --shadow-s:0 1px 2px rgba(16,49,88,.05);
+  --shadow-m:0 4px 16px rgba(16,49,88,.07);
+  --shadow-l:0 14px 40px rgba(16,49,88,.10);
+  --r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Noto Sans SC","Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif;
+  background:
+    radial-gradient(1200px 500px at 12% -10%, #ffffff 0%, transparent 60%),
+    radial-gradient(900px 600px at 100% 0%, #dfeaf8 0%, transparent 55%),
+    linear-gradient(160deg,var(--bg-grad-a),var(--bg-grad-b));
+  color:var(--ink);
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(var(--line-soft) 1px,transparent 1px),linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
+  background-size:46px 46px;opacity:.55;
+  mask-image:radial-gradient(circle at 50% 30%,#000 0%,transparent 85%);
+}
+.num{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.serif{font-family:"Noto Serif SC","Noto Serif CJK SC",serif}
+
+/* ============ SHELL ============ */
+.app{position:relative;z-index:1;max-width:1680px;margin:0 auto;padding:14px 20px 74px;display:flex;flex-direction:column;gap:12px}
+
+/* ============ HEADER ============ */
+header{
+  display:flex;align-items:center;justify-content:space-between;gap:20px;
+  background:linear-gradient(100deg,#ffffff 0%,#f4f9ff 55%,#e9f2fd 100%);
+  border:1px solid var(--line);border-radius:var(--r);
+  padding:11px 18px;box-shadow:var(--shadow-m);position:relative;overflow:hidden;
+}
+header::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+  background:linear-gradient(90deg,var(--blue),var(--cyan) 40%,transparent 78%);
+}
+.brand{display:flex;align-items:center;gap:13px}
+.mark{
+  width:40px;height:40px;border-radius:11px;display:grid;place-items:center;flex:none;
+  background:linear-gradient(150deg,var(--blue-deep),var(--blue) 60%,var(--cyan));
+  box-shadow:0 6px 16px rgba(22,103,214,.32), inset 0 1px 0 rgba(255,255,255,.45);
+}
+.brand h1{font-family:"Noto Serif SC",serif;font-size:21px;font-weight:700;letter-spacing:3px;line-height:1.15;color:var(--blue-deep)}
+.brand .en{font-family:"JetBrains Mono",monospace;font-size:8.5px;letter-spacing:2.1px;color:var(--ink-3);text-transform:uppercase;margin-top:3px}
+.hd-right{display:flex;align-items:center;gap:14px}
+.patient{display:flex;align-items:center;gap:10px;padding:5px 13px 5px 5px;border:1px solid var(--line);border-radius:99px;background:#fff;box-shadow:var(--shadow-s)}
+.avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;background:linear-gradient(145deg,#2b7fe0,#0b3f8f);flex:none}
+.pt-name{font-size:13px;font-weight:500;letter-spacing:.5px}
+.pt-meta{font-family:"JetBrains Mono",monospace;font-size:8.5px;color:var(--ink-3);letter-spacing:.4px;margin-top:2px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px rgba(18,165,148,.16);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.chip{
+  font-family:"JetBrains Mono",monospace;font-size:9px;letter-spacing:1.4px;padding:5px 10px;border-radius:5px;
+  border:1px solid var(--line);background:var(--panel-alt);color:var(--ink-2)
+}
+.chip.live{border-color:#bcd9f7;background:#eaf3fe;color:var(--blue);font-weight:500}
+.chip.ver{border-color:#c9e6df;background:#e9f7f4;color:#0d8074}
+.burger{display:flex;flex-direction:column;gap:3px;cursor:pointer;padding:6px}
+.burger i{display:block;width:15px;height:1.5px;background:var(--ink-3);border-radius:2px;transition:.25s}
+.burger:hover i{background:var(--blue)}
+
+/* ============ GRID ============ */
+.grid{display:grid;grid-template-columns:406px 1fr;gap:12px;align-items:start}
+
+/* ============ PANEL BASE ============ */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-m)}
+.p-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line-soft)}
+.p-title{display:flex;align-items:center;gap:9px;font-family:"Noto Serif SC",serif;font-size:14px;font-weight:600;letter-spacing:1.6px;color:var(--blue-deep)}
+.p-title .bar{width:3px;height:14px;border-radius:2px;background:linear-gradient(var(--blue),var(--cyan))}
+.tag{font-family:"JetBrains Mono",monospace;font-size:8.5px;font-weight:500;letter-spacing:1.2px;padding:3px 7px;border-radius:4px;background:var(--blue-soft);color:var(--blue);border:1px solid #cfe3fa}
+.tag.wm{background:#e9f7f4;color:#0d8074;border-color:#c9e6df}
+.plus{width:19px;height:19px;border-radius:5px;border:1px solid var(--line);background:var(--panel-alt);color:var(--ink-3);display:grid;place-items:center;font-size:13px;cursor:pointer;transition:.2s}
+.plus:hover{border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}
+
+/* tabs */
+.tabs{display:flex;gap:4px;background:var(--panel-alt);border:1px solid var(--line);border-radius:7px;padding:2px}
+.tabs button{
+  font-family:inherit;font-size:11px;letter-spacing:1px;color:var(--ink-3);background:none;border:0;
+  padding:4px 10px;border-radius:5px;cursor:pointer;transition:.22s
+}
+.tabs button.on{background:linear-gradient(150deg,var(--blue),#2b83e8);color:#fff;box-shadow:0 2px 8px rgba(22,103,214,.3)}
+.tabs button:not(.on):hover{color:var(--blue);background:var(--blue-soft)}
+
+/* ============ BODY MAP ============ */
+.bodywrap{position:relative;padding:6px 10px 0;display:grid;place-items:center;overflow:hidden;border-radius:0 0 var(--r) var(--r)}
+.bodywrap::before{
+  content:"";position:absolute;inset:0;
+  background:radial-gradient(ellipse 60% 55% at 50% 42%,rgba(22,103,214,.09),transparent 70%);
+}
+.bodywrap svg{width:100%;max-width:400px;height:auto;position:relative;filter:drop-shadow(0 8px 22px rgba(22,103,214,.16))}
+.mer{stroke:var(--cyan);stroke-width:.95;fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:.85;stroke-dasharray:3.5 4;animation:flow 9s linear infinite;transition:opacity .25s}
+@keyframes flow{to{stroke-dashoffset:-90}}
+.spine line{stroke:#a9cdec;stroke-width:.55;opacity:.75}
+.view-lbl{font-family:"JetBrains Mono",monospace;font-size:6.6px;fill:var(--ink-3);letter-spacing:1.4px;text-anchor:middle}
+.view-lbl tspan{font-family:"Noto Serif SC",serif;fill:var(--ink-2);letter-spacing:2px}
+.pt{fill:#fff;stroke:var(--blue);stroke-width:1.1}
+.pt.hot{fill:#fff5e1;stroke:var(--amber)}
+.acu{transform-origin:center;animation:blink 3.2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:.5}50%{opacity:1}}
+.scanline{
+  position:absolute;left:8%;right:8%;height:34px;border-radius:50%;
+  background:linear-gradient(180deg,transparent,rgba(22,103,214,.20),transparent);
+  animation:scan 5.5s cubic-bezier(.45,0,.55,1) infinite;pointer-events:none
+}
+@keyframes scan{0%{top:4%;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:88%;opacity:0}}
+.organ-lbl{font-family:"JetBrains Mono",monospace;font-size:6.4px;fill:var(--ink-2);letter-spacing:.4px}
+/* meridian colors */
+.mer.cv{stroke:#e3648a}
+.mer.gv{stroke:#8b5cf6}
+.mer.lu{stroke:#60a5fa}
+.mer.li{stroke:#2563eb}
+.mer.st{stroke:#f59e0b}
+.mer.sp{stroke:#d97706}
+.mer.ht{stroke:#ef4444}
+.mer.si{stroke:#b91c1c}
+.mer.bl{stroke:#1d4ed8;stroke-dasharray:3 6;opacity:.75}
+.mer.ki{stroke:#1e3a5f}
+.mer.pc{stroke:#f472b6}
+.mer.te{stroke:#a78bfa}
+.mer.gb{stroke:#10b981}
+.mer.lr{stroke:#047857}
+/* acupoint labels */
+.al{font-family:"JetBrains Mono",monospace;font-size:4.9px;fill:var(--ink-2);letter-spacing:.1px;pointer-events:none}
+.al.e{text-anchor:end}
+.lead{stroke:#b9d2ea;stroke-width:.4;opacity:.85}
+/* meridian legend */
+.mer-legend{display:flex;flex-wrap:wrap;gap:3px;padding:5px 4px 2px;justify-content:center;border-top:1px solid var(--line-soft);margin-top:2px}
+.mer-legend .ml-i{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none;transition:.2s}
+.ml{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:99px;border:1px solid transparent;cursor:pointer;transition:.2s;font-size:7.5px;color:var(--ink-3);letter-spacing:.5px;white-space:nowrap;line-height:1}
+.ml:hover{border-color:var(--line-soft);background:var(--panel-alt)}
+.ml.on{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.ml.on .ml-i{box-shadow:0 0 0 2px rgba(22,103,214,.2)}
+.ml em{font-family:"JetBrains Mono",monospace;font-size:6px;font-style:normal;color:var(--ink-3);opacity:.7;margin-left:1px}
+.ml.on em{color:var(--blue);opacity:.9}
+.ml-all{position:relative;display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:99px;border:1px solid transparent;cursor:pointer;transition:.2s;font-size:7.5px;color:var(--ink-3);letter-spacing:.5px;line-height:1}
+.ml-all:hover{border-color:var(--line-soft);background:var(--panel-alt)}
+.ml-all.on{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.ml-all .ml-i{background:var(--ink-3);position:relative}
+.ml-all.on .ml-i{background:var(--blue)}
+.ml-all .ml-i::after{content:"";position:absolute;inset:1.5px;border-radius:50%;background:#fff}
+.ml-cv{background:#e3648a}.ml-gv{background:#8b5cf6}.ml-lu{background:#60a5fa}.ml-li{background:#2563eb}
+.ml-st{background:#f59e0b}.ml-sp{background:#d97706}.ml-ht{background:#ef4444}.ml-si{background:#b91c1c}
+.ml-bl{background:#1d4ed8}.ml-ki{background:#1e3a5f}.ml-pc{background:#f472b6}.ml-te{background:#a78bfa}
+.ml-gb{background:#10b981}.ml-lr{background:#047857}
+.mer-note{font-size:7px;color:var(--ink-3);text-align:center;padding:4px 10px 7px;letter-spacing:.6px;border-top:1px solid var(--line-soft);margin-top:1px}
+.mer-note b{color:var(--blue-deep);font-weight:500}
+
+/* vitals */
+.vitals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:8px 12px 12px}
+.vital{border:1px solid var(--line);border-radius:8px;background:linear-gradient(170deg,#fff,var(--panel-alt));padding:8px 6px;text-align:center;transition:.25s}
+.vital:hover{border-color:#b9d6f6;transform:translateY(-2px);box-shadow:var(--shadow-m)}
+.vital .k{font-size:10px;color:var(--ink-3);letter-spacing:1.2px}
+.vital .v{font-family:"JetBrains Mono",monospace;font-size:21px;font-weight:500;color:var(--blue);margin:2px 0 1px;line-height:1}
+.vital .u{font-family:"JetBrains Mono",monospace;font-size:8px;color:var(--ink-3)}
+.vital.warn .v{color:var(--amber)}
+
+/* ============ FOUR EXAM ============ */
+.four{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:13px 14px 4px}
+.exam{
+  position:relative;border:1px solid var(--line);border-radius:9px;padding:11px 13px 12px;
+  background:linear-gradient(165deg,#fff,var(--panel-alt));transition:.25s;cursor:default;overflow:hidden
+}
+.exam::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2.5px;background:linear-gradient(var(--cyan),transparent);opacity:.6}
+.exam:hover{border-color:#b9d6f6;box-shadow:var(--shadow-m);transform:translateY(-1px)}
+.exam.active{border-color:var(--blue);box-shadow:0 0 0 3px rgba(22,103,214,.10),var(--shadow-m);background:linear-gradient(165deg,#fff,#f2f8ff)}
+.exam.active::before{background:linear-gradient(var(--blue),var(--cyan));opacity:1}
+.exam h4{display:flex;align-items:center;gap:7px;font-family:"Noto Serif SC",serif;font-size:13px;font-weight:600;letter-spacing:2px;color:var(--blue-deep);margin-bottom:7px}
+.exam h4 span{width:5px;height:5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 3px rgba(14,158,207,.15)}
+.exam.active h4 span{background:var(--blue);box-shadow:0 0 0 3px rgba(22,103,214,.18)}
+.exam p{font-size:11.5px;line-height:1.85;color:var(--ink-2);letter-spacing:.3px}
+.exam p b{color:var(--blue-deep);font-weight:500;background:linear-gradient(transparent 62%,rgba(22,103,214,.16) 0)}
+
+/* ============ WU XING ============ */
+.wuxing{padding:14px 14px 16px;text-align:center}
+.wx-cap{font-family:"JetBrains Mono",monospace;font-size:8.5px;letter-spacing:3px;color:var(--ink-3);margin-bottom:11px}
+.wx-row{display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap}
+.el{
+  width:46px;height:46px;border-radius:50%;display:grid;place-items:center;gap:0;
+  border:1.6px solid var(--line);background:#fff;box-shadow:var(--shadow-s);transition:.3s;cursor:pointer
+}
+.el .e1{font-family:"Noto Serif SC",serif;font-size:14px;font-weight:600;line-height:1.1}
+.el .e2{font-size:7.5px;color:var(--ink-3);letter-spacing:.6px;margin-top:1px}
+.el:hover{transform:translateY(-3px) scale(1.04)}
+.el.wood{border-color:#a8dcc0;color:#12855c}
+.el.fire{border-color:#f2b5b5;color:#c93d3d}
+.el.earth{border-color:var(--amber);color:#a8690a;background:linear-gradient(160deg,#fffaf0,#fff2d9);
+  box-shadow:0 0 0 4px rgba(217,138,11,.13),0 6px 18px rgba(217,138,11,.22);transform:scale(1.13)}
+.el.metal{border-color:#cfd8e3;color:#5b6b7d}
+.el.water{border-color:#aac9ee;color:var(--blue)}
+.arrow{color:#c3d3e5;font-size:13px}
+
+/* ============ LAB GRID ============ */
+.labs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:13px 14px}
+.lab{
+  border:1px solid var(--line);border-radius:9px;padding:10px 8px 9px;text-align:center;
+  background:linear-gradient(170deg,#fff,var(--panel-alt));transition:.25s;position:relative;overflow:hidden
+}
+.lab::after{content:"";position:absolute;left:14%;right:14%;bottom:0;height:2px;border-radius:2px;background:currentColor;opacity:.35}
+.lab:hover{transform:translateY(-2px);box-shadow:var(--shadow-m);border-color:#b9d6f6}
+.lab .code{font-family:"JetBrains Mono",monospace;font-size:9.5px;letter-spacing:1.6px;color:var(--ink-3)}
+.lab .val{font-family:"JetBrains Mono",monospace;font-size:26px;font-weight:500;line-height:1.05;margin:4px 0 2px}
+.lab .unit{font-family:"JetBrains Mono",monospace;font-size:8px;color:var(--ink-3)}
+.lab .ref{font-family:"JetBrains Mono",monospace;font-size:7.5px;color:#a9bccf;margin-top:2px}
+.lab.ok{color:var(--teal)} .lab.ok .val{color:var(--teal)}
+.lab.up{color:var(--amber)} .lab.up .val{color:var(--amber)}
+.lab.hi{color:var(--red)} .lab.hi .val{color:var(--red)}
+.lab.norm{color:var(--blue)} .lab.norm .val{color:var(--blue)}
+.flag{position:absolute;top:7px;right:8px;font-family:"JetBrains Mono",monospace;font-size:8px;font-weight:700}
+
+/* ============ CHART ============ */
+.chart-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px 4px}
+.legend{display:flex;gap:14px}
+.legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.legend span{font-size:10px;color:var(--ink-2);letter-spacing:.6px}
+.chartbox{padding:2px 10px 12px}
+.chartbox svg{width:100%;height:130px;display:block}
+.gl{stroke:var(--line-soft);stroke-width:1}
+.axt{font-family:"JetBrains Mono",monospace;font-size:7.5px;fill:#a9bccf}
+.ln1{fill:none;stroke:var(--blue);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:900;stroke-dashoffset:900;animation:draw 1.8s .3s ease forwards}
+.ln2{fill:none;stroke:var(--teal);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:900;stroke-dashoffset:900;animation:draw 1.8s .55s ease forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.mk{stroke-width:1.6;fill:#fff}
+
+/* ============ FOOTER BAR ============ */
+.dock{
+  position:fixed;left:0;right:0;bottom:0;z-index:20;
+  display:flex;align-items:center;gap:12px;padding:10px 26px;
+  background:rgba(255,255,255,.88);backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(16,49,88,.07)
+}
+.dock-lbl{font-family:"Noto Serif SC",serif;font-size:12.5px;letter-spacing:1.6px;color:var(--ink-2);flex:none}
+.rx{display:flex;gap:7px;flex-wrap:wrap;flex:1}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.4px;
+  padding:5px 11px;border-radius:99px;border:1px solid var(--line);background:#fff;color:var(--ink-2);
+  cursor:pointer;transition:.22s;white-space:nowrap
+}
+.pill i{font-size:10px;line-height:1}
+.pill:hover{transform:translateY(-2px);box-shadow:var(--shadow-m)}
+.pill.tcm{border-color:#d9c9a3;background:#fdf9ef;color:#8a6a1f}
+.pill.wm{border-color:#bcd9f7;background:#f0f7ff;color:var(--blue)}
+.pill.op{border-color:#c9e6df;background:#eefaf7;color:#0d8074}
+.cta{
+  flex:none;font-family:inherit;font-size:12px;letter-spacing:2px;color:#fff;border:0;cursor:pointer;
+  padding:9px 20px;border-radius:7px;background:linear-gradient(140deg,var(--blue-deep),var(--blue) 60%,var(--cyan));
+  box-shadow:0 6px 18px rgba(22,103,214,.34);transition:.25s
+}
+.cta:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(22,103,214,.42)}
+.pgn{font-family:"JetBrains Mono",monospace;font-size:9px;color:var(--ink-3);flex:none}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(10px);animation:rise .6s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+.d1{animation-delay:.05s}.d2{animation-delay:.13s}.d3{animation-delay:.21s}.d4{animation-delay:.29s}.d5{animation-delay:.37s}
+
+@media (max-width:1120px){
+  .grid{grid-template-columns:1fr}
+  .labs{grid-template-columns:repeat(2,1fr)}
+  .four{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ HEADER ============ -->
+  <header class="rv d1">
+    <div class="brand">
+      <div class="mark">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+          <path d="M12 3c0 5-5 5.5-5 10a5 5 0 0 0 10 0c0-4.5-5-5-5-10z" fill="rgba(255,255,255,.92)"/>
+          <path d="M12 8v11" stroke="#0b3f8f" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M12 13l3-2.4M12 16l-2.6-2.1" stroke="#0b3f8f" stroke-width="1.1" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>数字孪生患者</h1>
+        <div class="en">Integrated Medicine Digital Twin System</div>
+      </div>
+    </div>
+    <div class="hd-right">
+      <div class="patient">
+        <div class="avatar">张</div>
+        <div>
+          <div class="pt-name">张明雄</div>
+          <div class="pt-meta">男 · 52岁 · ID:DT-20260725</div>
+        </div>
+      </div>
+      <span class="dot"></span>
+      <span class="chip live">LIVE SYNC</span>
+      <span class="chip ver">v3.2.1</span>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- ============ LEFT : BODY MAP ============ -->
+    <section class="panel rv d2">
+      <div class="p-head">
+        <div class="p-title"><span class="bar"></span>经络 · 器官 · 穴位映射</div>
+        <div class="tabs">
+          <button class="on">经络</button><button>器官</button><button>神经</button>
+        </div>
+      </div>
+
+      <div class="bodywrap">
+        <div class="scanline"></div>
+        <svg viewBox="0 0 410 348">
+          <defs>
+            <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#dcecfb"/><stop offset=".5" stop-color="#c3ddf6"/><stop offset="1" stop-color="#d6e8f9"/>
+            </linearGradient>
+            <linearGradient id="skinb" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#d6e7f9"/><stop offset=".5" stop-color="#bcd8f3"/><stop offset="1" stop-color="#d0e4f8"/>
+            </linearGradient>
+            <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#8fc4ee"/><stop offset="1" stop-color="#5aa8e4"/>
+            </linearGradient>
+            <filter id="glow"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <g id="figure">
+              <circle cx="100" cy="27" r="17"/>
+              <path d="M100 44 C96 44 90 45 82 47 C72 49 56 50 50 54 C46 57 44 62 44 68 C44 80 42 100 40 120 C39 135 38 150 38 162 L46 162 C46 150 47 138 48 125 C50 108 52 90 53 78 C54 70 56 66 62 64 C64 68 64 82 62 98 C60 112 58 128 68 142 C72 146 78 150 82 155 C80 165 82 180 82 215 C82 240 80 265 82 290 C84 305 84 315 84 318 L90 318 C90 308 90 295 90 278 C90 255 90 230 90 210 C90 195 92 180 92 170 C94 162 96 158 100 158 C104 158 106 162 108 170 C108 180 110 195 110 210 C110 230 110 255 110 278 C110 295 110 308 110 318 L116 318 C116 315 116 305 118 290 C120 265 118 240 118 215 C118 180 120 165 118 155 C122 150 128 146 132 142 C142 128 140 112 138 98 C136 82 136 68 138 64 C144 66 146 70 147 78 C148 90 150 108 152 125 C153 138 154 150 154 162 L162 162 C162 150 161 135 160 120 C158 100 156 80 156 68 C156 62 154 57 150 54 C144 50 128 49 118 47 C110 45 104 44 100 44 Z"/>
+            </g>
+          </defs>
+
+          <!-- ==================== 正面 FRONT ==================== -->
+          <use href="#figure" fill="url(#skin)" stroke="#a9cdec" stroke-width=".7"/>
+
+          <!-- 五脏底衬（淡化，仅作脏腑定位参考，不加文字以免与穴位标注冲突） -->
+          <g fill="url(#core)" opacity=".34" stroke="#3d92d8" stroke-width=".5">
+            <ellipse cx="93" cy="70" rx="7" ry="9" fill="#7fbff0"/>
+            <ellipse cx="108" cy="82" rx="9" ry="7" fill="#69b3ea"/>
+            <ellipse cx="90" cy="86" rx="7.5" ry="6" fill="#8ec8f2"/>
+            <ellipse cx="88" cy="112" rx="5" ry="7" fill="#5fa9e0"/>
+            <ellipse cx="112" cy="112" rx="5" ry="7" fill="#5fa9e0"/>
+            <ellipse cx="100" cy="130" rx="15" ry="11" fill="#9ed0f5" opacity=".8"/>
+          </g>
+
+          <!-- ===== 正面经脉 ===== -->
+          <!-- 任脉 CV -->
+          <g class="mer cv" filter="url(#glow)">
+            <path d="M100 158 L100 148 C100 138 100 128 100 120 C100 106 100 92 100 80 C100 68 100 58 100 50 C100 46 100 44 100 41"/>
+          </g>
+          <!-- 手太阴肺经 LU（左臂内前缘：中府→尺泽→太渊→少商） -->
+          <g class="mer lu" filter="url(#glow)">
+            <path d="M84 58 C74 60 64 62 57 70 C52 82 48 94 45 106 C43 120 41 134 39 148 L37 160"/>
+          </g>
+          <!-- 手厥阴心包经 PC（左臂正中：天池→曲泽→内关→大陵→中冲） -->
+          <g class="mer pc" filter="url(#glow)">
+            <path d="M85 71 C76 71 66 70 59 77 C54 89 50 101 47 113 C46 126 45 138 44 150 L43 161"/>
+          </g>
+          <!-- 手少阴心经 HT（左臂内后缘：极泉→少海→神门→少冲） -->
+          <g class="mer ht" filter="url(#glow)">
+            <path d="M78 56 C72 62 66 68 62 78 C58 90 54 102 51 114 C50 128 48 140 47 151 L47 162"/>
+          </g>
+          <!-- 手阳明大肠经 LI（右臂外前缘上行→肩→颈→交叉至对侧迎香） -->
+          <g class="mer li" filter="url(#glow)">
+            <path d="M163 162 L161 152 C159 138 157 124 155 110 C152 98 149 86 146 72 C143 64 138 58 130 52 C124 48 118 42 112 37 C107 33 101 30 95 31"/>
+          </g>
+          <!-- 手少阳三焦经 TE（右臂外正中→肩→耳后→丝竹空） -->
+          <g class="mer te" filter="url(#glow)">
+            <path d="M166 163 L164 150 C161 136 158 122 156 108 C153 94 150 80 147 66 C144 58 138 54 132 50 C126 46 122 40 120 34 C119 28 116 24 113 22"/>
+          </g>
+          <!-- 足阳明胃经 ST（承泣→人迎→缺盆→天枢→伏兔→足三里→厉兑） -->
+          <g class="mer st" filter="url(#glow)">
+            <path d="M106 22 C106 32 106 40 107 46 C108 50 109 53 110 57 C110 68 110 84 110 98 C110 110 110 120 110 132 C110 142 110 150 111 156 C112 163 113 169 113 177 C113 191 113 203 113 215 C113 224 113 232 113 240 C113 252 114 262 114 274 C114 288 114 300 115 310 L115 318"/>
+          </g>
+          <!-- 足少阳胆经 GB（瞳子髎→头颞折返→肩井→带脉→环跳→风市→阳陵泉→足窍阴） -->
+          <g class="mer gb" filter="url(#glow)">
+            <path d="M112 22 C119 19 125 24 122 30 C118 34 113 33 113 39 C113 43 115 46 118 49 C121 51 123 55 126 62 C129 70 130 76 130 82 C129 92 128 100 127 110 C126 118 126 124 126 132 C125 142 123 150 121 158 C120 162 119 166 119 172 C119 184 119 194 119 204 C119 214 118 222 118 230 C118 246 118 262 118 278 C118 292 118 302 119 310 L119 318"/>
+          </g>
+          <!-- 足太阴脾经 SP（隐白→三阴交→阴陵泉→血海→大横→大包） -->
+          <g class="mer sp" filter="url(#glow)">
+            <path d="M86 319 C86 313 86 306 86 300 C86 295 87 291 87 286 C87 270 87 256 88 244 C88 234 88 226 88 216 C88 200 88 182 87 170 C86 164 86 160 86 156 C85 146 84 134 84 122 C84 108 84 96 84 86 C84 82 82 80 80 82 C78 86 78 90 78 94"/>
+          </g>
+          <!-- 足厥阴肝经 LR（大敦→太冲→蠡沟→曲泉→章门→期门） -->
+          <g class="mer lr" filter="url(#glow)">
+            <path d="M89 319 C89 314 89 309 89 304 C89 300 89 296 89 292 C89 284 89 276 89 268 C89 258 90 250 90 244 C90 228 89 212 89 200 C89 184 88 170 88 158 C86 150 82 140 79 130 C78 128 78 126 78 124 C79 116 82 100 84 88"/>
+          </g>
+          <!-- 足少阴肾经 KI（涌泉→太溪→阴谷→横骨→肓俞→俞府） -->
+          <g class="mer ki" filter="url(#glow)">
+            <path d="M90 321 C91 314 91 306 91 298 C91 288 92 277 92 266 C92 255 92 247 92 240 C92 222 93 204 94 186 C95 176 96 168 97 160 C98 148 98 136 98 124 C98 110 98 96 98 84 C98 74 98 64 98 58"/>
+          </g>
+
+          <!-- ===== 正面穴位 ===== -->
+          <g class="acu">
+            <!-- 任脉 -->
+            <circle class="pt" cx="100" cy="41" r="2.6"/><text class="al e" x="96" y="40">CV22 天突</text>
+            <circle class="pt" cx="100" cy="80" r="2.6"/><text class="al e" x="96" y="79">CV17 膻中</text>
+            <circle class="pt" cx="100" cy="106" r="2.6"/><text class="al e" x="96" y="105">CV12 中脘</text>
+            <circle class="pt hot" cx="100" cy="128" r="3.4"/><text class="al e" x="95" y="127">CV6 气海</text>
+            <circle class="pt hot" cx="100" cy="140" r="3.4"/><text class="al e" x="95" y="145">CV4 关元</text>
+            <!-- 胃经 -->
+            <circle class="pt" cx="106" cy="24" r="2.4"/><text class="al" x="111" y="23">ST1 承泣</text>
+            <circle class="pt" cx="108" cy="50" r="2.4"/><text class="al" x="113" y="49">ST9 人迎</text>
+            <circle class="pt" cx="110" cy="110" r="2.6"/><text class="al" x="115" y="109">ST25 天枢</text>
+            <circle class="pt hot" cx="113" cy="215" r="3.6"/><text class="al" x="118" y="214">ST36 足三里</text>
+            <circle class="pt" cx="114" cy="274" r="2.4"/><text class="al" x="119" y="273">ST41 解溪</text>
+            <!-- 脾经 -->
+            <circle class="pt" cx="88" cy="216" r="2.4"/><text class="al e" x="84" y="215">SP9 阴陵泉</text>
+            <circle class="pt hot" cx="87" cy="244" r="3.4"/><text class="al e" x="82" y="243">SP6 三阴交</text>
+            <circle class="pt" cx="86" cy="300" r="2.4"/><text class="al e" x="82" y="299">SP1 隐白</text>
+            <!-- 肝经 -->
+            <circle class="pt" cx="89" cy="292" r="2.4"/><text class="al e" x="85" y="296">LR3 太冲</text>
+            <circle class="pt" cx="88" cy="124" r="2.4"/><text class="al e" x="84" y="118">LR14 期门</text>
+            <!-- 肾经 -->
+            <circle class="pt" cx="91" cy="318" r="2.6"/><text class="al e" x="87" y="318">KI1 涌泉</text>
+            <circle class="pt hot" cx="92" cy="266" r="3.2"/><text class="al e" x="88" y="265">KI3 太溪</text>
+            <!-- 肺经 -->
+            <circle class="pt" cx="84" cy="58" r="2.4"/><text class="al e" x="80" y="57">LU1 中府</text>
+            <circle class="pt" cx="57" cy="70" r="2.4"/><text class="al e" x="53" y="69">LU5 尺泽</text>
+            <circle class="pt" cx="39" cy="148" r="2.4"/><text class="al e" x="35" y="147">LU9 太渊</text>
+            <!-- 心包经 -->
+            <circle class="pt hot" cx="45" cy="126" r="3.2"/><text class="al e" x="41" y="132">PC6 内关</text>
+            <circle class="pt" cx="59" cy="77" r="2.4"/><text class="al e" x="55" y="82">PC3 曲泽</text>
+            <!-- 心经 -->
+            <circle class="pt" cx="47" cy="151" r="2.4"/><text class="al" x="51" y="158">HT7 神门</text>
+            <!-- 大肠经 -->
+            <circle class="pt hot" cx="163" cy="162" r="3.4"/><text class="al" x="168" y="164">LI4 合谷</text>
+            <circle class="pt" cx="155" cy="110" r="2.4"/><text class="al" x="160" y="109">LI11 曲池</text>
+            <circle class="pt" cx="95" cy="31" r="2.4"/><text class="al" x="86" y="28">LI20 迎香</text>
+            <!-- 三焦经 -->
+            <circle class="pt" cx="164" cy="150" r="2.4"/><text class="al" x="169" y="149">TE5 外关</text>
+            <!-- 胆经 -->
+            <circle class="pt" cx="121" cy="158" r="2.4"/><text class="al" x="126" y="157">GB26 带脉</text>
+            <circle class="pt hot" cx="118" cy="230" r="3.2"/><text class="al" x="123" y="229">GB34 阳陵泉</text>
+          </g>
+          <text class="view-lbl" x="100" y="340"><tspan>正面</tspan> ANTERIOR</text>
+
+          <!-- ==================== 背面 POSTERIOR ==================== -->
+          <g transform="translate(210,0)">
+            <use href="#figure" fill="url(#skinb)" stroke="#a9cdec" stroke-width=".7"/>
+
+            <!-- 脊柱节段刻度 -->
+            <g class="spine">
+              <line x1="94" y1="52" x2="106" y2="52"/><line x1="94" y1="60" x2="106" y2="60"/>
+              <line x1="94" y1="68" x2="106" y2="68"/><line x1="94" y1="76" x2="106" y2="76"/>
+              <line x1="94" y1="84" x2="106" y2="84"/><line x1="94" y1="92" x2="106" y2="92"/>
+              <line x1="94" y1="100" x2="106" y2="100"/><line x1="94" y1="108" x2="106" y2="108"/>
+              <line x1="94" y1="116" x2="106" y2="116"/><line x1="94" y1="124" x2="106" y2="124"/>
+              <line x1="94" y1="132" x2="106" y2="132"/><line x1="94" y1="140" x2="106" y2="140"/>
+            </g>
+
+            <!-- 督脉 GV（长强→命门→大椎→百会→龈交） -->
+            <g class="mer gv" filter="url(#glow)">
+              <path d="M100 152 C100 144 100 136 100 128 C100 116 100 104 100 92 C100 80 100 68 100 56 C100 48 100 44 100 40 C100 32 97 24 100 17 C104 11 108 15 106 22"/>
+            </g>
+            <!-- 足太阳膀胱经 BL 第一侧线（睛明→头顶→项后→夹脊1.5寸→委中→昆仑→至阴） -->
+            <g class="mer bl" filter="url(#glow)">
+              <path d="M94 24 C92 18 96 12 100 13 C104 14 106 20 105 26 C104 34 102 40 100 44 C98 48 95 52 94 58 C93 70 93 84 93 98 C93 112 93 126 93 140 C93 148 93 154 93 160 C93 172 93 184 93 196 C93 208 92 218 92 228 C92 244 92 258 92 272 C92 286 92 298 92 308 L92 318"/>
+              <path d="M106 24 C108 18 104 12 100 13"/>
+            </g>
+            <!-- 足太阳膀胱经 BL 第二侧线（夹脊3寸→承扶→殷门→合于委中） -->
+            <g class="mer bl" filter="url(#glow)">
+              <path d="M88 58 C87 70 87 84 87 98 C87 112 87 126 87 140 C87 148 87 154 88 160 C89 172 90 184 91 196"/>
+            </g>
+            <!-- 手太阳小肠经 SI（少泽→后溪→小海→肩胛折返→天容→听宫） -->
+            <g class="mer si" filter="url(#glow)">
+              <path d="M164 160 C161 150 158 138 155 126 C152 114 148 102 144 90 C141 80 137 72 132 66 C128 62 124 60 120 58 C124 54 128 52 128 46 C127 40 122 36 116 34 C112 32 110 30 108 28"/>
+            </g>
+            <!-- 手少阳三焦经 TE（背侧） -->
+            <g class="mer te" filter="url(#glow)">
+              <path d="M168 158 C165 146 162 132 159 118 C156 104 152 90 148 76 C145 68 140 62 134 58 C129 54 125 48 123 42 C121 36 118 30 114 26"/>
+            </g>
+            <!-- 手阳明大肠经 LI（背侧上肢外前缘） -->
+            <g class="mer li" filter="url(#glow)">
+              <path d="M160 164 C157 152 154 138 151 124 C148 110 145 96 142 82 C139 72 134 64 128 58"/>
+            </g>
+            <!-- 足少阳胆经 GB（体侧循行·背面） -->
+            <g class="mer gb" filter="url(#glow)">
+              <path d="M112 24 C118 22 124 26 121 32 C117 36 112 34 112 40 C113 46 116 50 120 56 C124 62 127 70 128 80 C128 92 127 102 126 112 C125 124 124 134 122 146 C121 154 120 160 120 168 C120 182 120 194 120 206 C120 220 119 234 119 248 C119 264 119 280 119 296 C119 306 119 312 119 318"/>
+            </g>
+            <!-- 足少阴肾经 KI（下肢后内侧·背面段） -->
+            <g class="mer ki" filter="url(#glow)">
+              <path d="M97 318 C97 308 97 296 97 284 C97 270 97 256 97 244 C97 230 98 216 98 202 C98 190 99 178 99 168"/>
+            </g>
+
+            <!-- ===== 背面穴位（含背俞穴） ===== -->
+            <g class="acu">
+              <!-- 督脉 -->
+              <circle class="pt" cx="100" cy="17" r="2.6"/><text class="al" x="105" y="14">GV20 百会</text>
+              <circle class="pt" cx="100" cy="44" r="2.4"/><text class="al" x="105" y="43">GV16 风府</text>
+              <circle class="pt hot" cx="100" cy="56" r="3.4"/><text class="al" x="105" y="55">GV14 大椎</text>
+              <circle class="pt" cx="100" cy="92" r="2.4"/><text class="al" x="105" y="91">GV9 至阳</text>
+              <circle class="pt hot" cx="100" cy="128" r="3.6"/><text class="al" x="105" y="127">GV4 命门</text>
+              <circle class="pt" cx="100" cy="152" r="2.4"/><text class="al" x="105" y="151">GV1 长强</text>
+              <!-- 膀胱经背俞穴 -->
+              <circle class="pt" cx="93" cy="66" r="2.4"/><text class="al e" x="89" y="65">BL13 肺俞</text>
+              <circle class="pt" cx="93" cy="78" r="2.4"/><text class="al e" x="89" y="77">BL15 心俞</text>
+              <circle class="pt" cx="93" cy="96" r="2.4"/><text class="al e" x="89" y="95">BL18 肝俞</text>
+              <circle class="pt" cx="93" cy="104" r="2.4"/><text class="al e" x="89" y="107">BL19 胆俞</text>
+              <circle class="pt hot" cx="93" cy="112" r="3.4"/><text class="al e" x="88" y="117">BL20 脾俞</text>
+              <circle class="pt" cx="93" cy="120" r="2.4"/><text class="al e" x="89" y="127">BL21 胃俞</text>
+              <circle class="pt hot" cx="93" cy="130" r="3.6"/><text class="al e" x="88" y="137">BL23 肾俞</text>
+              <circle class="pt" cx="93" cy="144" r="2.4"/><text class="al e" x="89" y="147">BL25 大肠俞</text>
+              <circle class="pt hot" cx="93" cy="196" r="3.2"/><text class="al e" x="89" y="195">BL40 委中</text>
+              <circle class="pt" cx="92" cy="272" r="2.4"/><text class="al e" x="88" y="271">BL60 昆仑</text>
+              <circle class="pt" cx="92" cy="318" r="2.4"/><text class="al e" x="88" y="318">BL67 至阴</text>
+              <circle class="pt" cx="94" cy="24" r="2.4"/><text class="al e" x="90" y="23">BL1 睛明</text>
+              <!-- 小肠经 -->
+              <circle class="pt" cx="164" cy="160" r="2.6"/><text class="al" x="169" y="159">SI3 后溪</text>
+              <circle class="pt" cx="120" cy="58" r="2.4"/><text class="al" x="125" y="63">SI11 天宗</text>
+              <!-- 三焦经 -->
+              <circle class="pt" cx="168" cy="158" r="2.4"/><text class="al" x="173" y="164">TE3 中渚</text>
+              <!-- 大肠经 -->
+              <circle class="pt" cx="160" cy="164" r="2.4"/><text class="al" x="165" y="170">LI4 合谷</text>
+              <!-- 胆经 -->
+              <circle class="pt" cx="120" cy="56" r="2.4"/><text class="al" x="126" y="52">GB21 肩井</text>
+              <circle class="pt" cx="120" cy="168" r="2.4"/><text class="al" x="125" y="167">GB30 环跳</text>
+              <circle class="pt" cx="120" cy="206" r="2.4"/><text class="al" x="125" y="205">GB31 风市</text>
+              <circle class="pt" cx="112" cy="40" r="2.4"/><text class="al" x="117" y="38">GB20 风池</text>
+              <!-- 肾经 -->
+              <circle class="pt" cx="97" cy="284" r="2.4"/><text class="al e" x="93" y="283">KI3 太溪</text>
+            </g>
+            <text class="view-lbl" x="100" y="340"><tspan>背面</tspan> POSTERIOR</text>
+          </g>
+        </svg>
+
+        <!-- 经络图例 -->
+        <div class="mer-legend">
+          <span class="ml on" data-m="all"><i class="ml-i ml-all"></i>全部</span>
+          <span class="ml" data-m="cv"><i class="ml-i ml-cv"></i>任脉<em>24</em></span>
+          <span class="ml" data-m="gv"><i class="ml-i ml-gv"></i>督脉<em>28</em></span>
+          <span class="ml" data-m="lu"><i class="ml-i ml-lu"></i>肺经<em>11</em></span>
+          <span class="ml" data-m="li"><i class="ml-i ml-li"></i>大肠经<em>20</em></span>
+          <span class="ml" data-m="st"><i class="ml-i ml-st"></i>胃经<em>45</em></span>
+          <span class="ml" data-m="sp"><i class="ml-i ml-sp"></i>脾经<em>21</em></span>
+          <span class="ml" data-m="ht"><i class="ml-i ml-ht"></i>心经<em>9</em></span>
+          <span class="ml" data-m="si"><i class="ml-i ml-si"></i>小肠经<em>19</em></span>
+          <span class="ml" data-m="bl"><i class="ml-i ml-bl"></i>膀胱经<em>67</em></span>
+          <span class="ml" data-m="ki"><i class="ml-i ml-ki"></i>肾经<em>27</em></span>
+          <span class="ml" data-m="pc"><i class="ml-i ml-pc"></i>心包经<em>9</em></span>
+          <span class="ml" data-m="te"><i class="ml-i ml-te"></i>三焦经<em>23</em></span>
+          <span class="ml" data-m="gb"><i class="ml-i ml-gb"></i>胆经<em>44</em></span>
+          <span class="ml" data-m="lr"><i class="ml-i ml-lr"></i>肝经<em>14</em></span>
+        </div>
+        <div class="mer-note">十二正经 + 任督二脉 · 全身 <b>361</b> 经穴 · 正/背双面标注 <b>56</b> 常用要穴 · 三焦经/小肠经/膀胱经走背面</div>
+      </div>
+
+      <div class="vitals">
+        <div class="vital"><div class="k">心率</div><div class="v">73</div><div class="u">bpm</div></div>
+        <div class="vital warn"><div class="k">血压</div><div class="v">134</div><div class="u">mmHg</div></div>
+        <div class="vital"><div class="k">体温</div><div class="v">36.9</div><div class="u">°C</div></div>
+      </div>
+    </section>
+
+    <!-- ============ RIGHT COLUMN ============ -->
+    <div style="display:flex;flex-direction:column;gap:12px">
+
+      <!-- TCM -->
+      <section class="panel rv d3">
+        <div class="p-head">
+          <div class="p-title"><span class="bar"></span>中医诊断 · 四诊合参 <span class="tag">TCM</span></div>
+          <span class="chip">辨证：脾肾两虚 · 湿浊内蕴</span>
+        </div>
+
+        <div class="four">
+          <div class="exam active">
+            <h4><span></span>望诊</h4>
+            <p>面色<b>萎黄少华</b>，眼睑微肿，<b>舌体胖大有齿痕</b>，舌苔白腻，舌下脉络稍瘀</p>
+          </div>
+          <div class="exam">
+            <h4><span></span>闻诊</h4>
+            <p>语声低微，<b>少气懒言</b>，呼吸平稳无痰鸣，口中无特殊异味</p>
+          </div>
+          <div class="exam">
+            <h4><span></span>问诊</h4>
+            <p><b>腰膝酸软</b>，畏寒肢冷，夜尿频多（3–4 次/夜），纳差便溏，倦怠乏力</p>
+          </div>
+          <div class="exam">
+            <h4><span></span>切诊</h4>
+            <p>脉<b>沉细无力</b>，尺脉尤甚，双尺脉弱，腹软无压痛，下肢轻度凹陷性水肿</p>
+          </div>
+        </div>
+
+        <div class="wuxing">
+          <div class="wx-cap">五 行 辨 证 · W U &nbsp; X I N G</div>
+          <div class="wx-row">
+            <div class="el wood"><div class="e1">木</div><div class="e2">肝</div></div>
+            <span class="arrow">→</span>
+            <div class="el fire"><div class="e1">火</div><div class="e2">心</div></div>
+            <span class="arrow">→</span>
+            <div class="el earth"><div class="e1">土</div><div class="e2">脾</div></div>
+            <span class="arrow">→</span>
+            <div class="el metal"><div class="e1">金</div><div class="e2">肺</div></div>
+            <span class="arrow">→</span>
+            <div class="el water"><div class="e1">水</div><div class="e2">肾</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- WESTERN -->
+      <section class="panel rv d4">
+        <div class="p-head">
+          <div class="p-title"><span class="plus">+</span>西医诊断 · 精准医学 <span class="tag wm">WM</span></div>
+          <span class="chip">T2DM · 糖尿病肾病 CKD 3a 期</span>
+        </div>
+
+        <div class="labs">
+          <div class="lab up"><span class="flag">↑</span><div class="code">GLU</div><div class="val">7.8</div><div class="unit">mmol/L</div><div class="ref">3.9–6.1</div></div>
+          <div class="lab hi"><span class="flag">↑↑</span><div class="code">HbA1c</div><div class="val">8.2</div><div class="unit">%</div><div class="ref">4.0–6.0</div></div>
+          <div class="lab up"><span class="flag">↑</span><div class="code">Cr</div><div class="val">132</div><div class="unit">μmol/L</div><div class="ref">44–133</div></div>
+          <div class="lab ok"><div class="code">BUN</div><div class="val">5.6</div><div class="unit">mmol/L</div><div class="ref">2.9–8.2</div></div>
+          <div class="lab up"><span class="flag">↑</span><div class="code">TC</div><div class="val">6.2</div><div class="unit">mmol/L</div><div class="ref">2.8–5.7</div></div>
+          <div class="lab up"><span class="flag">↑</span><div class="code">ALT</div><div class="val">52</div><div class="unit">U/L</div><div class="ref">9–50</div></div>
+          <div class="lab ok"><div class="code">WBC</div><div class="val">6.8</div><div class="unit">×10⁹/L</div><div class="ref">3.5–9.5</div></div>
+          <div class="lab norm"><div class="code">HGB</div><div class="val">138</div><div class="unit">g/L</div><div class="ref">130–175</div></div>
+        </div>
+      </section>
+
+      <!-- CHART -->
+      <section class="panel rv d5">
+        <div class="chart-head">
+          <div class="p-title" style="font-size:13px">血糖趋势 · 7 日监测</div>
+          <div class="legend">
+            <span><i style="background:var(--blue)"></i>空腹血糖</span>
+            <span><i style="background:var(--teal)"></i>餐后 2h</span>
+          </div>
+        </div>
+        <div class="chartbox">
+          <svg viewBox="0 0 700 130" preserveAspectRatio="none">
+            <g class="gl">
+              <line x1="34" y1="12" x2="690" y2="12"/><line x1="34" y1="40" x2="690" y2="40"/>
+              <line x1="34" y1="68" x2="690" y2="68"/><line x1="34" y1="96" x2="690" y2="96"/>
+              <line x1="34" y1="112" x2="690" y2="112" stroke="#cfdded"/>
+            </g>
+            <g class="axt">
+              <text x="8" y="15">14</text><text x="8" y="43">11</text><text x="8" y="71">8</text><text x="8" y="99">5</text>
+              <text x="54" y="126">D1</text><text x="158" y="126">D2</text><text x="262" y="126">D3</text>
+              <text x="366" y="126">D4</text><text x="470" y="126">D5</text><text x="574" y="126">D6</text><text x="662" y="126">D7</text>
+            </g>
+            <path class="ln1" d="M60 84 L164 76 L268 80 L372 68 L476 74 L580 62 L672 66"/>
+            <path class="ln2" d="M60 46 L164 34 L268 42 L372 28 L476 38 L580 24 L672 32"/>
+            <g class="mk" stroke="var(--blue)">
+              <circle cx="60" cy="84" r="3"/><circle cx="164" cy="76" r="3"/><circle cx="268" cy="80" r="3"/>
+              <circle cx="372" cy="68" r="3"/><circle cx="476" cy="74" r="3"/><circle cx="580" cy="62" r="3"/><circle cx="672" cy="66" r="3"/>
+            </g>
+            <g class="mk" stroke="var(--teal)">
+              <circle cx="60" cy="46" r="3"/><circle cx="164" cy="34" r="3"/><circle cx="268" cy="42" r="3"/>
+              <circle cx="372" cy="28" r="3"/><circle cx="476" cy="38" r="3"/><circle cx="580" cy="24" r="3"/><circle cx="672" cy="32" r="3"/>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- ============ DOCK ============ -->
+<div class="dock">
+  <span class="dock-lbl">综合治疗方案</span>
+  <div class="rx">
+    <span class="pill tcm"><i>◈</i>金匮肾气丸</span>
+    <span class="pill tcm"><i>▤</i>理中汤加减</span>
+    <span class="pill tcm"><i>◉</i>艾灸关元 / 脾俞</span>
+    <span class="pill wm"><i>◆</i>二甲双胍 500mg</span>
+    <span class="pill wm"><i>◆</i>缬沙坦 80mg</span>
+    <span class="pill wm"><i>✚</i>GLP-1 RA</span>
+    <span class="pill wm"><i>✚</i>SGLT2i</span>
+    <span class="pill op"><i>⚕</i>针灸疗程</span>
+  </div>
+  <button class="cta">生成报告</button>
+  <span class="pgn">1 / 2</span>
+</div>
+
+<script>
+/* 标签切换 */
+document.querySelectorAll('.tabs').forEach(g=>{
+  g.addEventListener('click',e=>{
+    if(e.target.tagName!=='BUTTON')return;
+    g.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+    e.target.classList.add('on');
+  });
+});
+/* 四诊卡片聚焦 */
+document.querySelectorAll('.exam').forEach(c=>{
+  c.addEventListener('click',()=>{
+    document.querySelectorAll('.exam').forEach(x=>x.classList.remove('active'));
+    c.classList.add('active');
+  });
+});
+/* 五行高亮 */
+const map={wood:'earth',fire:'earth',earth:'earth',metal:'earth',water:'earth'};
+document.querySelectorAll('.el').forEach(el=>{
+  el.addEventListener('click',()=>{
+    document.querySelectorAll('.el').forEach(x=>x.classList.remove('earth'));
+    el.classList.add('earth');
+  });
+});
+/* 心率微动 */
+const hr=document.querySelector('.vital .v');
+setInterval(()=>{ hr.textContent = 70 + Math.floor(Math.random()*7); },2600);
+/* 经络图例切换 */
+document.querySelectorAll('.ml, .ml-all').forEach(el=>{
+  el.addEventListener('click',function(){
+    const m = this.dataset.m;
+    document.querySelectorAll('.ml, .ml-all').forEach(x => x.classList.remove('on'));
+    const meridians = document.querySelectorAll('.mer');
+    if(m === 'all'){
+      meridians.forEach(p => p.style.opacity = '');
+      this.classList.add('on');
+      return;
+    }
+    meridians.forEach(p => p.style.opacity = '.08');
+    document.querySelectorAll('.mer.'+m).forEach(p => p.style.opacity = '');
+    this.classList.add('on');
+  });
+});
+</script>
+</body>
+</html>

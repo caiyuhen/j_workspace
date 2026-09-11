@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 标准合规</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="compliance" data-title="标准合规" data-crumb="标准合规">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div class="page-head">
+    <div class="eyebrow">定位维度 D-05 · 标准合规</div>
+    <h1>国际标准映射与合规审计支撑</h1>
+    <p>以 CDISC SDTM 3.4 / OMOP CDM 5.4 为双核心模型，覆盖 8 项国际标准与 7 大类合规审计项，支撑临床研究数据递交与二次利用</p>
+  </div>
+
+  <!-- ===== 01 关键指标 4 个 KPI ===== -->
+  <div class="grid g4" style="margin-bottom:26px" id="comp-kpi"></div>
+
+  <!-- ===== 02 标准映射对照 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <h2>标准映射对照</h2>
+      <span class="sh-sub">源字段 → 目标模型字段</span>
+      <div class="sh-right">
+        <span class="tag tag-green tag-mono">ok 5</span>
+        <span class="tag tag-amber tag-mono">warn 2</span>
+      </div>
+    </div>
+    <div id="comp-maps"></div>
+  </div>
+
+  <!-- ===== 03 已对接国际标准 + 04 合规审计检查项 ===== -->
+  <div class="grid g-1-2" style="margin-bottom:26px">
+    <div class="section" id="sec-02" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <h2>已对接国际标准</h2>
+        <span class="sh-sub">CDISC / OMOP / HL7 / DICOM 等</span>
+        <div class="sh-right"><span class="tag tag-blue tag-mono">8 项</span></div>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <div class="std-badges" id="comp-std-badges"></div>
+        </div>
+      </div>
+    </div>
+    <div class="section" id="sec-03" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <h2>合规审计检查项</h2>
+        <div class="sh-right"><span class="tag tag-blue tag-mono">7 项</span></div>
+      </div>
+      <div class="card" style="padding:0 14px">
+        <div id="comp-audit"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 05 合规总览 ===== -->
+  <div class="section" id="sec-04">
+    <div class="section-head">
+      <span class="section-num">05</span>
+      <h2>合规总览</h2>
+      <span class="sh-sub">综合达标率与各维度覆盖率</span>
+    </div>
+    <div class="card" style="padding:18px 22px">
+      <div style="display:flex;align-items:center;gap:44px;flex-wrap:wrap">
+        <div id="comp-donut"></div>
+        <div style="flex:1;min-width:200px">
+          <div class="grid g2" style="gap:16px 22px" id="comp-cover-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+  const SM = M.stdMappings;
+  const ST = M.standards;
+  const AC = M.auditChecks;
+
+  const avgRate = SM.reduce((a, m) => a + m.rate, 0) / SM.length;
+  const auditOk = AC.filter(a => a.st === 'ok').length;
+  const auditWarn = AC.filter(a => a.st === 'warn').length;
+  const auditErr = AC.filter(a => a.st === 'err').length;
+
+  /* — 01 关键指标 — */
+  const kpis = [
+    { icon: 'badge-check',    label: '对接国际标准', value: String(ST.length), unit: '项', dir: 'up',   trend: '+1',    foot: '本年度新增 OMOP 5.4' },
+    { icon: 'git-merge',      label: '平均映射率',   value: avgRate.toFixed(1), unit: '%',  dir: 'up', trend: '+2.3',  foot: '7 条映射项加权平均' },
+    { icon: 'check-circle',   label: '审计通过项',   value: String(auditOk),   unit: '/' + AC.length,  dir: 'up', trend: '+' + auditOk, foot: '合规审计检查项' },
+    { icon: 'alert-triangle', label: '待整改项',     value: String(auditWarn + auditErr), unit: '项', dir: 'down', trend: '-2',  foot: 'Warn ' + auditWarn + ' / Err ' + auditErr }
+  ];
+  document.getElementById('comp-kpi').innerHTML = kpis.map(k => `
+    <div class="kpi reveal">
+      <div class="k-label">${ic(k.icon, 14)} ${k.label}</div>
+      <div class="k-val">${k.value} <small>${k.unit}</small></div>
+      <div class="k-foot"><span class="trend-${k.dir}">${k.dir === 'up' ? '↑' : '↓'} ${k.trend}</span> ${k.foot}</div>
+    </div>`).join('');
+
+  /* — 02 标准映射对照 — */
+  const statusBadge = st => st === 'ok'
+    ? '<span class="tag tag-green">正常</span>'
+    : '<span class="tag tag-amber">待提升</span>';
+  const barCls = r => r >= 95 ? 'green' : (r >= 88 ? '' : 'amber');
+  document.getElementById('comp-maps').innerHTML = SM.map(m => `
+    <div class="map-row reveal">
+      <div>
+        <b>${m.src}</b>
+        <span>${m.srcCode}</span>
+      </div>
+      <div class="mr-arrow">${ic('arrow-right', 16)}</div>
+      <div>
+        <div style="display:flex;align-items:baseline;gap:8px">
+          <b>${m.dst}</b>
+          <span class="mono" style="margin-left:auto;font-size:12.5px;color:var(--c-primary-700)">${m.rate}%</span>
+          ${statusBadge(m.status)}
+        </div>
+        <span>${m.dstCode}</span>
+        <div class="bar ${barCls(m.rate)}" style="margin-top:5px"><i data-w="${m.rate}" style="width:0"></i></div>
+      </div>
+    </div>`).join('');
+
+  /* — 03 已对接国际标准 — */
+  const stdIco = {
+    'CDISC SDTM': 'file-text', 'CDISC ODM': 'message-square', 'OMOP CDM': 'database',
+    'HL7 FHIR': 'git-merge', 'DICOM': 'scan-line', 'ICD-O': 'book-open',
+    'RECIST': 'target', 'GB/T 15657': 'ruler'
+  };
+  const coverBar = c => {
+    const cls = c >= 97 ? 'green' : (c >= 90 ? '' : 'amber');
+    return `<div style="display:flex;align-items:center;gap:6px;margin-top:3px">
+      <span class="mono" style="font-size:11.5px;color:var(--c-primary-700)">${c}%</span>
+      <div class="bar ${cls}" style="flex:1;min-width:50px"><i data-w="${c}" style="width:0"></i></div>
+    </div>`;
+  };
+  document.getElementById('comp-std-badges').innerHTML = ST.map(s => `
+    <div class="std-badge" style="flex:1;min-width:140px">
+      <span class="sb-ico">${ic(stdIco[s.code] || 'circle-dot', 17)}</span>
+      <div style="flex:1">
+        <b>${s.code} ${s.ver}</b>
+        <span>${s.domain}</span>
+        ${coverBar(s.cover)}
+      </div>
+    </div>`).join('');
+
+  /* — 04 合规审计检查项 — */
+  const icoMap = { ok: 'check-circle', warn: 'alert-triangle', err: 'x-circle' };
+  document.getElementById('comp-audit').innerHTML = AC.map(a => `
+    <div class="check-item">
+      <div class="ci-ico ${a.st}">${ic(icoMap[a.st] || 'circle-dot', 17)}</div>
+      <div class="ci-main">
+        <b>${a.name}</b>
+        <span>${a.desc}</span>
+      </div>
+    </div>`).join('');
+
+  /* — 05 合规总览反馈环 — */
+  const overallRate = 92.6;
+  document.getElementById('comp-donut').innerHTML = window.donut(overallRate, overallRate + '%', '整体合规达标率', '#1677cf');
+
+  document.getElementById('comp-cover-grid').innerHTML = ST.map(s => {
+    const cls = s.cover >= 97 ? 'green' : (s.cover >= 90 ? '' : 'amber');
+    return `<div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+        <span style="font-size:12.5px;font-weight:500">${s.code}</span>
+        <span class="mono" style="font-size:12px;color:var(--c-primary-700)">${s.cover}%</span>
+      </div>
+      <div class="bar ${cls}"><i data-w="${s.cover}" style="width:0"></i></div>
+    </div>`;
+  }).join('');
+
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 中医特色</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="tcm" data-title="中医特色" data-crumb="中医特色">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div class="page-head">
+    <div class="eyebrow">定位维度 D-01 · 中医特色</div>
+    <h1>辨证分型 · 方剂用药 · 针灸外治结构化建模</h1>
+    <p>面向中医肿瘤专科诊疗过程，将四诊信息、辨证结论、方剂药味与针灸腧穴统一结构化，对标《中医病证分类与代码》（GB/T 15657）建立可稽核的数据资产。</p>
+  </div>
+
+  <!-- ===== 01 关键指标 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <h2>关键指标</h2>
+      <span class="sh-sub">统计周期 · 2026 年 8 月</span>
+      <div class="sh-right">
+        <span class="tag tag-blue tag-mono">GB/T 15657</span>
+        <button class="btn btn-sm" id="btn-export">导出指标</button>
+      </div>
+    </div>
+    <div class="grid g4" id="tcm-kpi"></div>
+  </div>
+
+  <!-- ===== 02 辨证分型分布 ===== -->
+  <div class="section" id="sec-02">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <h2>辨证分型分布</h2>
+      <span class="sh-sub">证候名称须匹配标准字典 · 规则 NORM-006</span>
+      <div class="sh-right">
+        <div class="segmented" id="syn-sort">
+          <button data-k="cases" class="on">按例数</button>
+          <button data-k="quality">按质量分</button>
+        </div>
+      </div>
+    </div>
+    <div class="grid g-2-1">
+      <div class="card">
+        <div class="card-head">
+          <h3>证型结构化明细</h3>
+          <div class="ch-right"><span class="faint mono" id="syn-total"></span></div>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>证候名称</th>
+                <th>证候代码</th>
+                <th class="num">病例数</th>
+                <th class="num">占比</th>
+                <th style="width:180px">结构化质量分</th>
+                <th class="nowrap">校验</th>
+              </tr>
+            </thead>
+            <tbody id="syn-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>证型编码覆盖</h3>
+          <div class="ch-right"><span class="tag tag-green">达标</span></div>
+        </div>
+        <div class="card-body">
+          <div style="display:flex;justify-content:center;margin-bottom:14px" id="syn-donut"></div>
+          <dl class="dl">
+            <dt>纳入证型</dt><dd id="syn-count" class="mono"></dd>
+            <dt>字典版本</dt><dd class="mono">GB/T 15657—2021</dd>
+            <dt>未匹配项</dt><dd><span class="tag tag-amber">128 例待归一</span></dd>
+            <dt>责任科室</dt><dd class="muted">中医科 · 中西医结合病区</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 03 方剂用药 ===== -->
+  <div class="section" id="sec-03">
+    <div class="section-head">
+      <span class="section-num">03</span>
+      <h2>方剂用药结构化</h2>
+      <span class="sh-sub">方剂与辨证结论关联校验 · 规则 LINK-024</span>
+      <div class="sh-right"><span class="tag tag-mono tag-gray">中国药典 2020 年版</span></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h3>高频方剂清单</h3>
+        <div class="ch-right"><button class="btn btn-sm btn-ghost" id="btn-formula-rule">查看关联规则</button></div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>方剂名称</th>
+              <th>出处</th>
+              <th class="num">使用次数</th>
+              <th class="num">药味数</th>
+              <th style="width:170px">拆方结构化率</th>
+              <th class="nowrap">状态</th>
+            </tr>
+          </thead>
+          <tbody id="formula-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 04 针灸腧穴 ===== -->
+  <div class="section" id="sec-04">
+    <div class="section-head">
+      <span class="section-num">04</span>
+      <h2>针灸外治腧穴编码</h2>
+      <span class="sh-sub">经络归属与国际标准穴位代码双编码</span>
+      <div class="sh-right"><span class="tag tag-blue tag-mono">WHO 标准穴名</span></div>
+    </div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h3>腧穴编码明细</h3></div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>腧穴</th>
+                <th>所属经络</th>
+                <th>标准代码</th>
+                <th class="num">施治频次</th>
+              </tr>
+            </thead>
+            <tbody id="acu-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>施治频次排行</h3>
+          <div class="ch-right"><span class="faint" style="font-size:11.5px">近 12 个月</span></div>
+        </div>
+        <div class="card-body" id="acu-rank"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 05 舌象脉象采集 ===== -->
+  <div class="section" id="sec-05">
+    <div class="section-head">
+      <span class="section-num">05</span>
+      <h2>舌象脉象采集词表</h2>
+      <span class="sh-sub">四诊信息必填校验 · 规则 COMP-018</span>
+      <div class="sh-right"><button class="btn btn-sm btn-primary" id="btn-sel-clear">清空选择</button></div>
+    </div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head">
+          <h3>舌象术语</h3>
+          <div class="ch-right"><span class="tag tag-gray tag-mono" id="tongue-cnt">0 / 0</span></div>
+        </div>
+        <div class="card-body">
+          <div class="chips" id="tongue-chips"></div>
+          <p class="faint" style="font-size:12px;margin:14px 0 0">点击术语可模拟结构化标注，标注结果将写入四诊信息采集表 <span class="mono">tcm_inspection</span>。</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>脉象术语</h3>
+          <div class="ch-right"><span class="tag tag-gray tag-mono" id="pulse-cnt">0 / 0</span></div>
+        </div>
+        <div class="card-body">
+          <div class="chips" id="pulse-chips"></div>
+          <p class="faint" style="font-size:12px;margin:14px 0 0">脉象术语来源于标准脉学词表，采集时以受控词表下拉选择，禁止自由文本录入。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+
+  /* — 01 关键指标 — */
+  const kpis = [
+    { label: '辨证覆盖率', value: '96.4', unit: '%', icon: 'leaf', dir: 'up', trend: '+1.8', foot: '门诊住院合计 19,090 例' },
+    { label: '结构化方剂数', value: '1,286', unit: '首', icon: 'flask-conical', dir: 'up', trend: '+64', foot: '本月新增拆方入库' },
+    { label: '腧穴编码率', value: '98.2', unit: '%', icon: 'scan-line', dir: 'up', trend: '+0.6', foot: '双编码校验通过' },
+    { label: '证型质量分', value: '92.4', unit: '分', icon: 'shield-check', dir: 'down', trend: '-0.3', foot: '低于目标线 93 分' }
+  ];
+  document.getElementById('tcm-kpi').innerHTML = kpis.map(k => `
+    <div class="kpi reveal">
+      <div class="k-label">${ic(k.icon, 14)} ${k.label}</div>
+      <div class="k-val">${k.value} <small>${k.unit}</small></div>
+      <div class="k-foot"><span class="trend-${k.dir}">${k.dir === 'up' ? '↑' : '↓'} ${k.trend}</span> ${k.foot}</div>
+    </div>
+  `).join('');
+
+  /* — 02 辨证分型分布 — */
+  const synTotal = M.syndromes.reduce((s, x) => s + x.cases, 0);
+  document.getElementById('syn-total').textContent = '合计 ' + synTotal.toLocaleString() + ' 例';
+  document.getElementById('syn-count').textContent = M.syndromes.length + ' 类';
+
+  function qLevel(q) { return q >= 93 ? 'green' : q >= 89 ? '' : 'amber'; }
+  function qTag(q) {
+    if (q >= 93) return '<span class="tag tag-green">通过</span>';
+    if (q >= 89) return '<span class="tag tag-blue">观察</span>';
+    return '<span class="tag tag-amber">待整改</span>';
+  }
+  function renderSyn(key) {
+    const rows = M.syndromes.slice().sort((a, b) => b[key] - a[key]);
+    document.getElementById('syn-tbody').innerHTML = rows.map(s => `
+      <tr>
+        <td class="dim-name">${s.name}</td>
+        <td><span class="tag tag-gray tag-mono">${s.code}</span></td>
+        <td class="num">${s.cases.toLocaleString()}</td>
+        <td class="num muted">${s.ratio}%</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:9px">
+            <div class="bar ${qLevel(s.quality)}" style="flex:1"><i data-w="${s.quality}" style="width:0"></i></div>
+            <span class="mono" style="font-size:12px;color:var(--c-primary-700)">${s.quality}</span>
+          </div>
+        </td>
+        <td>${qTag(s.quality)}</td>
+      </tr>
+    `).join('');
+    window.animateBars();
+  }
+  renderSyn('cases');
+  document.getElementById('syn-sort').addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    this.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    renderSyn(b.dataset.k);
+    window.toast('已按「' + b.textContent + '」重新排序');
+  });
+
+  const avgQ = (M.syndromes.reduce((s, x) => s + x.quality, 0) / M.syndromes.length).toFixed(1);
+  document.getElementById('syn-donut').innerHTML = window.donut(avgQ, avgQ, '证型平均质量分', '#1677cf');
+
+  /* — 03 方剂用药 — */
+  document.getElementById('formula-tbody').innerHTML = M.formulas.map(f => `
+    <tr>
+      <td class="dim-name">${f.name}</td>
+      <td class="muted">${f.src}</td>
+      <td class="num">${f.use.toLocaleString()}</td>
+      <td class="num">${f.herbs}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:9px">
+          <div class="bar ${f.struct >= 95 ? 'green' : ''}" style="flex:1"><i data-w="${f.struct}" style="width:0"></i></div>
+          <span class="mono" style="font-size:12px;color:var(--c-primary-700)">${f.struct}%</span>
+        </div>
+      </td>
+      <td>${f.struct >= 95 ? '<span class="tag tag-green">已归一</span>' : '<span class="tag tag-amber">部分缺味</span>'}</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('btn-formula-rule').addEventListener('click', function () {
+    const r = M.rules.filter(x => x.id === 'LINK-024' || x.id === 'NORM-031');
+    window.openModal('方剂相关质控规则',
+      `<div class="tbl-wrap"><table class="tbl">
+        <thead><tr><th>规则编号</th><th>规则名称</th><th>作用对象</th><th class="num">命中</th><th class="num">通过率</th></tr></thead>
+        <tbody>${r.map(x => `<tr>
+          <td><span class="tag tag-blue tag-mono">${x.id}</span></td>
+          <td class="dim-name">${x.name}</td>
+          <td class="muted">${x.target}</td>
+          <td class="num">${x.hit}</td>
+          <td class="num">${x.rate}%</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="faint" style="font-size:12px;margin:14px 0 0">规则依据：《中医病证分类与代码》与《中国药典》剂量单位规范。</p>`,
+      '<button class="btn" data-close>关闭</button><button class="btn btn-primary" data-close>前往规则库</button>');
+  });
+
+  document.getElementById('btn-export').addEventListener('click', function () {
+    window.toast('中医特色维度指标已生成导出任务');
+  });
+
+  /* — 04 针灸腧穴 — */
+  document.getElementById('acu-tbody').innerHTML = M.acupoints.map(a => `
+    <tr>
+      <td class="dim-name">${a.name}</td>
+      <td class="muted">${a.meridian}</td>
+      <td><span class="tag tag-blue tag-mono">${a.code}</span></td>
+      <td class="num">${a.freq.toLocaleString()}</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('acu-rank').innerHTML = window.rankBar(
+    M.acupoints.map(a => ({ name: a.name, sub: a.code, value: a.freq })),
+    { valKey: 'value', nameKey: 'name', suffix: ' 次' }
+  );
+
+  /* — 05 舌象脉象 — */
+  function mountChips(hostId, list, cntId, kind) {
+    const host = document.getElementById(hostId);
+    host.innerHTML = list.map((t, i) => `<button class="chip" data-i="${i}">${t}</button>`).join('');
+    const cnt = document.getElementById(cntId);
+    function sync() { cnt.textContent = host.querySelectorAll('.chip.on').length + ' / ' + list.length; }
+    sync();
+    host.addEventListener('click', function (e) {
+      const c = e.target.closest('.chip');
+      if (!c) return;
+      c.classList.toggle('on');
+      sync();
+      window.toast(c.classList.contains('on')
+        ? '已标注' + kind + '「' + c.textContent + '」'
+        : '已取消' + kind + '「' + c.textContent + '」');
+    });
+    return host;
+  }
+  const tongueHost = mountChips('tongue-chips', M.tongueSigns, 'tongue-cnt', '舌象');
+  const pulseHost = mountChips('pulse-chips', M.pulseSigns, 'pulse-cnt', '脉象');
+
+  document.getElementById('btn-sel-clear').addEventListener('click', function () {
+    [tongueHost, pulseHost].forEach(h => h.querySelectorAll('.chip.on').forEach(c => c.classList.remove('on')));
+    document.getElementById('tongue-cnt').textContent = '0 / ' + M.tongueSigns.length;
+    document.getElementById('pulse-cnt').textContent = '0 / ' + M.pulseSigns.length;
+    window.toast('已清空四诊标注选择');
+  });
+
+  /* — 驱动动画 — */
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

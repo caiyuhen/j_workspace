@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 多源集成</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="integration" data-title="多源集成" data-crumb="多源集成">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div class="page-head">
+    <div class="eyebrow">定位维度 D-04 · 多源集成</div>
+    <h1>HIS / LIS / PACS / EMR / ePRO 自动汇聚</h1>
+    <p>以 HL7 FHIR R4 与 DICOM 3.0 为主干协议，打通院内五大业务系统，实现临床数据实时采集、标准映射、质控稽核与专病库入仓的一体化链路</p>
+  </div>
+
+  <!-- ===== KPI 栏 ===== -->
+  <div class="grid g4" style="margin-bottom:26px" id="int-kpi"></div>
+
+  <!-- ===== 02 数据源健康度 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <h2>数据源健康度</h2>
+      <span class="sh-sub">五路接入通道 · 近 24 小时统计</span>
+      <div class="sh-right">
+        <span class="tag tag-green tag-mono">正常 3</span>
+        <span class="tag tag-amber tag-mono">告警 2</span>
+      </div>
+    </div>
+    <div class="grid g3" id="int-src-grid"></div>
+  </div>
+
+  <!-- ===== 03 数据流管线 ===== -->
+  <div class="section" id="sec-02">
+    <div class="section-head">
+      <span class="section-num">03</span>
+      <h2>数据流管线</h2>
+      <span class="sh-sub">源端采集 → 标准映射 → 质控稽核 → 主数据归一 → 专病库入仓</span>
+      <div class="sh-right"><span class="tag tag-blue tag-mono">实时 ETL</span></div>
+    </div>
+    <div id="int-pipe"></div>
+  </div>
+
+  <!-- ===== 04 协议与标准 + 接口清单 ===== -->
+  <div class="grid g-1-2" style="margin-bottom:26px">
+    <div class="section" id="sec-03" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <h2>协议与标准</h2>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>已启用交换协议</h3>
+          <div class="ch-right"><span class="tag tag-gray tag-mono">6 项</span></div>
+        </div>
+        <div class="card-body">
+          <div class="std-badges" id="int-proto"></div>
+        </div>
+      </div>
+    </div>
+    <div class="section" id="sec-04" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">04-B</span>
+        <h2>接口通道明细</h2>
+        <span class="sh-sub">协议 / 频率 / 表数 / 时延</span>
+      </div>
+      <div class="card">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>系统</th><th>接入协议</th><th>同步频率</th>
+                <th class="num">接口表数</th><th class="num">日增记录</th><th class="num">平均时延</th><th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="int-src-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 05 同步量趋势 ===== -->
+  <div class="grid g-2-1" style="margin-bottom:26px">
+    <div class="section" id="sec-05" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">05</span>
+        <h2>近 30 天同步量趋势</h2>
+        <span class="sh-sub">单位：万条 / 日</span>
+        <div class="sh-right">
+          <div class="segmented">
+            <button class="on" type="button" data-range="30">30 天</button>
+            <button type="button" data-range="7">7 天</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="padding:16px 18px">
+        <div id="int-trend" style="height:170px;width:100%"></div>
+      </div>
+    </div>
+    <div class="section" id="sec-06" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">06</span>
+        <h2>系统日增量排行</h2>
+      </div>
+      <div class="card" style="padding:16px 18px">
+        <div id="int-rank"></div>
+      </div>
+    </div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+  const S = M.sources;
+
+  const num = v => Number(String(v).replace(/,/g, ''));
+  const totalVol = S.reduce((a, s) => a + num(s.vol), 0);
+  const avgHealth = S.reduce((a, s) => a + s.health, 0) / S.length;
+  const totalTables = S.reduce((a, s) => a + s.tables, 0);
+
+  /* — 01 关键指标 — */
+  const kpis = [
+    { icon: 'server',       label: '接入业务系统', value: String(S.length), unit: '个', dir: 'up',   trend: '+1',    foot: '本季新增 ePRO 通道' },
+    { icon: 'database',     label: '日均同步量',   value: (totalVol / 10000).toFixed(1), unit: '万条', dir: 'up', trend: '+6.8%', foot: '覆盖 ' + totalTables + ' 张接口表' },
+    { icon: 'clock',        label: '实时通道平均时延', value: '1.3', unit: 's', dir: 'down', trend: '-0.4s', foot: 'HIS / LIS / EMR 均值' },
+    { icon: 'shield-check', label: '接口调用成功率', value: avgHealth.toFixed(1), unit: '%', dir: 'up', trend: '+0.3', foot: '目标线 ≥ 99.0%' }
+  ];
+  document.getElementById('int-kpi').innerHTML = kpis.map(k => `
+    <div class="kpi reveal">
+      <div class="k-label">${ic(k.icon, 14)} ${k.label}</div>
+      <div class="k-val">${k.value} <small>${k.unit}</small></div>
+      <div class="k-foot"><span class="trend-${k.dir}">${k.dir === 'up' ? '↑' : '↓'} ${k.trend}</span> ${k.foot}</div>
+    </div>`).join('');
+
+  /* — 02 数据源健康度卡片 — */
+  const srcIcon = { HIS: 'server', LIS: 'flask-conical', PACS: 'scan-line', EMR: 'file-text', ePRO: 'message-square' };
+  const statusTag = st => st === 'ok'
+    ? '<span class="tag tag-green">正常</span>'
+    : '<span class="tag tag-amber">告警</span>';
+  const barCls = h => h >= 99 ? 'green' : (h >= 97 ? '' : 'amber');
+
+  document.getElementById('int-src-grid').innerHTML = S.map(s => `
+    <div class="card reveal">
+      <div class="card-head">
+        <span style="color:var(--c-primary)">${ic(srcIcon[s.key] || 'database', 17)}</span>
+        <h3>${s.key} · ${s.name}</h3>
+        <div class="ch-right">${statusTag(s.status)}</div>
+      </div>
+      <div class="card-body">
+        <dl class="dl" style="margin:0 0 12px">
+          <dt>接入协议</dt><dd class="mono" style="font-size:12.5px">${s.proto}</dd>
+          <dt>同步频率</dt><dd>${s.freq} <span class="faint">· ${s.tables} 张接口表</span></dd>
+          <dt>日增记录</dt><dd class="mono">${s.vol} 条</dd>
+          <dt>平均时延</dt><dd class="mono">${s.delay}</dd>
+        </dl>
+        <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:5px">
+          <span class="muted" style="font-size:12.5px">通道健康度</span>
+          <span class="mono" style="margin-left:auto;font-size:12.5px;color:var(--c-primary-700)">${s.health}%</span>
+        </div>
+        <div class="bar ${barCls(s.health)}"><i data-w="${s.health}" style="width:0"></i></div>
+        <div style="display:flex;gap:8px;margin-top:13px">
+          <button class="btn btn-sm" type="button" data-src="${s.key}">${ic('eye', 13)} 查看接口</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-sync="${s.key}">${ic('refresh-cw', 13)} 手动同步</button>
+        </div>
+      </div>
+    </div>`).join('');
+
+  document.getElementById('int-src-grid').querySelectorAll('[data-src]').forEach(b => {
+    b.addEventListener('click', () => {
+      const s = S.find(x => x.key === b.dataset.src);
+      window.openModal(`${s.key} · ${s.name} 接口详情`, `
+        <dl class="dl">
+          <dt>系统标识</dt><dd class="mono">${s.key}</dd>
+          <dt>系统全称</dt><dd>${s.name}</dd>
+          <dt>接入协议</dt><dd class="mono">${s.proto}</dd>
+          <dt>同步频率</dt><dd>${s.freq}</dd>
+          <dt>接口表数</dt><dd class="mono">${s.tables} 张</dd>
+          <dt>日增记录</dt><dd class="mono">${s.vol} 条</dd>
+          <dt>平均时延</dt><dd class="mono">${s.delay}</dd>
+          <dt>健康度</dt><dd class="mono">${s.health}%</dd>
+          <dt>通道状态</dt><dd>${statusTag(s.status)}</dd>
+        </dl>`,
+        `<button class="btn" type="button" data-close>关闭</button>
+         <button class="btn btn-primary" type="button" data-close>导出接口文档</button>`);
+    });
+  });
+  document.getElementById('int-src-grid').querySelectorAll('[data-sync]').forEach(b => {
+    b.addEventListener('click', () => window.toast(`已提交 ${b.dataset.sync} 通道手动同步任务`));
+  });
+
+  /* — 02-B 接口通道明细表 — */
+  document.getElementById('int-src-tbody').innerHTML = S.map(s => `
+    <tr>
+      <td class="dim-name nowrap">${s.key} <span class="muted" style="font-weight:400">${s.name}</span></td>
+      <td class="mono" style="font-size:12px">${s.proto}</td>
+      <td class="muted nowrap">${s.freq}</td>
+      <td class="num">${s.tables}</td>
+      <td class="num">${s.vol}</td>
+      <td class="num">${s.delay}</td>
+      <td>${statusTag(s.status)}</td>
+    </tr>`).join('');
+
+  /* — 03 数据流管线 — */
+  document.getElementById('int-pipe').innerHTML = `<div class="pipe">${M.pipeline.map(p => `
+    <div class="pipe-node">
+      <div class="pn-k">${p.k}</div>
+      <b>${p.name}</b>
+      <div class="pn-v">${p.v}</div>
+      <div class="pn-s">${p.s}</div>
+    </div>`).join('')}</div>`;
+
+  /* — 04 协议与标准 — */
+  const protos = [
+    { ico: 'git-merge',   code: 'HL7 FHIR R4', domain: 'LIS / EMR 资源级交换' },
+    { ico: 'scan-line',   code: 'DICOM 3.0',   domain: 'PACS 影像存储与 C-FIND' },
+    { ico: 'server',      code: 'HL7 V2.5',    domain: 'HIS 消息与视图直连' },
+    { ico: 'flask-conical', code: 'LOINC',     domain: '检验项目编码标准化' },
+    { ico: 'message-square', code: 'CDISC ODM', domain: 'ePRO 量表数据交换' },
+    { ico: 'link',        code: 'REST / JSON', domain: '轻量接口与回写通道' }
+  ];
+  document.getElementById('int-proto').innerHTML = protos.map(p => `
+    <div class="std-badge">
+      <span class="sb-ico">${ic(p.ico, 17)}</span>
+      <div><b>${p.code}</b><span>${p.domain}</span></div>
+    </div>`).join('');
+
+  /* — 05 同步量趋势（万条/日） — */
+  const syncSeries = [104.2, 108.6, 111.3, 106.8, 113.5, 117.2, 109.4, 115.8, 119.6, 112.7,
+                      121.4, 118.2, 124.1, 120.6, 126.8, 123.4, 128.2, 125.9, 130.4, 127.1,
+                      122.6, 129.8, 132.4, 128.7, 131.2, 134.6, 130.9, 133.8, 136.2, 128.4];
+  const trendBox = document.getElementById('int-trend');
+  const drawTrend = n => {
+    trendBox.innerHTML = window.lineChart(syncSeries.slice(-n), { w: 640, h: 170, min: 95, max: 145, color: '#1677cf' });
+  };
+  drawTrend(30);
+  document.querySelectorAll('[data-range]').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('[data-range]').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      drawTrend(Number(b.dataset.range));
+    });
+  });
+
+  /* — 06 系统日增量排行 — */
+  document.getElementById('int-rank').innerHTML = window.rankBar(
+    S.map(s => ({ name: s.key + ' ' + s.name, value: num(s.vol), sub: s.freq })).sort((a, b) => b.value - a.value),
+    { suffix: ' 条' }
+  );
+
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>校验规则库 · 中医院肿瘤数据登记系统 数据质量控制平台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="rules">
+
+<!-- ===== APP SHELL · NAV（各页逐字一致，勿改） ===== -->
+<aside class="app-nav">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <div class="brand-t">肿瘤数据登记系统</div>
+      <div class="brand-s">DATA QUALITY CONTROL</div>
+    </div>
+  </div>
+  <div class="nav-sec">质量控制</div>
+  <nav class="nav-list">
+    <a class="nav-item" data-nav="overview" href="index.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>质控总览</a>
+    <a class="nav-item" data-nav="pdca" href="pdca.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>PDCA 质控闭环</a>
+    <a class="nav-item" data-nav="rules" href="rules.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>校验规则库<span class="badge">496</span></a>
+    <a class="nav-item" data-nav="check" href="check.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>质控执行与异常<span class="badge">12</span></a>
+    <a class="nav-item" data-nav="act" href="act.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.2 9.2a2.1 2.1 0 0 1-3-3z"/><path d="M19.7 11.3 22 9a5.5 5.5 0 0 0-7-7l2.3 2.3"/></svg>改进与纠正措施</a>
+    <a class="nav-item" data-nav="report" href="report.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>质控报告中心</a>
+  </nav>
+  <div class="nav-foot">
+    <div class="nav-user">
+      <div class="nav-ava">刘</div>
+      <div><b>刘倩</b><span>数据管理组 · 质控负责人</span></div>
+    </div>
+  </div>
+</aside>
+
+<div class="app-body">
+  <header class="app-top">
+    <button class="btn btn-ghost btn-sm" id="navToggle" aria-label="菜单"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+    <div class="crumb"><span class="crumb-cur">数据质量控制</span></div>
+    <div class="top-t">质控总览</div>
+    <div class="top-sub">数据质量实时看板</div>
+    <div class="top-right">
+      <span class="pill-live"><i class="dot-live"></i>规则引擎运行中</span>
+      <button class="btn btn-sm" onclick="demoTip('已刷新实时数据')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>刷新</button>
+    </div>
+  </header>
+  <!-- ===== /APP SHELL ===== -->
+
+  <main class="app-content">
+
+    <div class="page-hd">
+      <div>
+        <h1>CHECK 校验规则库 · 7 类 496 条</h1>
+        <p>规范性 / 完整性 / 合理性 / 关联性 / 唯一性 / 准确性 / 数据量 七大质控维度 · 当前生效版本 v3.4.0 · 规则误报率 3.2%</p>
+      </div>
+      <div class="hd-actions">
+        <button class="btn" onclick="demoTip('规则清单已导出为 Excel（演示）')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>导出规则清单</button>
+        <a class="btn btn-primary" href="check.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>查看执行结果</a>
+      </div>
+    </div>
+
+    <!-- 规则库总览 KPI -->
+    <div class="grid g4" id="ruleKpi"></div>
+
+    <!-- 七维度卡片矩阵 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3>七类质控维度分布</h3>
+        <div class="right sub">点击维度卡片可筛选下方规则明细</div>
+      </div>
+      <div class="card-bd">
+        <div class="grid g4" id="dimGrid"></div>
+      </div>
+    </div>
+
+    <!-- 维度详情：子类拆分 + 规则明细 -->
+    <div class="grid g-1-2 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3 id="subT">子类规则拆分</h3>
+        </div>
+        <div class="card-bd" id="subBox"></div>
+        <div class="card-ft" id="subFt"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <h3>规则明细</h3>
+          <div class="right flex gap8">
+            <div class="field"><select class="sel" id="fLevel" onchange="renderTbl()">
+              <option value="">全部级别</option><option>严重</option><option>重要</option><option>一般</option>
+            </select></div>
+            <div class="field"><select class="sel" id="fState" onchange="renderTbl()">
+              <option value="">全部状态</option><option>启用</option><option>灰度</option><option>停用</option>
+            </select></div>
+          </div>
+        </div>
+        <div class="card-bd tight">
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th style="width:118px">规则编号</th><th>规则名称</th><th style="width:74px">级别</th><th style="width:64px" class="num">执行</th><th style="width:64px" class="num">命中</th><th style="width:70px">状态</th></tr></thead>
+              <tbody id="ruleTbl"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card-ft"><span class="sub" id="tblFt"></span><span class="right sub">点击任意行查看规则定义与执行表达式</span></div>
+      </div>
+    </div>
+
+    <!-- 规则设计原则 -->
+    <div class="grid g2 mt16">
+      <div class="card">
+        <div class="card-hd"><h3>规则分级与处置策略</h3></div>
+        <div class="card-bd" id="lvBox"></div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h3>规则引擎执行机制</h3></div>
+        <div class="card-bd" id="engBox"></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- 规则详情弹窗 -->
+<div class="modal-mask" id="mRule">
+  <div class="modal wide">
+    <div class="modal-hd">
+      <h3 id="mrT">规则详情</h3>
+      <button class="x" onclick="closeModal('mRule')">×</button>
+    </div>
+    <div class="modal-bd" id="mrBd"></div>
+    <div class="modal-ft">
+      <button class="btn" onclick="closeModal('mRule')">关闭</button>
+      <button class="btn" onclick="demoTip('已提交规则修订申请，进入 ACT 阶段评审')">申请修订</button>
+      <button class="btn btn-primary" onclick="demoTip('已触发该规则单独试跑（演示）')">立即试跑</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+let DIM = '';
+
+function renderKpi(){
+  const on = RULES.filter(r=>r.status==='启用').length;
+  const items = [
+    {lb:'规则总数', v:RULE_TOTAL, u:'条', m:'覆盖 7 大质控维度 · 26 个子类'},
+    {lb:'生效规则', v:481, u:'条', m:'灰度 11 条 · 停用 4 条'},
+    {lb:'今日执行次数', v:12680, u:'次', m:'全量 + 增量共 4 个批次'},
+    {lb:'规则误报率', v:3.2, u:'%', m:'目标 ≤ 5% · 较上月下降 0.8pp'}
+  ];
+  document.getElementById('ruleKpi').innerHTML = items.map(k=>`
+    <div class="card kpi reveal">
+      <div class="kpi-lb">${k.lb}</div>
+      <div class="kpi-num"><span class="numf" data-count="${k.v}">0</span><span class="kpi-unit">${k.u}</span></div>
+      <div class="kpi-meta"><span class="sub">${k.m}</span></div>
+    </div>`).join('');
+}
+
+function renderDims(){
+  document.getElementById('dimGrid').innerHTML = RULE_DIMS.map(d=>{
+    const on = DIM===d.key;
+    return `<div class="card clickable reveal" onclick="selectDim('${d.key}')" style="cursor:pointer;padding:12px 14px;border-color:${on?d.color:'var(--border)'};background:${on?'var(--brand-50)':'var(--surface)'}">
+      <div class="flex between">
+        <span class="flex gap8" style="align-items:center"><i style="width:9px;height:9px;border-radius:3px;background:${d.color};display:inline-block"></i><b style="font-size:13.5px">${d.name}</b></span>
+        <b class="numf" style="color:${d.color};font-size:17px">${d.count}</b>
+      </div>
+      <div class="sub mt8" style="font-size:12px;line-height:1.6">${d.desc}</div>
+      <div class="bar thin mt8"><i class="bar-fill" style="width:${(d.count/112*100).toFixed(0)}%;background:${d.color}"></i></div>
+    </div>`;
+  }).join('');
+}
+
+function selectDim(k){
+  DIM = (DIM===k) ? '' : k;
+  renderDims(); renderSub(); renderTbl();
+  history.replaceState(null,'', DIM ? ('rules.html?dim='+DIM) : 'rules.html');
+}
+
+function renderSub(){
+  const box = document.getElementById('subBox'), ft = document.getElementById('subFt');
+  document.getElementById('subT').textContent = DIM ? (dimName(DIM)+' · 子类规则拆分') : '子类规则拆分（全维度）';
+  if(!DIM){
+    box.innerHTML = RULE_DIMS.map(d=>`
+      <div class="stat-row"><span class="flex gap8" style="align-items:center"><i style="width:8px;height:8px;border-radius:2px;background:${d.color};display:inline-block"></i>${d.name}</span>
+      <span><b class="numf">${d.count}</b> <span class="sub">条 · ${d.subs.length} 子类</span></span></div>`).join('');
+    ft.innerHTML = `<span class="sub">合计 <b class="numf">${RULE_TOTAL}</b> 条规则 · 26 个子类</span>`;
+    return;
+  }
+  const d = RULE_DIMS.find(x=>x.key===DIM);
+  box.innerHTML = d.subs.map(s=>`
+    <div style="margin-bottom:12px">
+      <div class="flex between"><span style="font-size:13px">${s.name}</span><b class="numf" style="font-size:13px">${s.n} 条</b></div>
+      <div class="bar mt8"><i class="bar-fill" style="width:${(s.n/d.count*100).toFixed(1)}%;background:${d.color}"></i></div>
+    </div>`).join('') + `<div class="divider"></div><div class="note">${d.desc}</div>`;
+  ft.innerHTML = `<span class="sub">${d.name}共 <b class="numf">${d.count}</b> 条，占规则库 ${(d.count/RULE_TOTAL*100).toFixed(1)}%</span>
+    <span class="right"><button class="btn btn-sm" onclick="selectDim('${d.key}')">清除筛选</button></span>`;
+}
+
+function filtered(){
+  const lv = document.getElementById('fLevel').value;
+  const st = document.getElementById('fState').value;
+  return RULES.filter(r=>(!DIM||r.dim===DIM)&&(!lv||r.level===lv)&&(!st||r.status===st));
+}
+
+function renderTbl(){
+  const list = filtered();
+  const tb = document.getElementById('ruleTbl');
+  tb.innerHTML = list.length ? list.map(r=>`
+    <tr class="clickable" onclick="openRule('${r.id}')">
+      <td class="mono">${r.id}</td>
+      <td>${r.name}<div class="sub" style="font-size:11.5px">${dimName(r.dim)} · ${r.sub}</div></td>
+      <td>${levelTag(r.level)}</td>
+      <td class="num numf">${r.runs}</td>
+      <td class="num numf" style="color:${r.hits>0?'var(--danger)':'var(--text-mute)'}">${r.hits}</td>
+      <td>${statusTag(r.status)}</td>
+    </tr>`).join('')
+    : `<tr><td colspan="6" class="tbl-empty">当前筛选条件下没有匹配的规则</td></tr>`;
+  document.getElementById('tblFt').innerHTML = `展示 <b>${list.length}</b> 条样本规则 · ${DIM? dimName(DIM)+'全量 '+RULE_DIMS.find(x=>x.key===DIM).count : '规则库全量 '+RULE_TOTAL} 条`;
+}
+
+function openRule(id){
+  const r = RULES.find(x=>x.id===id);
+  document.getElementById('mrT').innerHTML = `<span class="mono">${r.id}</span> · ${r.name}`;
+  document.getElementById('mrBd').innerHTML = `
+    <div class="grid g4">
+      <div><div class="sub">质控维度</div><div class="mt8"><span class="tag" style="background:${dimColor(r.dim)}1A;color:${dimColor(r.dim)}">${dimName(r.dim)}</span></div></div>
+      <div><div class="sub">规则子类</div><div class="mt8"><b>${r.sub}</b></div></div>
+      <div><div class="sub">严重级别</div><div class="mt8">${levelTag(r.level)}</div></div>
+      <div><div class="sub">规则状态</div><div class="mt8">${statusTag(r.status)}</div></div>
+    </div>
+    <div class="divider"></div>
+    <div class="sec-t">校验对象</div>
+    <div class="mt8">${r.object}</div>
+    <div class="sec-t mt16">执行表达式</div>
+    <div class="codebox mt8">${r.expr}</div>
+    <div class="sec-t mt16">执行统计（近 30 日）</div>
+    <div class="grid g3 mt8">
+      <div class="stat-row"><span>累计执行</span><b class="numf">${r.runs} 次</b></div>
+      <div class="stat-row"><span>命中异常</span><b class="numf" style="color:${r.hits>0?'var(--danger)':'var(--ok)'}">${r.hits} 条</b></div>
+      <div class="stat-row"><span>命中率</span><b class="numf">${(r.hits/r.runs*100).toFixed(2)}%</b></div>
+    </div>
+    <div class="divider"></div>
+    <div class="dl">
+      <div><span class="k">规则版本</span><span class="c mono">${r.ver}</span></div>
+      <div><span class="k">责任人</span><span class="c">${r.owner}</span></div>
+      <div><span class="k">触发时机</span><span class="c">数据保存实时校验 + 每日 02:00 全量批处理</span></div>
+      <div><span class="k">异常处置</span><span class="c">${r.level==='严重'?'阻断保存并强制修正，同步派发紧急 Query（24h）':r.level==='重要'?'允许保存并标记，派发重要 Query（3 个工作日）':'提示录入人核对，进入一般 Query 池（7 个工作日）'}</span></div>
+    </div>
+    <div class="note mt16">该规则命中的异常记录将自动进入「质控执行与异常」页面的待处理清单，并按级别派发 Query 至对应责任人。</div>`;
+  openModal('mRule');
+}
+
+function pageInit(){
+  const q = new URLSearchParams(location.search).get('dim');
+  if(q && RULE_DIMS.some(d=>d.key===q)) DIM = q;
+
+  renderKpi(); renderDims(); renderSub(); renderTbl();
+
+  const lvs = [
+    {n:'严重（Critical）', c:'var(--danger)', d:'直接影响研究结论与患者安全的错误，如主要疗效终点缺失、生存时间逻辑矛盾、患者唯一性冲突。', a:'阻断保存 · 24 小时内必须修正 · 严重错误项目标 = 0'},
+    {n:'重要（Major）', c:'var(--warn)', d:'影响数据可分析性的错误，如 TNM 分期与病理不符、用药剂量超出安全区间、随访窗口超期。', a:'允许保存并标记 · 3 个工作日内修正 · 需数据管理员复核'},
+    {n:'一般（Minor）', c:'var(--info)', d:'不影响主要分析的规范性问题，如术语大小写、单位书写不统一、备注字段格式。', a:'系统提示 · 7 个工作日内批量修正 · 可批量自动清洗'}
+  ];
+  document.getElementById('lvBox').innerHTML = lvs.map(l=>`
+    <div class="reveal" style="border-left:3px solid ${l.c};padding:2px 0 2px 12px;margin-bottom:14px">
+      <b style="color:${l.c}">${l.n}</b>
+      <div class="sub mt8" style="line-height:1.7">${l.d}</div>
+      <div class="mt8" style="font-size:12.5px"><span class="muted">处置：</span>${l.a}</div>
+    </div>`).join('');
+
+  const eng = [
+    {t:'实时校验', d:'eCRF 表单录入 / 保存时同步触发字段级与表单内规则，平均响应 &lt; 200ms'},
+    {t:'批量校验', d:'每日 02:00 执行全量 496 条规则，跨表单、跨时间序列、多源一致性规则在此阶段运行'},
+    {t:'增量校验', d:'HIS / LIS 数据接入后 15 分钟内对增量记录执行关联性与唯一性校验'},
+    {t:'人工核查', d:'SDV 源数据核查按 20%–30% 抽核率对准确性维度规则做人工复核，结果回写规则命中库'},
+    {t:'规则迭代', d:'ACT 阶段根据根因分析结果新增 / 修订 / 停用规则，经灰度验证后发布新版本'}
+  ];
+  document.getElementById('engBox').innerHTML = eng.map((e,i)=>`
+    <div class="flex gap12 reveal" style="align-items:flex-start;margin-bottom:13px">
+      <span style="flex:none;width:22px;height:22px;border-radius:7px;background:var(--brand-50);color:var(--brand);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">${i+1}</span>
+      <div><b style="font-size:13px">${e.t}</b><div class="sub" style="line-height:1.65;margin-top:2px">${e.d}</div></div>
+    </div>`).join('') + `<div class="divider"></div>
+    <div class="flex gap8"><a class="btn btn-sm" href="check.html">查看今日执行批次</a><a class="btn btn-sm" href="act.html">查看规则版本迭代</a></div>`;
+
+  initCount(); initBars(); initReveal();
+}
+</script>
+</body>
+</html>

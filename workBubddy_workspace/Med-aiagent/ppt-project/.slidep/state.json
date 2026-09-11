@@ -1,0 +1,95 @@
+{
+  "filePath": "D:\\d\\workBubddy_workspace\\Med-aiagent\\ppt-project\\医疗AI-Agent产品战略.pptx",
+  "lastCommit": {
+    "slide_01_cover": {
+      "revisionId": "c953079e7ec6046a149c3352dafb7c20e100ef95",
+      "version": 144,
+      "at": "2026-07-24 10:50:07.694"
+    },
+    "slide_02_catalog": {
+      "revisionId": "4d9db0a4d4b03cd103dc89b80e2ccd26c144ae4d",
+      "version": 145,
+      "at": "2026-07-24 10:50:08.062"
+    },
+    "slide_03_positioning": {
+      "revisionId": "62c3f30220aab3e18cd9c0acda22aa9f5dcd7d91",
+      "version": 146,
+      "at": "2026-07-24 10:50:08.207"
+    },
+    "slide_04_goals": {
+      "revisionId": "7c12efa3128b692fcf92d0e0e7c3ec3f7e8fdd54",
+      "version": 147,
+      "at": "2026-07-24 10:50:08.481"
+    },
+    "slide_05_painpoints": {
+      "revisionId": "b9a29fc2a56d3781f810fbe93a3f25d038c05848",
+      "version": 148,
+      "at": "2026-07-24 10:50:09.004"
+    },
+    "slide_06_competitive": {
+      "revisionId": "c266b21bbd3b3bd21bb1d30b28e5c4daff485430",
+      "version": 149,
+      "at": "2026-07-24 10:50:09.536"
+    },
+    "slide_07_architecture": {
+      "revisionId": "bb6fdd95c57da5c3047a123974df6ba6f79389bb",
+      "version": 150,
+      "at": "2026-07-24 10:50:09.910"
+    },
+    "slide_08_research_workflow": {
+      "revisionId": "050221c8084a1287e1d083ba206e2adb468b2f1c",
+      "version": 151,
+      "at": "2026-07-24 10:50:10.262"
+    },
+    "slide_09_scenarios": {
+      "revisionId": "03ba36c54d9379de411b804b2b3993da847a2cd5",
+      "version": 152,
+      "at": "2026-07-24 10:50:10.755"
+    },
+    "slide_10_market": {
+      "revisionId": "07619298dbedea47ed904e362b109f5dbd3f4682",
+      "version": 153,
+      "at": "2026-07-24 10:50:11.123"
+    },
+    "slide_11_monetization": {
+      "revisionId": "0031d770e0689eb0a41dd11b311e2f679493192d",
+      "version": 154,
+      "at": "2026-07-24 10:50:11.320"
+    },
+    "slide_12_requirements": {
+      "revisionId": "19f0ac65f37d8b7c728a55230ebf5c06dc5c749a",
+      "version": 155,
+      "at": "2026-07-24 10:50:11.652"
+    },
+    "slide_13_roadmap": {
+      "revisionId": "eabc27accd5066f7976998d78bca2ff04f96fa30",
+      "version": 156,
+      "at": "2026-07-24 10:50:11.948"
+    },
+    "slide_14_actions": {
+      "revisionId": "e5d91c41b32dacfef506845f4000bbb908d2e9d1",
+      "version": 157,
+      "at": "2026-07-24 10:50:12.148"
+    },
+    "slide_15_ending": {
+      "revisionId": "ddf484ac38966df407e26f15b317e191f5ad1682",
+      "version": 158,
+      "at": "2026-07-24 10:50:12.216"
+    },
+    "slide_07b_system_arch": {
+      "revisionId": "0308e583f24f2a6cab6363174caa32908a62c4f8",
+      "version": 159,
+      "at": "2026-07-24 10:50:12.690"
+    },
+    "slide_08b_modules": {
+      "revisionId": "3bef3ecf85a1d273cb93fcf8146765f69472f284",
+      "version": 160,
+      "at": "2026-07-24 10:50:13.329"
+    },
+    "slide_11b_customers": {
+      "revisionId": "12ba94f32386627be749a2b45b37855d2f7b914f",
+      "version": 161,
+      "at": "2026-07-24 10:50:14.086"
+    }
+  }
+}

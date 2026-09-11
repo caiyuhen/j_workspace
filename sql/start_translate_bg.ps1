@@ -1,0 +1,1 @@
+Start-Process "C:/Users/Administrator/.workbuddy/binaries/python/versions/3.13.12/python.exe" -ArgumentList "D:\d\sql\translate_concepts.py" -WindowStyle Hidden -RedirectStandardOutput "D:\d\sql\translate_workbuddy.log" -RedirectStandardError "D:\d\sql\translate_workbuddy.log" -Wait:$false

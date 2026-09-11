@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>中医肿瘤数据质量平台 — 数据质控</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="quality" data-title="数据质控" data-crumb="数据质控">
+
+<div id="app-shell">
+<div id="page-slot" style="display:none">
+
+  <!-- ===== 页面头部 ===== -->
+  <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:22px">
+    <div class="page-head" style="margin-bottom:0;flex:1;min-width:0">
+      <div class="eyebrow">D-03 · 全流程规则引擎与 PDCA 闭环管理</div>
+      <h1>数据质控</h1>
+      <p>覆盖采集、映射、入仓全链路的 7 类 496 条质控规则，按 Plan-Do-Check-Act 闭环驱动问题整改与规则迭代</p>
+    </div>
+    <div style="display:flex;gap:8px;flex:none">
+      <button class="btn" id="btn-export">导出规则清单</button>
+      <button class="btn btn-primary" id="btn-scan">立即执行稽核</button>
+    </div>
+  </div>
+
+  <!-- ===== 01 关键指标 ===== -->
+  <div class="section" id="sec-01">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <h2>关键指标</h2>
+      <span class="sh-sub">统计口径：今日 00:00 至当前</span>
+      <div class="sh-right"><span class="tag tag-blue tag-mono">7 类 496 条规则</span></div>
+    </div>
+    <div class="grid g4" id="q-kpi"></div>
+  </div>
+
+  <!-- ===== 02 规则分类导航 + 03 规则明细 ===== -->
+  <div class="grid g-1-2" style="margin-bottom:26px">
+
+    <div class="section" id="sec-02" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <h2>规则分类</h2>
+        <span class="sh-sub">7 类</span>
+      </div>
+      <div class="card">
+        <div class="card-body" style="padding:12px">
+          <div id="cat-list" style="display:flex;flex-direction:column;gap:7px"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="sec-03" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <h2>规则明细</h2>
+        <span class="sh-sub" id="rule-sub">全部分类</span>
+        <div class="sh-right">
+          <span class="tag tag-gray tag-mono" id="rule-count">18 条</span>
+          <button class="btn btn-sm" id="btn-reset">显示全部</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>规则编号</th>
+                <th>规则名称</th>
+                <th>校验对象</th>
+                <th>级别</th>
+                <th class="num">命中</th>
+                <th style="width:120px">通过率</th>
+                <th>状态</th>
+                <th>关联标准</th>
+                <th class="nowrap">操作</th>
+              </tr>
+            </thead>
+            <tbody id="rule-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===== 04 PDCA 闭环 ===== -->
+  <div class="section" id="sec-04">
+    <div class="section-head">
+      <span class="section-num">04</span>
+      <h2>PDCA 闭环管理</h2>
+      <span class="sh-sub">规划 → 执行 → 分析 → 整改</span>
+      <div class="sh-right"><span class="tag tag-green tag-mono">本月闭环率 86.4%</span></div>
+    </div>
+    <div class="pdca" id="pdca-row"></div>
+    <div class="card" style="margin-top:12px">
+      <div class="card-body" id="pdca-detail" style="padding:14px 16px"></div>
+    </div>
+  </div>
+
+  <!-- ===== 05 问题趋势 + 质量六性 ===== -->
+  <div class="grid g-2-1" style="margin-bottom:26px">
+    <div class="section" id="sec-05" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">05</span>
+        <h2>问题检出趋势</h2>
+        <span class="sh-sub">近 20 个稽核批次</span>
+        <div class="sh-right"><span class="tag tag-green tag-mono">↓ 持续收敛</span></div>
+      </div>
+      <div class="card">
+        <div class="card-body" style="padding:16px 18px">
+          <div id="q-trend" style="height:170px;width:100%"></div>
+          <div style="display:flex;gap:22px;margin-top:10px;border-top:1px dashed var(--c-border);padding-top:10px">
+            <div><div class="faint" style="font-size:11.5px">首批检出</div><div class="mono" style="font-size:15px;color:var(--c-primary-700)" id="tr-first">—</div></div>
+            <div><div class="faint" style="font-size:11.5px">最新检出</div><div class="mono" style="font-size:15px;color:var(--c-primary-700)" id="tr-last">—</div></div>
+            <div><div class="faint" style="font-size:11.5px">批次均值</div><div class="mono" style="font-size:15px;color:var(--c-primary-700)" id="tr-avg">—</div></div>
+            <div style="margin-left:auto"><div class="faint" style="font-size:11.5px">环比</div><div class="mono" style="font-size:15px" id="tr-delta">—</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="section" id="sec-06" style="margin-bottom:0">
+      <div class="section-head">
+        <span class="section-num">06</span>
+        <h2>质量六性</h2>
+      </div>
+      <div class="card">
+        <div class="card-body" style="padding:16px 18px">
+          <div style="display:flex;justify-content:center;margin-bottom:14px" id="q-donut"></div>
+          <div id="q-axes"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div> <!-- /page-slot -->
+</div> <!-- /app-shell -->
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+window.initPage = function () {
+  const M = window.MOCK;
+  const ic = window.icon;
+  let curCat = 'all';
+
+  /* ---------- 01 关键指标 ---------- */
+  const totalRules = M.ruleCats.reduce(function (s, c) { return s + c.count; }, 0);
+  const totalHit = M.rules.reduce(function (s, r) { return s + r.hit; }, 0);
+  const kpiList = [
+    { i: 'shield-check', label: '在用规则总数', val: totalRules, unit: '条', dir: 'up', trend: '+8', foot: '覆盖 7 类质控场景' },
+    { i: 'scan-line', label: '今日执行次数', val: '1,284,000', unit: '次', dir: 'up', trend: '+6.2%', foot: '全量扫描 · 09:24 完成' },
+    { i: 'alert-triangle', label: '命中问题数', val: totalHit.toLocaleString(), unit: '项', dir: 'down', trend: '-86', foot: '较上一批次下降' },
+    { i: 'target', label: '规则覆盖字段率', val: '96.2', unit: '%', dir: 'up', trend: '+1.1', foot: '目标线 ≥ 95%' }
+  ];
+  document.getElementById('q-kpi').innerHTML = kpiList.map(function (k) {
+    return '<div class="kpi reveal">'
+      + '<div class="k-label">' + ic(k.i, 14) + ' ' + k.label + '</div>'
+      + '<div class="k-val">' + k.val + ' <small>' + k.unit + '</small></div>'
+      + '<div class="k-foot"><span class="trend-' + k.dir + '">' + (k.dir === 'up' ? '↑' : '↓') + ' ' + k.trend + '</span> ' + k.foot + '</div>'
+      + '</div>';
+  }).join('');
+
+  /* ---------- 02 规则分类导航 ---------- */
+  const catList = document.getElementById('cat-list');
+  catList.innerHTML =
+    '<button class="rule-cat on" data-cat="all">'
+    + '<span class="rc-ico">' + ic('layers', 16) + '</span>'
+    + '<span class="rc-main"><b>全部规则</b><span>7 类质控规则合计</span></span>'
+    + '<span class="rc-num">' + totalRules + '</span>'
+    + '</button>'
+    + M.ruleCats.map(function (c) {
+      return '<button class="rule-cat" data-cat="' + c.key + '">'
+        + '<span class="rc-ico">' + ic(c.icon, 16) + '</span>'
+        + '<span class="rc-main"><b>' + c.name + '</b><span>' + c.code + ' · ' + c.desc + '</span></span>'
+        + '<span class="rc-num">' + c.count + '</span>'
+        + '</button>';
+    }).join('');
+
+  /* ---------- 03 规则明细 ---------- */
+  const rateCls = function (v) { return v >= 96 ? 'green' : (v >= 92 ? '' : 'amber'); };
+  const catName = function (key) {
+    const c = M.ruleCats.filter(function (x) { return x.key === key; })[0];
+    return c ? c.name : '全部分类';
+  };
+
+  function renderRules(list) {
+    const body = document.getElementById('rule-body');
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="9"><div class="empty">' + ic('inbox', 30) + '<p>该分类下暂无已配置的规则明细</p></div></td></tr>';
+      document.getElementById('rule-count').textContent = '0 条';
+      return;
+    }
+    body.innerHTML = list.map(function (r) {
+      return '<tr>'
+        + '<td class="mono nowrap">' + r.id + '</td>'
+        + '<td class="dim-name">' + r.name + '</td>'
+        + '<td class="muted nowrap">' + r.target + '</td>'
+        + '<td>' + LEVEL_TAG[r.level] + '</td>'
+        + '<td class="num">' + r.hit + '</td>'
+        + '<td><div style="display:flex;align-items:center;gap:7px"><div class="bar ' + rateCls(r.rate) + '" style="flex:1"><i data-w="' + r.rate + '" style="width:0"></i></div><span class="mono faint" style="font-size:11.5px">' + r.rate + '%</span></div></td>'
+        + '<td>' + (r.status === 'on' ? '<span class="tag tag-green">启用</span>' : '<span class="tag tag-gray">暂停</span>') + '</td>'
+        + '<td class="muted nowrap" style="font-size:12px">' + r.std + '</td>'
+        + '<td><button class="btn btn-sm" data-rule="' + r.id + '">详情</button></td>'
+        + '</tr>';
+    }).join('');
+    document.getElementById('rule-count').textContent = list.length + ' 条';
+
+    body.querySelectorAll('[data-rule]').forEach(function (b) {
+      b.addEventListener('click', function () { showRule(b.dataset.rule); });
+    });
+    window.animateBars();
+  }
+
+  function showRule(id) {
+    const r = M.rules.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    const levelTxt = { high: '高', mid: '中', low: '低' };
+    const html = '<dl class="dl">'
+      + '<dt>规则编号</dt><dd class="mono">' + r.id + '</dd>'
+      + '<dt>规则名称</dt><dd>' + r.name + '</dd>'
+      + '<dt>所属分类</dt><dd>' + catName(r.cat) + '</dd>'
+      + '<dt>校验对象</dt><dd>' + r.target + '</dd>'
+      + '<dt>优先级</dt><dd>' + LEVEL_TAG[r.level] + ' <span class="faint" style="margin-left:6px">' + levelTxt[r.level] + '优先级，命中后自动生成工单</span></dd>'
+      + '<dt>命中次数</dt><dd class="mono">' + r.hit + ' 次 / 今日</dd>'
+      + '<dt>通过率</dt><dd><div style="display:flex;align-items:center;gap:8px"><div class="bar ' + rateCls(r.rate) + '" style="width:180px"><i data-w="' + r.rate + '" style="width:0"></i></div><span class="mono">' + r.rate + '%</span></div></dd>'
+      + '<dt>运行状态</dt><dd>' + (r.status === 'on' ? '<span class="tag tag-green">启用</span>' : '<span class="tag tag-gray">暂停</span>') + '</dd>'
+      + '<dt>关联标准</dt><dd><span class="tag tag-blue tag-mono">' + r.std + '</span></dd>'
+      + '<dt>处置说明</dt><dd class="muted">命中记录进入问题工单池，按责任科室派发，整改结果回写后触发规则复评。</dd>'
+      + '</dl>';
+    const foot = '<button class="btn" data-close>关闭</button><button class="btn btn-primary" id="m-run">仅执行该规则</button>';
+    window.openModal('规则详情 · ' + r.id, html, foot);
+    const mr = document.getElementById('m-run');
+    if (mr) mr.addEventListener('click', function () {
+      window.closeModal();
+      window.toast('规则 ' + r.id + ' 已加入稽核队列');
+    });
+    window.animateBars();
+  }
+
+  function applyCat(cat) {
+    curCat = cat;
+    document.getElementById('rule-sub').textContent = cat === 'all' ? '全部分类' : catName(cat);
+    api.getRules(cat === 'all' ? null : cat).then(renderRules);
+  }
+
+  catList.querySelectorAll('[data-cat]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      catList.querySelectorAll('.rule-cat').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      applyCat(b.dataset.cat);
+    });
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', function () {
+    catList.querySelectorAll('.rule-cat').forEach(function (x) { x.classList.remove('on'); });
+    catList.querySelector('[data-cat="all"]').classList.add('on');
+    applyCat('all');
+  });
+
+  renderRules(M.rules);
+
+  /* ---------- 04 PDCA ---------- */
+  const pdcaRow = document.getElementById('pdca-row');
+  const pdcaDetailTxt = [
+    '按中医特色、肿瘤专科、多源集成三类场景分层配置规则与阈值，规则变更须经数据治理委员会评审后发布。',
+    '每日 06:00 触发全量扫描，规则并行执行，命中记录自动归并去重后生成问题工单并派发至责任科室。',
+    '按科室、数据来源、规则分类三个维度归因，识别高频缺陷字段与重复发生的系统性问题。',
+    '整改结果回写原始业务系统并留痕，未闭环工单逐级提醒，闭环经验沉淀为新规则或阈值调整。'
+  ];
+  pdcaRow.innerHTML = M.pdca.map(function (p, i) {
+    return '<div class="pdca-step' + (i === 0 ? ' on' : '') + '" data-step="' + i + '">'
+      + '<div class="p-letter">' + p.letter + '</div>'
+      + '<b>' + p.name + '</b>'
+      + '<span>' + p.desc + '</span>'
+      + '<div class="p-metric">' + p.metric + '</div>'
+      + '</div>';
+  }).join('');
+
+  function showStep(i) {
+    const p = M.pdca[i];
+    document.getElementById('pdca-detail').innerHTML =
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">'
+      + '<span class="tag tag-blue tag-mono">' + p.letter + '</span>'
+      + '<b style="font-size:13.5px;color:var(--c-primary-900)">' + p.name + '</b>'
+      + '<span class="tag tag-gray tag-mono" style="margin-left:auto">' + p.metric + '</span>'
+      + '</div>'
+      + '<div class="muted" style="font-size:12.5px">' + pdcaDetailTxt[i] + '</div>';
+  }
+  pdcaRow.querySelectorAll('[data-step]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      pdcaRow.querySelectorAll('.pdca-step').forEach(function (x) { x.classList.remove('on'); });
+      el.classList.add('on');
+      showStep(Number(el.dataset.step));
+    });
+  });
+  showStep(0);
+
+  /* ---------- 05 问题趋势 ---------- */
+  const t = M.issueTrend;
+  document.getElementById('q-trend').innerHTML = window.lineChart(t, { w: 640, h: 170, min: 40, max: 170, color: '#1677cf' });
+  document.getElementById('tr-first').textContent = t[0];
+  document.getElementById('tr-last').textContent = t[t.length - 1];
+  document.getElementById('tr-avg').textContent = Math.round(t.reduce(function (s, v) { return s + v; }, 0) / t.length);
+  const delta = t[t.length - 1] - t[t.length - 2];
+  const dEl = document.getElementById('tr-delta');
+  dEl.textContent = (delta > 0 ? '+' : '') + delta;
+  dEl.className = 'mono ' + (delta > 0 ? 'trend-up' : 'trend-down');
+
+  /* ---------- 06 质量六性 ---------- */
+  document.getElementById('q-donut').innerHTML = window.donut(96.2, '96.2%', '规则覆盖字段率', '#1677cf');
+  document.getElementById('q-axes').innerHTML = M.qualityAxes.map(function (a) {
+    return '<div style="margin-bottom:12px">'
+      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px">'
+      + '<span style="font-size:13px;font-weight:500">' + a.name + '</span>'
+      + '<span><span class="mono" style="color:var(--c-primary-700);font-size:13px">' + a.score + '</span>'
+      + '<span class="' + (a.delta.indexOf('+') === 0 ? 'trend-up' : 'trend-down') + '" style="margin-left:5px;font-size:11.5px">' + a.delta + '</span>'
+      + '<span class="faint" style="margin-left:6px;font-size:11.5px">' + a.issues + ' 项</span></span>'
+      + '</div>'
+      + '<div class="bar ' + a.level + '"><i data-w="' + a.score + '" style="width:0"></i></div>'
+      + '</div>';
+  }).join('');
+
+  /* ---------- 顶部操作 ---------- */
+  document.getElementById('btn-scan').addEventListener('click', function () {
+    const b = document.getElementById('btn-scan');
+    b.disabled = true;
+    window.toast('稽核任务已下发，496 条规则并行执行中…');
+    api.runScan().then(function (res) {
+      b.disabled = false;
+      window.toast('稽核完成：扫描 ' + res.scanned.toLocaleString() + ' 条，检出 ' + res.found + ' 项问题');
+      window.animateBars();
+    });
+  });
+  document.getElementById('btn-export').addEventListener('click', function () {
+    window.toast('规则清单导出为原型演示，暂未开放');
+  });
+
+  setTimeout(window.animateBars, 120);
+};
+</script>
+</body>
+</html>

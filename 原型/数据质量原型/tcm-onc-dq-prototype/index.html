@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>质控总览 · 中医院肿瘤数据登记系统 数据质量控制平台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="overview">
+
+<!-- ===== APP SHELL · NAV（各页逐字一致，勿改） ===== -->
+<aside class="app-nav">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <div class="brand-t">肿瘤数据登记系统</div>
+      <div class="brand-s">DATA QUALITY CONTROL</div>
+    </div>
+  </div>
+  <div class="nav-sec">质量控制</div>
+  <nav class="nav-list">
+    <a class="nav-item" data-nav="overview" href="index.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>质控总览</a>
+    <a class="nav-item" data-nav="pdca" href="pdca.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>PDCA 质控闭环</a>
+    <a class="nav-item" data-nav="rules" href="rules.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>校验规则库<span class="badge">496</span></a>
+    <a class="nav-item" data-nav="check" href="check.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>质控执行与异常<span class="badge">12</span></a>
+    <a class="nav-item" data-nav="act" href="act.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.2 9.2a2.1 2.1 0 0 1-3-3z"/><path d="M19.7 11.3 22 9a5.5 5.5 0 0 0-7-7l2.3 2.3"/></svg>改进与纠正措施</a>
+    <a class="nav-item" data-nav="report" href="report.html"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>质控报告中心</a>
+  </nav>
+  <div class="nav-foot">
+    <div class="nav-user">
+      <div class="nav-ava">刘</div>
+      <div><b>刘倩</b><span>数据管理组 · 质控负责人</span></div>
+    </div>
+  </div>
+</aside>
+
+<div class="app-body">
+  <header class="app-top">
+    <button class="btn btn-ghost btn-sm" id="navToggle" aria-label="菜单"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+    <div class="crumb"><span class="crumb-cur">数据质量控制</span></div>
+    <div class="top-t">质控总览</div>
+    <div class="top-sub">数据质量实时看板</div>
+    <div class="top-right">
+      <span class="pill-live"><i class="dot-live"></i>规则引擎运行中</span>
+      <button class="btn btn-sm" onclick="demoTip('已刷新实时数据')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>刷新</button>
+    </div>
+  </header>
+  <!-- ===== /APP SHELL ===== -->
+
+  <main class="app-content">
+
+    <div class="page-hd">
+      <div>
+        <h1>数据质量实时看板</h1>
+        <p>数据截至 2026-09-07 16:20 · 累计登记患者 1,284 例 · 本日运行全量规则 496 条</p>
+      </div>
+      <div class="hd-actions">
+        <a class="btn" href="report.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>查看质控报告</a>
+        <a class="btn btn-primary" href="check.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 5 2 2 3-3"/><path d="m3 13 2 2 3-3"/><path d="M12 6h9"/><path d="M12 14h9"/><path d="M3 20h18"/></svg>处理今日异常</a>
+      </div>
+    </div>
+
+    <!-- 四大核心质量指标 -->
+    <div class="grid g4" id="kpiRow"></div>
+
+    <!-- 次级指标 + 规则维度分布 -->
+    <div class="grid g-3-2 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3>CHECK 七类质控维度 · 496 条校验规则</h3>
+          <span class="sub">点击维度进入规则库</span>
+          <div class="right"><a class="btn btn-sm" href="rules.html">规则库全景<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></a></div>
+        </div>
+        <div class="card-bd">
+          <div id="dimBars"></div>
+        </div>
+        <div class="card-ft">规则总数 <b class="numf">496</b> 条 · 今日全量运行 1 轮 + 增量 2 轮 · 触发异常 <b class="numf" style="color:var(--danger)">127</b> 条 · 已修正 96 条</div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><h3>质控运行指标</h3></div>
+        <div class="card-bd" id="kpi2Box"></div>
+      </div>
+    </div>
+
+    <!-- 趋势 + PDCA 微缩 -->
+    <div class="grid g-2-1 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3>近 14 日异常触发与修正趋势</h3>
+          <div class="right">
+            <span class="legend"><span><i style="background:#9CC2FF"></i>触发异常</span><span><i style="background:#2B6CE8"></i>已修正</span></span>
+          </div>
+        </div>
+        <div class="card-bd"><div id="trendChart"></div></div>
+        <div class="card-ft">异常触发量较两周前下降 <b style="color:var(--ok)">31.7%</b>，主要归因于表单联动校验上线与中医术语专项培训</div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><h3>PDCA 质控闭环</h3><div class="right"><a class="btn btn-sm" href="pdca.html">进入闭环</a></div></div>
+        <div class="card-bd" id="pdcaMini"></div>
+      </div>
+    </div>
+
+    <!-- 待办异常 + 查询分级 -->
+    <div class="grid g-2-1 mt16">
+      <div class="card">
+        <div class="card-hd">
+          <h3>待处理异常（最新）</h3>
+          <div class="right"><a class="btn btn-sm" href="check.html">全部异常</a></div>
+        </div>
+        <div class="card-bd tight"><div class="tbl-wrap"><table class="tbl" id="exTbl"></table></div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><h3>查询（Query）分级时效</h3><div class="right"><a class="btn btn-sm" href="act.html">查询台账</a></div></div>
+        <div class="card-bd" id="qlBox"></div>
+      </div>
+    </div>
+
+    <!-- 科室对比 -->
+    <div class="card mt16">
+      <div class="card-hd">
+        <h3>各科室数据质量对比</h3><span class="sub">按登记记录数排序</span>
+        <div class="right"><button class="btn btn-sm" onclick="demoTip('演示原型：已导出科室质量对比明细')">导出明细</button></div>
+      </div>
+      <div class="card-bd tight"><div class="tbl-wrap"><table class="tbl" id="deptTbl"></table></div></div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast"></div>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+<script>
+function pageInit(){
+  /* --- KPI --- */
+  document.getElementById('kpiRow').innerHTML = Object.values(KPI).map(k=>`
+    <div class="kpi">
+      <div class="kpi-top"><span class="kpi-ico">${ico(k.ico,15)}</span><span class="kpi-lb">${k.name}</span>
+        <span class="tag ${k.pass?'tag-ok':'tag-danger'}" style="margin-left:auto">${k.pass?'达标':'未达标'}</span></div>
+      <div class="kpi-num"><span data-count="${k.value}" data-dec="1">0</span><span class="kpi-unit">${k.unit}</span></div>
+      <div class="bar"><div class="bar-fill" data-w="${k.value}"></div></div>
+      <div class="kpi-meta">目标 ${k.target} ·
+        <span class="kpi-delta ${k.delta>=0?'up':'down'}">${k.delta>=0?'▲':'▼'} ${Math.abs(k.delta)}%</span> 环比上周</div>
+      <div class="kpi-meta">${k.desc}</div>
+    </div>`).join('');
+
+  /* --- 七维度 --- */
+  const max = Math.max(...RULE_DIMS.map(d=>d.count));
+  document.getElementById('dimBars').innerHTML = RULE_DIMS.map(d=>`
+    <a href="rules.html?dim=${d.key}" style="display:block;padding:9px 0;border-bottom:1px solid #F0F5FC">
+      <div class="flex center gap12">
+        <span style="width:56px;font-weight:600;font-size:13px">${d.name}</span>
+        <span class="numf" style="width:44px;color:${d.color};font-size:15px">${d.count}</span>
+        <span style="flex:1;height:8px;border-radius:99px;background:#F1F6FD;overflow:hidden;display:block">
+          <span class="bar-fill" data-w="${(d.count/max*100).toFixed(1)}" style="display:block;height:100%;background:${d.color};border-radius:99px"></span>
+        </span>
+        <span class="sub nowrap" style="width:210px;font-size:12px">${d.desc}</span>
+        ${ico('chevron-right',14,'muted')}
+      </div>
+    </a>`).join('');
+
+  /* --- 次级指标 --- */
+  document.getElementById('kpi2Box').innerHTML = KPI2.map((k,i)=>`
+    <div style="padding:${i?'13px':'0'} 0 13px;border-bottom:${i<KPI2.length-1?'1px solid #F0F5FC':'none'}">
+      <div class="flex between center">
+        <span style="font-size:13px;font-weight:600">${k.name}</span>
+        <span class="stat-row"><b style="color:${k.pass?'var(--ok)':'var(--danger)'}">${k.value}</b><span class="sub">${k.unit}</span></span>
+      </div>
+      <div class="kpi-meta">目标 ${k.target} · ${k.detail}</div>
+    </div>`).join('');
+
+  /* --- 趋势图 SVG --- */
+  const W=680,H=190,pad={l:34,r:8,t:12,b:24};
+  const mx=Math.max(...TREND.map(t=>t.trig))*1.12;
+  const px=i=>pad.l+i*(W-pad.l-pad.r)/(TREND.length-1);
+  const py=v=>H-pad.b-(v/mx)*(H-pad.t-pad.b);
+  const line=k=>TREND.map((t,i)=>`${i?'L':'M'}${px(i).toFixed(1)},${py(t[k]).toFixed(1)}`).join(' ');
+  const area=line('trig')+` L${px(TREND.length-1)},${H-pad.b} L${pad.l},${H-pad.b} Z`;
+  document.getElementById('trendChart').innerHTML = `
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <defs><linearGradient id="gA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B6CE8" stop-opacity=".22"/><stop offset="100%" stop-color="#2B6CE8" stop-opacity="0"/></linearGradient></defs>
+    ${[0,.25,.5,.75,1].map(r=>{const y=pad.t+r*(H-pad.t-pad.b);const v=Math.round(mx*(1-r));
+      return `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="#EDF3FB"/><text x="4" y="${y+4}" font-size="10" fill="#94A3B8">${v}</text>`}).join('')}
+    <path d="${area}" fill="url(#gA)"/>
+    <path d="${line('trig')}" fill="none" stroke="#9CC2FF" stroke-width="2"/>
+    <path d="${line('fixed')}" fill="none" stroke="#2B6CE8" stroke-width="2.4"/>
+    ${TREND.map((t,i)=>`<circle cx="${px(i).toFixed(1)}" cy="${py(t.fixed).toFixed(1)}" r="2.8" fill="#fff" stroke="#2B6CE8" stroke-width="2"><title>${t.d} 修正 ${t.fixed} 条</title></circle>`).join('')}
+    ${TREND.map((t,i)=> i%2===0 ? `<text x="${px(i)}" y="${H-6}" font-size="10" fill="#94A3B8" text-anchor="middle">${t.d}</text>`:'').join('')}
+  </svg>`;
+
+  /* --- PDCA 微缩 --- */
+  document.getElementById('pdcaMini').innerHTML = PDCA.map((p,i)=>`
+    <a href="pdca.html#${p.key}" style="display:flex;gap:11px;padding:11px 0;border-bottom:${i<3?'1px solid #F0F5FC':'none'}">
+      <span style="width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;font-weight:800;font-family:var(--f-num);color:#fff;background:${p.color}">${p.key}</span>
+      <span style="flex:1">
+        <span class="flex center gap8"><b style="font-size:13px">${p.name}</b><span class="tag tag-brand">${p.tag}</span></span>
+        <span class="kpi-meta" style="display:block">${p.metric.map(m=>m.k+' '+m.v).join(' · ')}</span>
+      </span>
+      ${ico('chevron-right',14,'muted')}
+    </a>`).join('');
+
+  /* --- 异常表 --- */
+  const ex = EXCEPTIONS.filter(e=>e.status!=='已关闭').slice(0,6);
+  document.getElementById('exTbl').innerHTML = `
+    <thead><tr><th>异常编号</th><th>级别</th><th>患者</th><th>字段</th><th>问题描述</th><th>状态</th></tr></thead>
+    <tbody>${ex.map(e=>`<tr class="clickable" onclick="location.href='check.html'">
+      <td class="mono">${e.id}</td><td>${levelTag(e.level)}</td><td class="mono">${e.patient}</td>
+      <td class="mono">${e.field}</td><td>${e.msg}</td><td>${statusTag(e.status)}</td></tr>`).join('')}</tbody>`;
+
+  /* --- 查询分级 --- */
+  document.getElementById('qlBox').innerHTML = QUERY_LEVELS.map((q,i)=>`
+    <div style="padding:${i?'12px':'0'} 0 12px;border-bottom:${i<2?'1px solid #F0F5FC':'none'}">
+      <div class="flex between center">
+        <span class="flex center gap6"><i style="width:8px;height:8px;border-radius:3px;background:${q.color};display:inline-block"></i>
+          <b style="font-size:13px">${q.name}</b></span>
+        <span class="sub" style="font-size:12px">SLA ${q.sla}</span>
+      </div>
+      <div class="bar" style="background:#F1F6FD"><div class="bar-fill" data-w="${q.actual}" style="background:${q.color}"></div></div>
+      <div class="kpi-meta">解决率 <b class="numf" style="color:${q.color}">${q.actual}%</b> / 目标 ${q.target}% ·
+        未关闭 <b class="numf">${q.open}</b> / 累计 ${q.total} 条</div>
+    </div>`).join('');
+
+  /* --- 科室 --- */
+  document.getElementById('deptTbl').innerHTML = `
+    <thead><tr><th>排名</th><th>科室</th><th>登记记录</th><th>完整性</th><th>准确性</th><th>未关闭查询</th><th>质量水平</th></tr></thead>
+    <tbody>${DEPTS.map(d=>`<tr>
+      <td class="num">${d.rank}</td><td><b>${d.name}</b></td><td class="num">${d.records}</td>
+      <td><span class="flex center gap8"><span class="num" style="width:44px">${d.comp}%</span>
+        <span style="flex:1;max-width:120px;height:6px;border-radius:99px;background:#F1F6FD;display:block">
+        <span class="bar-fill" data-w="${d.comp}" style="display:block;height:100%;border-radius:99px"></span></span></span></td>
+      <td class="num">${d.acc}%</td><td class="num">${d.open}</td>
+      <td>${d.comp>=98 ? '<span class="tag tag-ok">优秀</span>' : (d.comp>=97.5?'<span class="tag tag-brand">良好</span>':'<span class="tag tag-warn">需关注</span>')}</td>
+    </tr>`).join('')}</tbody>`;
+
+  initCount(); initBars();
+}
+</script>
+</body>
+</html>
