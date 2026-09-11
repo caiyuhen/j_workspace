@@ -1,0 +1,63 @@
+# ========================================
+# 代码加密部署 Dockerfile (多阶段构建)
+# 阶段1：builder - 加密源码
+# 阶段2：runtime - 运行加密代码，无任何源码
+# ========================================
+
+# ---- 阶段1: 构建/加密阶段 ----
+FROM python:3.10-slim AS builder
+
+WORKDIR /build
+
+# 安装加密工具和编译依赖
+RUN pip install --no-cache-dir pyarmor==8.5.8
+
+# 复制源码
+COPY src/ ./src/
+
+# 核心：加密所有 .py 文件
+# --recursive: 递归处理子目录
+# --output dist/: 输出目录
+# --obf-code 2: 最高级代码混淆
+# --obf-mod 1: 模块级混淆
+# --no-wrap: 不包裹 __pyarmor__ 调用（提升兼容性）
+RUN pyarmor gen \
+    --recursive \
+    --output /build/dist \
+    --obf-code 2 \
+    --obf-mod 1 \
+    /build/src/
+
+# 验证加密产物（确保无原始 .py 文件残留）
+RUN echo "=== 加密产物验证 ===" \
+    && ls -la /build/dist/ \
+    && echo "=== 检查是否残留源码 ===" \
+    && (find /build/dist -name "*.py" ! -name "__init__.py" -exec grep -l "^[[:space:]]*[^#]" {} + 2>/dev/null | head -5; true)
+
+# ---- 阶段2: 运行阶段（最小化镜像，不含源码） ----
+FROM python:3.10-slim AS runtime
+
+WORKDIR /app
+
+# 仅复制依赖清单
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 仅复制加密后的代码（不包含任何原始 .py 源码）
+# pyarmor 生成的产物：pyarmor_runtime_xxxxxx.so / .pyd + 混淆的 .py 文件
+COPY --from=builder /build/dist/ ./
+
+# --- 可选增强：删除容器内所有构建工具和敏感文件 ---
+RUN rm -f requirements.txt \
+    && apt-get clean 2>/dev/null || true \
+    && rm -rf /var/lib/apt/lists/* \
+    && echo "加密部署 Dockerfile 构建完成"
+
+# 暴露端口（可在 docker-compose 中覆盖）
+EXPOSE 8000
+
+# 启动命令（示例，可根据服务名调整）
+# 注意：加密后的代码结构与原目录一致，main.py 仍然是入口，但内容已混淆
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--log-level", "info", \
+     "--no-access-log"]

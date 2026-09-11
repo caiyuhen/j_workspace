@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理员控制台 - 脊柱数字孪生系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #f5f7fa;
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 16px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        .header h1 {
+            font-size: 20px;
+        }
+        
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        
+        .header-right span {
+            font-size: 14px;
+        }
+        
+        .logout-btn {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        .logout-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 24px auto;
+            padding: 0 24px;
+        }
+        
+        .card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            margin-bottom: 24px;
+            overflow: hidden;
+        }
+        
+        .card-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .card-header h2 {
+            font-size: 16px;
+            color: #333;
+        }
+        
+        .card-body {
+            padding: 20px;
+        }
+        
+        /* License信息 */
+        .license-info {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+        }
+        
+        .license-item {
+            padding: 16px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        
+        .license-item label {
+            font-size: 12px;
+            color: #666;
+            display: block;
+            margin-bottom: 4px;
+        }
+        
+        .license-item .value {
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        .license-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        
+        .license-status.valid {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .license-status.invalid {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        /* 用户管理 */
+        .user-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .user-table th, .user-table td {
+            padding: 12px 16px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .user-table th {
+            background: #f8f9fa;
+            font-weight: 600;
+            color: #333;
+            font-size: 14px;
+        }
+        
+        .user-table td {
+            font-size: 14px;
+            color: #555;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
+        .status-badge.active {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .status-badge.disabled {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .role-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
+        .role-badge.admin {
+            background: #e2e3e5;
+            color: #383d41;
+        }
+        
+        .role-badge.doctor {
+            background: #cce5ff;
+            color: #004085;
+        }
+        
+        .action-btn {
+            padding: 6px 12px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-right: 4px;
+        }
+        
+        .action-btn.disable {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .action-btn.enable {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .action-btn.reset {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .action-btn:hover {
+            opacity: 0.8;
+        }
+        
+        .primary-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        
+        .primary-btn:hover {
+            opacity: 0.9;
+        }
+        
+        /* 审计日志 */
+        .log-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .log-table th, .log-table td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+            font-size: 13px;
+        }
+        
+        .log-table th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        
+        /* 模态框 */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        
+        .modal.active {
+            display: flex;
+        }
+        
+        .modal-content {
+            background: white;
+            padding: 24px;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 400px;
+        }
+        
+        .modal-header {
+            margin-bottom: 20px;
+        }
+        
+        .modal-header h3 {
+            font-size: 18px;
+            color: #333;
+        }
+        
+        .form-group {
+            margin-bottom: 16px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 14px;
+            color: #333;
+        }
+        
+        .form-group input, .form-group select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+            margin-top: 20px;
+        }
+        
+        .cancel-btn {
+            background: #e0e0e0;
+            color: #333;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        
+        /* 文件上传 */
+        .file-upload {
+            border: 2px dashed #ddd;
+            border-radius: 8px;
+            padding: 24px;
+            text-align: center;
+            cursor: pointer;
+        }
+        
+        .file-upload:hover {
+            border-color: #667eea;
+        }
+        
+        .file-upload input {
+            display: none;
+        }
+        
+        .file-upload p {
+            color: #666;
+            margin-top: 8px;
+        }
+        
+        /* Tabs */
+        .tabs {
+            display: flex;
+            border-bottom: 1px solid #eee;
+            margin-bottom: 20px;
+        }
+        
+        .tab {
+            padding: 12px 20px;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            color: #666;
+        }
+        
+        .tab.active {
+            border-bottom-color: #667eea;
+            color: #667eea;
+        }
+        
+        .tab-content {
+            display: none;
+        }
+        
+        .tab-content.active {
+            display: block;
+        }
+        
+        /* 系统配置 */
+        .config-section {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .config-item {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .config-item label {
+            font-size: 14px;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        .input-with-btn {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .input-with-btn input {
+            flex: 1;
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        
+        .btn-browse {
+            padding: 10px 16px;
+            background: #e5e7eb;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #374151;
+        }
+        
+        .btn-browse:hover {
+            background: #d1d5db;
+        }
+        
+        .hint {
+            font-size: 12px;
+            color: #9ca3af;
+        }
+        
+        .config-info {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        
+        .info-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .info-label {
+            font-size: 13px;
+            color: #666;
+            min-width: 120px;
+        }
+        
+        .info-value {
+            font-size: 13px;
+            color: #333;
+            font-weight: 500;
+        }
+        
+        .info-value.success {
+            color: #16a34a;
+        }
+        
+        .info-value.warning {
+            color: #d97706;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>管理员控制台</h1>
+        <div class="header-right">
+            <span id="adminName">管理员</span>
+            <button class="logout-btn" onclick="logout()">退出登录</button>
+        </div>
+    </div>
+    
+    <div class="container">
+        <!-- License信息 -->
+        <div class="card">
+            <div class="card-header">
+                <h2>License 信息</h2>
+                <button class="primary-btn" onclick="showLicenseUpdateModal()">更新 License</button>
+            </div>
+            <div class="card-body">
+                <div class="license-info" id="licenseInfo">
+                    <div class="license-item">
+                        <label>医院名称</label>
+                        <div class="value" id="hospitalName">加载中...</div>
+                    </div>
+                    <div class="license-item">
+                        <label>License ID</label>
+                        <div class="value" id="licenseId">加载中...</div>
+                    </div>
+                    <div class="license-item">
+                        <label>用户数</label>
+                        <div class="value"><span id="currentUsers">0</span> / <span id="maxUsers">0</span></div>
+                    </div>
+                    <div class="license-item">
+                        <label>有效期至</label>
+                        <div class="value" id="validUntil">加载中...</div>
+                    </div>
+                    <div class="license-item">
+                        <label>状态</label>
+                        <div class="value" id="licenseStatus">加载中...</div>
+                    </div>
+                    <div class="license-item">
+                        <label>硬件指纹</label>
+                        <div class="value" style="font-size: 12px; word-break: break-all;" id="fingerprint">-</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 系统配置 -->
+        <div class="card">
+            <div class="card-header">
+                <h2>系统配置</h2>
+                <button class="primary-btn" onclick="saveSystemConfig()">保存配置</button>
+            </div>
+            <div class="card-body">
+                <div class="config-section">
+                    <div class="config-item">
+                        <label>数据存储目录</label>
+                        <div class="input-with-btn">
+                            <input type="text" id="dataDir" placeholder="例如：D:\data\spine 或 /opt/spine-data">
+                            <button class="btn-browse" onclick="browseDataDir()">浏览</button>
+                        </div>
+                        <div class="hint">患者数据、上传文件、日志等都将保存在此目录下</div>
+                    </div>
+                    <div class="config-info">
+                        <div class="info-item">
+                            <span class="info-label">当前数据目录：</span>
+                            <span class="info-value" id="currentDataDir">加载中...</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="info-label">系统初始化状态：</span>
+                            <span class="info-value" id="initStatus">加载中...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 用户管理 -->
+        <div class="card">
+            <div class="card-header">
+                <h2>用户管理</h2>
+                <button class="primary-btn" onclick="showCreateUserModal()">新增用户</button>
+            </div>
+            <div class="card-body">
+                <table class="user-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>手机号/用户名</th>
+                            <th>真实姓名</th>
+                            <th>角色</th>
+                            <th>状态</th>
+                            <th>创建时间</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="userTableBody">
+                        <tr><td colspan="7" style="text-align: center;">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        <!-- 审计日志 -->
+        <div class="card">
+            <div class="card-header">
+                <h2>审计日志</h2>
+            </div>
+            <div class="card-body">
+                <table class="log-table">
+                    <thead>
+                        <tr>
+                            <th>时间</th>
+                            <th>用户</th>
+                            <th>操作</th>
+                            <th>详情</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logTableBody">
+                        <tr><td colspan="4" style="text-align: center;">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 新增用户模态框 -->
+    <div class="modal" id="createUserModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>新增用户</h3>
+            </div>
+            <form id="createUserForm">
+                <div class="form-group">
+                    <label>手机号/用户名（登录账号）</label>
+                    <input type="text" id="newPhone" placeholder="用于登录的手机号" required>
+                </div>
+                <div class="form-group">
+                    <label>密码</label>
+                    <input type="password" id="newPassword" required>
+                </div>
+                <div class="form-group">
+                    <label>真实姓名</label>
+                    <input type="text" id="newRealName">
+                </div>
+                <div class="form-group">
+                    <label>角色</label>
+                    <select id="newRole">
+                        <option value="doctor">医生</option>
+                        <option value="admin">管理员</option>
+                    </select>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="cancel-btn" onclick="hideModal('createUserModal')">取消</button>
+                    <button type="submit" class="primary-btn">创建</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- 更新License模态框 -->
+    <div class="modal" id="licenseUpdateModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>更新 License</h3>
+            </div>
+            <form id="licenseUpdateForm">
+                <div class="form-group">
+                    <label>选择 License 文件 (.lic)</label>
+                    <div class="file-upload" onclick="document.getElementById('licenseFile').click()">
+                        <input type="file" id="licenseFile" accept=".lic">
+                        <p>点击选择文件或拖拽文件到此处</p>
+                        <p id="selectedFileName" style="color: #667eea;"></p>
+                    </div>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="cancel-btn" onclick="hideModal('licenseUpdateModal')">取消</button>
+                    <button type="submit" class="primary-btn">上传更新</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let authToken = localStorage.getItem('authToken');
+        let currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
+        
+        async function validateAdminAccess() {
+            if (!authToken) {
+                window.location.href = '/login';
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/auth/verify', {
+                    headers: { 'Authorization': authToken }
+                });
+                
+                if (!response.ok) {
+                    localStorage.removeItem('authToken');
+                    localStorage.removeItem('currentUser');
+                    window.location.href = '/login';
+                    return;
+                }
+                
+                const userData = await response.json();
+                if (userData.user.role !== 'admin') {
+                    window.location.href = '/';
+                    return;
+                }
+                
+                document.getElementById('adminName').textContent = userData.user.real_name || userData.user.username;
+                currentUser = userData.user;
+                
+                loadLicenseInfo();
+                loadSystemConfig();
+                loadUsers();
+                loadLogs();
+            } catch (error) {
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('currentUser');
+                window.location.href = '/login';
+            }
+        }
+        
+        validateAdminAccess();
+        
+        // API请求封装
+        async function apiRequest(url, options = {}) {
+            const headers = {
+                ...options.headers,
+                'Authorization': authToken
+            };
+            
+            const response = await fetch(url, { ...options, headers });
+            
+            if (response.status === 401) {
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('currentUser');
+                window.location.href = '/login';
+                return;
+            }
+            
+            return response;
+        }
+        
+        // 加载License信息
+        async function loadLicenseInfo() {
+            try {
+                const response = await apiRequest('/api/admin/license/status');
+                const data = await response.json();
+                
+                document.getElementById('hospitalName').textContent = data.hospital_name || 'N/A';
+                document.getElementById('licenseId').textContent = data.license_id || 'N/A';
+                document.getElementById('currentUsers').textContent = data.current_users || 0;
+                document.getElementById('maxUsers').textContent = data.max_users || 0;
+                document.getElementById('validUntil').textContent = data.valid_until || 'N/A';
+                
+                const statusEl = document.getElementById('licenseStatus');
+                if (data.status.includes('有效')) {
+                    statusEl.innerHTML = `<span class="license-status valid">${data.status}</span>`;
+                } else {
+                    statusEl.innerHTML = `<span class="license-status invalid">${data.status}</span>`;
+                }
+                
+                // 加载硬件指纹
+                const fpResponse = await apiRequest('/api/admin/fingerprint');
+                if (fpResponse.ok) {
+                    const fpData = await fpResponse.json();
+                    document.getElementById('fingerprint').textContent = fpData.combined_hash || '-';
+                }
+            } catch (error) {
+                console.error('加载License信息失败:', error);
+            }
+        }
+        
+        // 加载系统配置
+        async function loadSystemConfig() {
+            try {
+                const response = await apiRequest('/api/system/config');
+                const data = await response.json();
+                
+                // 设置输入框的值
+                document.getElementById('dataDir').value = data.data_dir || '';
+                
+                // 显示当前配置信息
+                document.getElementById('currentDataDir').textContent = data.data_dir || '未设置';
+                
+                const initStatusEl = document.getElementById('initStatus');
+                if (data.system_initialized) {
+                    initStatusEl.textContent = '已初始化';
+                    initStatusEl.className = 'info-value success';
+                } else {
+                    initStatusEl.textContent = '未初始化';
+                    initStatusEl.className = 'info-value warning';
+                }
+            } catch (error) {
+                console.error('加载系统配置失败:', error);
+                document.getElementById('currentDataDir').textContent = '加载失败';
+                document.getElementById('initStatus').textContent = '加载失败';
+            }
+        }
+        
+        // 保存系统配置
+        async function saveSystemConfig() {
+            const dataDir = document.getElementById('dataDir').value.trim();
+            
+            if (!dataDir) {
+                alert('请输入数据存储目录');
+                return;
+            }
+            
+            if (!confirm('确定要保存系统配置吗？')) {
+                return;
+            }
+            
+            try {
+                // 第一步：保存配置到 License 服务
+                const response = await apiRequest('/api/system/update-config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ data_dir: dataDir })
+                });
+                
+                const result = await response.json();
+                
+                if (!response.ok) {
+                    alert(result.detail || '保存失败');
+                    return;
+                }
+                
+                // 显示复制信息（如果有）
+                let message = '系统配置已保存';
+                if (result.copied) {
+                    message += `\n已复制 ${result.copied.directories} 个目录和 ${result.copied.files} 个文件`;
+                    message += `\n从: ${result.copied.from}`;
+                    message += `\n到: ${result.copied.to}`;
+                }
+                
+                // 第二步：刷新 Gateway 的配置缓存
+                const refreshResponse = await apiRequest('/api/system/refresh-config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                
+                if (refreshResponse.ok) {
+                    alert(message + '\n\n配置已生效！');
+                    loadSystemConfig();
+                } else {
+                    const refreshResult = await refreshResponse.json();
+                    alert(message + '\n\n但刷新缓存失败: ' + (refreshResult.detail || '未知错误'));
+                    loadSystemConfig();
+                }
+            } catch (error) {
+                alert('保存失败: ' + error.message);
+            }
+        }
+        
+        // 浏览数据目录（提示用户手动输入）
+        function browseDataDir() {
+            alert('由于浏览器安全限制，无法直接浏览服务器目录。\n请手动输入数据存储路径，例如：\n- Windows: D:\\data\\spine\n- Linux: /opt/spine-data');
+        }
+        
+        // 加载用户列表
+        async function loadUsers() {
+            try {
+                const response = await apiRequest('/api/admin/users');
+                const data = await response.json();
+                
+                const tbody = document.getElementById('userTableBody');
+                tbody.innerHTML = '';
+                
+                data.users.forEach(user => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>${user.id}</td>
+                        <td>${user.username || '-'}</td>
+                        <td>${user.real_name || '-'}</td>
+                        <td><span class="role-badge ${user.role}">${user.role === 'admin' ? '管理员' : '医生'}</span></td>
+                        <td><span class="status-badge ${user.status}">${user.status === 'active' ? '正常' : '禁用'}</span></td>
+                        <td>${user.created_at || '-'}</td>
+                        <td>
+                            ${user.role !== 'admin' ? `
+                                ${user.status === 'active' 
+                                    ? `<button class="action-btn disable" onclick="disableUser(${user.id})">禁用</button>`
+                                    : `<button class="action-btn enable" onclick="enableUser(${user.id})">启用</button>`
+                                }
+                                <button class="action-btn reset" onclick="resetPassword(${user.id})">重置密码</button>
+                            ` : '-'}
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            } catch (error) {
+                console.error('加载用户列表失败:', error);
+            }
+        }
+        
+        // 加载审计日志
+        async function loadLogs() {
+            try {
+                const response = await apiRequest('/api/admin/logs?limit=50');
+                const data = await response.json();
+                
+                const tbody = document.getElementById('logTableBody');
+                tbody.innerHTML = '';
+                
+                data.logs.forEach(log => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>${log.created_at || '-'}</td>
+                        <td>${log.username || '-'}</td>
+                        <td>${log.action || '-'}</td>
+                        <td>${log.details || '-'}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            } catch (error) {
+                console.error('加载审计日志失败:', error);
+            }
+        }
+        
+        // 禁用用户
+        async function disableUser(userId) {
+            if (!confirm('确定要禁用该用户吗？')) return;
+            
+            try {
+                const response = await apiRequest(`/api/admin/users/${userId}/disable`, { method: 'POST' });
+                if (response.ok) {
+                    alert('用户已禁用');
+                    loadUsers();
+                    loadLogs();
+                } else {
+                    const data = await response.json();
+                    alert(data.detail || '操作失败');
+                }
+            } catch (error) {
+                alert('操作失败');
+            }
+        }
+        
+        // 启用用户
+        async function enableUser(userId) {
+            try {
+                const response = await apiRequest(`/api/admin/users/${userId}/enable`, { method: 'POST' });
+                if (response.ok) {
+                    alert('用户已启用');
+                    loadUsers();
+                    loadLogs();
+                } else {
+                    const data = await response.json();
+                    alert(data.detail || '操作失败');
+                }
+            } catch (error) {
+                alert('操作失败');
+            }
+        }
+        
+        // 重置密码
+        async function resetPassword(userId) {
+            if (!confirm('确定要重置该用户的密码吗？新密码将为 123456')) return;
+            
+            try {
+                const response = await apiRequest(`/api/admin/users/${userId}/reset-password?new_password=123456`, { method: 'POST' });
+                if (response.ok) {
+                    alert('密码已重置为 123456');
+                    loadLogs();
+                } else {
+                    const data = await response.json();
+                    alert(data.detail || '操作失败');
+                }
+            } catch (error) {
+                alert('操作失败');
+            }
+        }
+        
+        // 显示模态框
+        function showCreateUserModal() {
+            document.getElementById('createUserModal').classList.add('active');
+        }
+        
+        function showLicenseUpdateModal() {
+            document.getElementById('licenseUpdateModal').classList.add('active');
+        }
+        
+        function hideModal(modalId) {
+            document.getElementById(modalId).classList.remove('active');
+        }
+        
+        // 创建用户
+        document.getElementById('createUserForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const data = {
+                username: document.getElementById('newPhone').value,  // 手机号作为username
+                phone: document.getElementById('newPhone').value,
+                password: document.getElementById('newPassword').value,
+                real_name: document.getElementById('newRealName').value,
+                role: document.getElementById('newRole').value
+            };
+            
+            try {
+                const response = await apiRequest('/api/admin/users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                
+                if (response.ok) {
+                    alert('用户创建成功');
+                    hideModal('createUserModal');
+                    loadUsers();
+                    loadLogs();
+                    e.target.reset();
+                } else {
+                    const result = await response.json();
+                    alert(result.detail || '创建失败');
+                }
+            } catch (error) {
+                alert('创建失败');
+            }
+        });
+        
+        // 更新License
+        document.getElementById('licenseFile').addEventListener('change', function(e) {
+            const fileName = e.target.files[0]?.name;
+            document.getElementById('selectedFileName').textContent = fileName || '';
+        });
+        
+        document.getElementById('licenseUpdateForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const fileInput = document.getElementById('licenseFile');
+            if (!fileInput.files[0]) {
+                alert('请选择License文件');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            
+            try {
+                const response = await apiRequest('/api/admin/license/update', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    alert('License更新成功');
+                    hideModal('licenseUpdateModal');
+                    loadLicenseInfo();
+                    loadLogs();
+                } else {
+                    alert(result.reason || result.detail || '更新失败');
+                }
+            } catch (error) {
+                alert('更新失败');
+            }
+        });
+        
+        // 退出登录
+        function logout() {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('currentUser');
+            window.location.href = '/login';
+        }
+        
+            </script>
+</body>
+</html>

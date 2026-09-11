@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+httpx
+pydantic
+python-multipart
+aiofiles
+python-jose[cryptography]
+reportlab

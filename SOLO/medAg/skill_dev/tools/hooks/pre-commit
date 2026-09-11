@@ -1,0 +1,55 @@
+#!/bin/sh
+# pre-commit —— 提交前跑前提断言脚本，FAIL 则阻断提交。
+#
+# 本文件放在版本化目录 skill_dev/tools/hooks/ 下，而非 .git/hooks/。
+# .git/hooks/ 不随克隆传播，必须靠 core.hooksPath 指过来才能共享；
+# 安装方式见 install-hooks.ps1，或手动：
+#   git config core.hooksPath skill_dev/tools/hooks
+#
+# 局限（不要高估它）：
+#   - git commit --no-verify 可完全绕过本钩子，这是 git 的设计，无法在钩子内封堵。
+#   - 只在 commit 时触发；直接改文件不提交则不检查。
+#   - 换机器 / 重新克隆后需再跑一次 install-hooks.ps1，配置不随仓库走。
+
+set -u
+
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+SCRIPT="$ROOT/skill_dev/tools/assert-premises.py"
+
+if [ ! -f "$SCRIPT" ]; then
+    echo "pre-commit: 找不到断言脚本 $SCRIPT" >&2
+    echo "pre-commit: 跳过前提断言（不阻断提交）" >&2
+    exit 0
+fi
+
+# 允许用 MEDAG_PYTHON 覆盖解释器；否则依次尝试 python / py。
+if [ -n "${MEDAG_PYTHON:-}" ]; then
+    PY="$MEDAG_PYTHON"
+elif command -v python >/dev/null 2>&1; then
+    PY=python
+elif command -v py >/dev/null 2>&1; then
+    PY=py
+else
+    echo "pre-commit: 找不到 python 解释器，跳过前提断言（不阻断提交）" >&2
+    exit 0
+fi
+
+echo "pre-commit: 跑前提断言 assert-premises.py ..."
+
+PYTHONIOENCODING=utf-8 "$PY" "$SCRIPT"
+CODE=$?
+
+if [ "$CODE" -eq 0 ]; then
+    echo "pre-commit: 前提断言全部通过。"
+    exit 0
+fi
+
+echo "" >&2
+if [ "$CODE" -eq 2 ]; then
+    echo "pre-commit: 断言脚本参数错误（退出码 2），这是钩子自身的缺陷，请修 pre-commit。" >&2
+else
+    echo "pre-commit: 有断言 FAIL（退出码 $CODE），提交已阻断。" >&2
+    echo "pre-commit: 请按上面 '失效:' 一行订正文档或代码，而不是改期望值凑绿。" >&2
+fi
+echo "pre-commit: 确实需要绕过时用 git commit --no-verify（会跳过全部检查）。" >&2
+exit "$CODE"

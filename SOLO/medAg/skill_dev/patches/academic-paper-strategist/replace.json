@@ -1,0 +1,9 @@
+[
+  {
+    "file": "SKILL.md",
+    "expect": 1,
+    "why": "两处修复：(1) TRAE 规范要求 frontmatter description 少于 200 字符，上游为 1050 字符，删除描述性冗句与内部阶段说明、完整保留全部触发短语与平台关键词后压至 192 字符；(2) 上游该行是未加引号的 YAML 纯标量却含 'to: ' 等冒号+空格片段，yaml.safe_load 报 ScannerError，导致 TRAE 无法加载此 skill，故用双引号包裹整个值。",
+    "find": "description: Systematic strategic planning framework for philosophy and interdisciplinary academic papers targeting preprint platforms (PhilArchive, arXiv, PhilSci-Archive). Use when users want to: (1) plan a paper on a specific topic, (2) identify research gaps and assess originality, (3) develop optimized paper outlines, (4) prepare for preprint submission, or (5) understand platform requirements and writing standards. Triggered by phrases like 'plan a paper on,' 'help me design a paper about,' 'identify research gaps in,' 'is this idea original,' or when users need structured research planning. The skill guides through three phases: Platform Analysis (identifying target venue and studying sample papers), Theoretical Framework (AI-driven literature search and gap identification), and Outline Optimization (structured design with reviewer-perspective self-assessment). Each phase includes quality evaluation standards and validation checkpoints. Output: optimized detailed outline ready for systematic writing (use with academic-paper-composer skill).",
+    "replace": "description: \"Plans philosophy/interdisciplinary preprints (PhilArchive, arXiv): gap and originality assessment, outline design. Use: 'plan a paper on', 'identify research gaps in', 'is this idea original'.\""
+  }
+]

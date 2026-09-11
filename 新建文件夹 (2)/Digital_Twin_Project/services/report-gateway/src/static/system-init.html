@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>系统初始化 - 脊柱数字孪生系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 600px;
+            padding: 40px;
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .header h1 {
+            color: #1f2937;
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+        
+        .header p {
+            color: #6b7280;
+            font-size: 14px;
+        }
+        
+        .notice {
+            background: #fef3c7;
+            border-left: 4px solid #f59e0b;
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 24px;
+            font-size: 14px;
+            color: #92400e;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #374151;
+            font-weight: 600;
+            font-size: 14px;
+        }
+        
+        input[type="text"] {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.2s;
+        }
+        
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .input-with-button {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .input-with-button input {
+            flex: 1;
+        }
+        
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            width: 100%;
+        }
+        
+        .btn-secondary {
+            background: #e5e7eb;
+            color: #374151;
+            white-space: nowrap;
+        }
+        
+        .btn-secondary:hover {
+            background: #d1d5db;
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        .error-message {
+            background: #fee;
+            color: #c00;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+            font-size: 14px;
+        }
+        
+        .success-message {
+            background: #dcfce7;
+            color: #166534;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            text-align: center;
+        }
+        
+        .file-upload-area {
+            border: 2px dashed #d1d5db;
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s;
+            background: #f9fafb;
+        }
+        
+        .file-upload-area:hover {
+            border-color: #667eea;
+        }
+        
+        .file-info {
+            margin-top: 10px;
+            font-size: 12px;
+            color: #6b7280;
+        }
+        
+        .hint {
+            font-size: 12px;
+            color: #9ca3af;
+            margin-top: 4px;
+        }
+        
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.9);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        
+        .loading-content {
+            text-align: center;
+        }
+        
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 12px auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .loading-text {
+            color: #374151;
+            font-size: 16px;
+        }
+        
+        .checkbox-label {
+            display: inline-flex;
+            align-items: center;
+            font-weight: normal;
+            font-size: 13px;
+            color: #6b7280;
+            margin-top: 8px;
+        }
+        
+        .checkbox-label input {
+            margin-right: 8px;
+        }
+        
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            background: #dbeafe;
+            color: #1e40af;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>系统初始化</h1>
+            <p>请配置系统参数后启动系统</p>
+        </div>
+        
+        <div class="notice">
+            ⚠️ 这是首次登录，需要完成系统配置后才能正常使用系统功能
+        </div>
+        
+        <div class="error-message" id="errorMessage"></div>
+        
+        <form id="initForm">
+            <!-- 1. 数据目录 -->
+            <div class="form-group">
+                <label for="dataDir">数据存储目录 <span class="badge">必须</span></label>
+                <input type="text" id="dataDir" placeholder="例如：D:\data\spine 或 /opt/spine-data" value="data">
+                <div class="hint">用户数据、患者数据、日志文件都将保存在此目录下，默认使用项目根目录下的 data 目录</div>
+            </div>
+            
+            <!-- 2. License 文件 -->
+            <div class="form-group">
+                <label>License 文件 <span class="badge">必须</span></label>
+                <div class="file-upload-area" onclick="document.getElementById('licenseFile').click()">
+                    <div style="font-size: 24px; margin-bottom: 8px;">📄</div>
+                    <div style="font-size: 14px; color: #374151;">点击上传 License 文件 (.lic)</div>
+                    <div class="file-info" id="fileInfo">未选择文件</div>
+                </div>
+                <input type="file" id="licenseFile" accept=".lic" style="display: none;" onchange="onFileSelected(event)">
+                <div class="hint">License 文件是必须的，没有 License 将无法使用系统</div>
+            </div>
+            
+            <!-- 3. 提交按钮 -->
+            <button type="submit" class="btn-primary" id="submitBtn">完成初始化</button>
+        </form>
+    </div>
+    
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-content">
+            <div class="spinner"></div>
+            <div class="loading-text">正在配置系统...</div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = window.location.origin;
+        
+        function getAuthHeader() {
+            const token = localStorage.getItem('authToken');
+            if (token) {
+                return { 'Authorization': token };
+            }
+            return {};
+        }
+        
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+        }
+        
+        function hideError() {
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+        
+        function showLoading(show = true) {
+            document.getElementById('loadingOverlay').style.display = show ? 'flex' : 'none';
+        }
+        
+        function hideLoading() {
+            showLoading(false);
+        }
+        
+        function onFileSelected(event) {
+            const file = event.target.files[0];
+            const fileInfo = document.getElementById('fileInfo');
+            if (file) {
+                fileInfo.textContent = '已选择: ' + file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+                fileInfo.style.color = '#166534';
+            } else {
+                fileInfo.textContent = '未选择文件';
+                fileInfo.style.color = '#6b7280';
+            }
+        }
+        
+        document.getElementById('initForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            hideError();
+            
+            const dataDir = document.getElementById('dataDir').value.trim();
+            const licenseFile = document.getElementById('licenseFile').files[0];
+            
+            // 验证
+            if (!dataDir) {
+                showError('请填写数据目录');
+                return;
+            }
+            
+            if (!licenseFile) {
+                showError('请选择 License 文件');
+                return;
+            }
+            
+            showLoading(true);
+            
+            try {
+                let licenseContent = null;
+                
+                // 读取 License 文件内容（加密格式，直接读取）
+                licenseContent = await licenseFile.text();
+                // 验证是否为空
+                if (!licenseContent || !licenseContent.trim()) {
+                    showError('License 文件内容为空');
+                    hideLoading();
+                    return;
+                }
+                // 发送初始化请求
+                const response = await fetch(API_BASE + '/api/system/initialize', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...getAuthHeader()
+                    },
+                    body: JSON.stringify({
+                        data_dir: dataDir,
+                        license_content: licenseContent
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    // 显示成功消息，然后强制登出
+                    document.querySelector('.container').innerHTML = `
+                        <div class="header">
+                            <h1 style="color: #16a34a;">✓ 系统初始化完成</h1>
+                        </div>
+                        <div class="success-message" style="font-size: 15px;">
+                            系统已成功初始化！<br>
+                            为使新的配置生效，需要重新登录。
+                        </div>
+                        <button type="button" class="btn-primary" onclick="logoutAndRedirect()" style="margin-top: 24px;">返回登录页面</button>
+                    `;
+                } else {
+                    showError(result.detail || '初始化失败');
+                }
+            } catch (error) {
+                showError('网络错误: ' + error.message);
+            } finally {
+                hideLoading();
+            }
+        });
+        
+        function logoutAndRedirect() {
+            // 清除本地 Token，跳转到登录页面
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('currentUser');
+            window.location.href = '/login';
+        }
+    </script>
+</body>
+</html>

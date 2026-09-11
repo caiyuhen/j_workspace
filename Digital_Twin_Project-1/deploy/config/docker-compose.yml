@@ -1,0 +1,184 @@
+version: '3.8'
+
+services:
+  # ==================== License 服务 ====================
+  license-service:
+    image: digital-twin-license-service:latest
+    container_name: license-service
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8006:8006"  # 仅本地访问
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - LICENSE_PATH=/data/license/license.lic
+      - DB_PATH=/data/users/users.db
+      - LICENSE_CHECK_INTERVAL=300
+    volumes:
+      # 数据挂载到 Docker 外部目录
+      - /data/digital-twin/license:/data/license
+      - /data/digital-twin/users:/data/users
+      - /data/digital-twin/logs:/data/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Patient 服务 ====================
+  patient-service:
+    image: digital-twin-patient-service:latest
+    container_name: patient-service
+    restart: unless-stopped
+    expose:
+      - "8003"  # 仅内部网络访问
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - JWT_SECRET=${JWT_SECRET}
+      - DB_PATH=/data/patients/patients.db
+    depends_on:
+      license-service:
+        condition: service_healthy
+    volumes:
+      - /data/digital-twin/patients:/data/patients
+      - /data/digital-twin/extracted_data:/data/extracted
+      - /data/digital-twin/output:/data/output
+      - /data/digital-twin/timeseries_output:/data/timeseries
+      - /data/digital-twin/source_data:/data/source
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Simulation 服务 ====================
+  simulation-service:
+    image: digital-twin-simulation-service:latest
+    container_name: simulation-service
+    restart: unless-stopped
+    expose:
+      - "8001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Visualization 服务 ====================
+  visualization-service:
+    image: digital-twin-visualization-service:latest
+    container_name: visualization-service
+    restart: unless-stopped
+    expose:
+      - "8002"
+    volumes:
+      - /data/digital-twin/output:/data/output
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== OCR 服务 ====================
+  ocr-service:
+    image: digital-twin-ocr-service:latest
+    container_name: ocr-service
+    restart: unless-stopped
+    expose:
+      - "8004"
+    volumes:
+      - /data/digital-twin/source_data:/data/source
+      - /data/digital-twin/extracted_data:/data/extracted
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== X-Ray 分析服务 ====================
+  xray-analysis-service:
+    image: digital-twin-xray-analysis-service:latest
+    container_name: xray-analysis-service
+    restart: unless-stopped
+    expose:
+      - "8005"
+    volumes:
+      - /data/digital-twin/source_data:/data/source
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Report Gateway (API 网关) ====================
+  report-gateway:
+    image: digital-twin-report-gateway:latest
+    container_name: report-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8000"  # 对外暴露的唯一端口
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - PATIENT_SERVICE_URL=http://patient-service:8003
+      - SIMULATION_SERVICE_URL=http://simulation-service:8001
+      - VISUALIZATION_SERVICE_URL=http://visualization-service:8002
+      - OCR_SERVICE_URL=http://ocr-service:8004
+      - XRAY_SERVICE_URL=http://xray-analysis-service:8005
+      - JWT_SECRET=${JWT_SECRET}
+      - UPLOAD_DIR=/data/uploads
+    depends_on:
+      license-service:
+        condition: service_healthy
+      patient-service:
+        condition: service_healthy
+      simulation-service:
+        condition: service_healthy
+      visualization-service:
+        condition: service_healthy
+      ocr-service:
+        condition: service_healthy
+    volumes:
+      - /data/digital-twin/uploads:/data/uploads
+      - /data/digital-twin/output:/app/output
+      - /data/digital-twin/logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+# ==================== 网络配置 ====================
+networks:
+  digital-twin-network:
+    driver: bridge
+    internal: false  # 允许 Gateway 对外访问
+
+# ==================== 数据卷说明 ====================
+# 所有数据存储在宿主机 /data/digital-twin/ 目录下:
+# - license/         - License 文件
+# - users/           - 用户数据库
+# - patients/        - 患者数据库
+# - extracted_data/  - OCR 提取数据
+# - output/          - 可视化输出
+# - timeseries_output/ - 时间序列数据
+# - source_data/     - 源数据（X 光片、PDF）
+# - uploads/         - 上传文件
+# - logs/            - 日志文件
+#
+# 数据安全说明:
+# 1. 所有数据存储在 Docker 容器外部
+# 2. Docker 重装或损坏不会影响数据
+# 3. 定期备份 /data/digital-twin/ 目录即可

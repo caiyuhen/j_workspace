@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - 脊柱数字孪生系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .login-container {
+            background: white;
+            padding: 40px;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 400px;
+        }
+        
+        .login-header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .login-header h1 {
+            color: #333;
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+        
+        .login-header p {
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: #333;
+            font-weight: 500;
+        }
+        
+        .form-group input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .login-btn {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .login-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+        
+        .login-btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+        
+        .error-message {
+            background: #fee;
+            color: #c00;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        
+        .password-change-notice {
+            background: #fff3cd;
+            color: #856404;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        
+        .password-change-form {
+            display: none;
+        }
+        
+        .password-change-form input {
+            margin-bottom: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-header">
+            <h1>脊柱数字孪生系统</h1>
+            <p>请输入账号密码登录</p>
+        </div>
+        
+        <div class="error-message" id="errorMessage"></div>
+        
+        <div class="password-change-notice" id="passwordChangeNotice">
+            首次登录需要修改密码，请设置新密码
+        </div>
+        
+        <form id="loginForm">
+            <div class="form-group">
+                <label for="username">用户名</label>
+                <input type="text" id="username" name="username" required placeholder="请输入用户名">
+            </div>
+            
+            <div class="form-group">
+                <label for="password">密码</label>
+                <input type="password" id="password" name="password" required placeholder="请输入密码">
+            </div>
+            
+            <button type="submit" class="login-btn" id="loginBtn">登录</button>
+        </form>
+        
+        <!-- 修改密码表单 -->
+        <form id="passwordChangeForm" class="password-change-form">
+            <div class="form-group">
+                <label for="oldPassword">原密码</label>
+                <input type="password" id="oldPassword" required placeholder="请输入原密码">
+            </div>
+            
+            <div class="form-group">
+                <label for="newPassword">新密码</label>
+                <input type="password" id="newPassword" required placeholder="请输入新密码">
+            </div>
+            
+            <div class="form-group">
+                <label for="confirmPassword">确认新密码</label>
+                <input type="password" id="confirmPassword" required placeholder="请再次输入新密码">
+            </div>
+            
+            <button type="submit" class="login-btn">修改密码</button>
+        </form>
+    </div>
+
+    <script>
+        let authToken = null;
+        let currentUser = null;
+        let systemInitialized = false;
+        
+        document.getElementById('loginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const loginBtn = document.getElementById('loginBtn');
+            const errorMessage = document.getElementById('errorMessage');
+            
+            loginBtn.disabled = true;
+            loginBtn.textContent = '登录中...';
+            errorMessage.style.display = 'none';
+            
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ username, password })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    authToken = data.access_token;
+                    currentUser = data;
+                    systemInitialized = data.system_initialized || false;
+                    
+                    // 存储token
+                    localStorage.setItem('authToken', authToken);
+                    localStorage.setItem('currentUser', JSON.stringify({
+                        user_id: data.user_id,
+                        username: data.username,
+                        real_name: data.real_name,
+                        role: data.role
+                    }));
+                    
+                    // 情况1：系统未初始化，跳转到初始化页面
+                    if (!systemInitialized) {
+                        // 如果需要修改密码，先改密码，改完后跳转到初始化页面
+                        if (data.must_change_password) {
+                            document.getElementById('loginForm').style.display = 'none';
+                            document.getElementById('passwordChangeNotice').style.display = 'block';
+                            document.getElementById('passwordChangeForm').style.display = 'block';
+                            document.getElementById('oldPassword').value = password;
+                        } else {
+                            // 系统未初始化但不需要改密码（不常见），直接跳转到初始化页面
+                            window.location.href = '/system-init';
+                        }
+                    }
+                    // 情况2：系统已初始化，但需要修改密码
+                    else if (data.must_change_password) {
+                        document.getElementById('loginForm').style.display = 'none';
+                        document.getElementById('passwordChangeNotice').style.display = 'block';
+                        document.getElementById('passwordChangeForm').style.display = 'block';
+                        document.getElementById('oldPassword').value = password;
+                    }
+                    // 情况3：正常跳转
+                    else {
+                        if (data.role === 'admin') {
+                            window.location.href = '/admin';
+                        } else {
+                            window.location.href = '/';
+                        }
+                    }
+                } else {
+                    errorMessage.textContent = data.detail || '登录失败';
+                    errorMessage.style.display = 'block';
+                }
+            } catch (error) {
+                errorMessage.textContent = '网络错误，请稍后重试';
+                errorMessage.style.display = 'block';
+            } finally {
+                loginBtn.disabled = false;
+                loginBtn.textContent = '登录';
+            }
+        });
+        
+        document.getElementById('passwordChangeForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const oldPassword = document.getElementById('oldPassword').value;
+            const newPassword = document.getElementById('newPassword').value;
+            const confirmPassword = document.getElementById('confirmPassword').value;
+            const errorMessage = document.getElementById('errorMessage');
+            
+            if (newPassword !== confirmPassword) {
+                errorMessage.textContent = '两次输入的密码不一致';
+                errorMessage.style.display = 'block';
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/auth/change-password', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': authToken
+                    },
+                    body: JSON.stringify({
+                        old_password: oldPassword,
+                        new_password: newPassword
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    if (!systemInitialized) {
+                        const username = document.getElementById('username').value;
+                        const newPassword = document.getElementById('newPassword').value;
+                        try {
+                            const loginResponse = await fetch('/api/auth/login', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({ username, password: newPassword })
+                            });
+                            const loginData = await loginResponse.json();
+                            if (loginResponse.ok) {
+                                localStorage.setItem('authToken', loginData.access_token);
+                                localStorage.setItem('currentUser', JSON.stringify({
+                                    user_id: loginData.user_id,
+                                    username: loginData.username,
+                                    real_name: loginData.real_name,
+                                    role: loginData.role
+                                }));
+                                alert('密码修改成功！请完成系统初始化配置');
+                                window.location.href = '/system-init';
+                            } else {
+                                alert('密码修改成功，但重新登录失败，请手动登录');
+                                location.reload();
+                            }
+                        } catch (loginError) {
+                            alert('密码修改成功，但重新登录失败，请手动登录');
+                            location.reload();
+                        }
+                    } else {
+                        localStorage.removeItem('authToken');
+                        localStorage.removeItem('currentUser');
+                        alert('密码修改成功，请重新登录');
+                        location.reload();
+                    }
+                } else {
+                    errorMessage.textContent = data.detail || '修改失败';
+                    errorMessage.style.display = 'block';
+                }
+            } catch (error) {
+                errorMessage.textContent = '网络错误，请稍后重试';
+                errorMessage.style.display = 'block';
+            }
+        });
+        
+        // 检查是否已登录并验证token有效性
+        async function checkAuthAndRedirect() {
+            const savedToken = localStorage.getItem('authToken');
+            const savedUser = localStorage.getItem('currentUser');
+            
+            if (savedToken && savedUser) {
+                try {
+                    const response = await fetch('/api/auth/verify', {
+                        headers: {
+                            'Authorization': savedToken
+                        }
+                    });
+                    
+                    if (response.ok) {
+                        const user = JSON.parse(savedUser);
+                        if (user.role === 'admin') {
+                            window.location.href = '/admin';
+                        } else {
+                            window.location.href = '/';
+                        }
+                    } else {
+                        localStorage.removeItem('authToken');
+                        localStorage.removeItem('currentUser');
+                    }
+                } catch (error) {
+                    localStorage.removeItem('authToken');
+                    localStorage.removeItem('currentUser');
+                }
+            }
+        }
+        
+        checkAuthAndRedirect();
+    </script>
+</body>
+</html>

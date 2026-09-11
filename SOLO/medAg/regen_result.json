@@ -1,0 +1,390 @@
+{
+  "project_id": 7,
+  "project_name": "Phase8方案去重验证_替格瑞洛ACS_0909_154942",
+  "result": {
+    "project_id": "7",
+    "project_name": "Phase8方案去重验证_替格瑞洛ACS_0909_154942",
+    "total_stages": 2,
+    "skipped_stages": 6,
+    "completed_stages": 2,
+    "failed_stages": 0,
+    "stages_detail": [
+      {
+        "stage": "文献检索",
+        "module": "literature_search",
+        "status": "skipped",
+        "content_length": 0,
+        "loop_check": null,
+        "preview": ""
+      },
+      {
+        "stage": "样本量计算",
+        "module": "sample_size",
+        "status": "completed",
+        "content_length": 1456,
+        "loop_check": {
+          "overall_passed": true,
+          "total_score": 97.89,
+          "checks": [
+            {
+              "name": "format_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "格式",
+              "min_score": 60.0,
+              "level": "ok"
+            },
+            {
+              "name": "display_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "显示",
+              "min_score": 60.0,
+              "level": "ok"
+            },
+            {
+              "name": "logic_check",
+              "passed": false,
+              "score": 90.0,
+              "issues": [
+                "内容与项目描述相关性较低（关键词匹配率 0%）"
+              ],
+              "suggestions": [
+                "请确保内容围绕项目描述中的核心研究方向展开"
+              ],
+              "label": "逻辑",
+              "min_score": 70.0,
+              "level": "warn"
+            },
+            {
+              "name": "quantity_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "数量",
+              "min_score": 70.0,
+              "level": "ok"
+            },
+            {
+              "name": "method_result_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "result_required": false,
+              "label": "方法+结果",
+              "min_score": 65.0,
+              "level": "ok"
+            },
+            {
+              "name": "no_mock_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "无mock",
+              "min_score": 60.0,
+              "level": "ok"
+            },
+            {
+              "name": "llm_supplement_check",
+              "passed": true,
+              "score": 80.0,
+              "issues": [],
+              "suggestions": [
+                "LLM 补充检查返回格式异常，已跳过详细解析"
+              ],
+              "label": "LLM补充",
+              "min_score": 60.0,
+              "level": "ok"
+            }
+          ],
+          "summary": "质量检查结果：通过\n总分：97.9/100（通过阈值 70.0）\n检查项：6/7 项通过\n维度得分：✓格式 100 | ✓显示 100 | ✓逻辑 90 | ✓数量 100 | ✓方法+结果 100 | ✓无mock 100 | ✓LLM补充 80\n主要问题（共 1 项）：\n  - [逻辑] 内容与项目描述相关性较低（关键词匹配率 0%）",
+          "blockers": [],
+          "regenerate_needed": false
+        },
+        "preview": "## 样本量计算结果\n\n**研究项目：** Phase8方案去重验证_替格瑞洛ACS_0909_154942\n**所属专科：** 心血管内科\n**研究类型：** RCT\n**研究设计：** 两组率比较\n**显著性水平 α：** 0.05\n**检验效能 (1-β)：** 0.8\n**失访率：** 15%\n\n### 计算结果\n\n| 指标 | 未调整 | 调整后（含失访补偿） |\n| :--- | :-",
+        "file_path": "D:\\d\\solo\\medAg\\data\\outputs\\Phase8方案去重验证_替格瑞洛ACS_0909_154942_P7\\样本量计算_20260909_155148.md"
+      },
+      {
+        "stage": "研究方案",
+        "module": "protocol_generation",
+        "status": "completed",
+        "content_length": 62426,
+        "loop_check": {
+          "overall_passed": true,
+          "total_score": 95.0,
+          "checks": [
+            {
+              "name": "format_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "格式",
+              "min_score": 60.0,
+              "level": "ok"
+            },
+            {
+              "name": "display_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "显示",
+              "min_score": 60.0,
+              "level": "ok"
+            },
+            {
+              "name": "logic_check",
+              "passed": false,
+              "score": 85.0,
+              "issues": [
+                "内容中未提及项目名称「Phase8方案去重验证_替格瑞洛ACS_0909_154942」，可能为通用内容"
+              ],
+              "suggestions": [
+                "请在内容中明确引用当前项目名称"
+              ],
+              "label": "逻辑",
+              "min_score": 70.0,
+              "level": "warn"
+            },
+            {
+              "name": "quantity_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "数量",
+              "min_score": 70.0,
+              "level": "ok"
+            },
+            {
+              "name": "method_result_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "result_required": false,
+              "label": "方法+结果",
+              "min_score": 65.0,
+              "level": "ok"
+            },
+            {
+              "name": "no_mock_check",
+              "passed": true,
+              "score": 100.0,
+              "issues": [],
+              "suggestions": [],
+              "label": "无mock",
+              "min_score": 60.0,
+              "level": "ok"
+            },
+            {
+              "name": "llm_supplement_check",
+              "passed": true,
+              "score": 77.5,
+              "issues": [
+                "样本量计算未展示关键参数（如主要终点预期发生率、α、β、脱落率等），合理性缺乏验证",
+                "随机化方案未详述（如分组方法、分层因素、生成工具），无法指导实际随机化操作",
+                "主要/次要终点定义未明确（如MACE/BARC分级的具体组成），终点评估一致性存疑",
+                "统计分析计划（SAP）核心内容未体现（如分析人群、具体统计方法），可操作性不足"
+              ],
+              "suggestions": [
+                "补充样本量计算过程，明确公式、参数及合理性依据（如参照同类研究的终点发生率）",
+                "规定随机化具体方法（如分层区组随机、分层因素、电子随机化系统），确保可重复性",
+                "细化终点指标定义（如MACE包含心血管死亡/心梗/卒中，出血采用BARC≥2级），引用公认标准",
+                "在统计学章补充SAP关键细节（如ITT/PP人群定义、Log-rank检验/COX回归方法、缺失数据处理策略）"
+              ],
+              "label": "LLM补充",
+              "min_score": 60.0,
+              "level": "warn"
+            }
+          ],
+          "summary": "质量检查结果：通过\n总分：95.0/100（通过阈值 70.0）\n检查项：6/7 项通过\n维度得分：✓格式 100 | ✓显示 100 | ✓逻辑 85 | ✓数量 100 | ✓方法+结果 100 | ✓无mock 100 | ✓LLM补充 78\n主要问题（共 1 项）：\n  - [逻辑] 内容中未提及项目名称「Phase8方案去重验证_替格瑞洛ACS_0909_154942」，可能为通用内容",
+          "blockers": [],
+          "regenerate_needed": false
+        },
+        "preview": "## 研究方案生成结果\n\n**研究标题：** 评价替格瑞洛缩短双联抗血小板疗程对急性冠脉综合征患者PCI术后主要不良心血管事件与出血风险的影响: 一项随机对照试验研究方案\n**所属专科：** 心血管内科\n**研究类型：** RCT\n\n**已生成 20 个章节的完整方案内容：**\n\n## 方案摘要\n\n| 条目 | 内容 |\n| --- | --- |\n| 研究题目 | 评价替格瑞洛缩短双联抗血小板疗",
+        "file_path": "D:\\d\\solo\\medAg\\data\\outputs\\Phase8方案去重验证_替格瑞洛ACS_0909_154942_P7\\研究方案_20260909_155744.md"
+      },
+      {
+        "stage": "eCRF设计",
+        "module": "ecrf_design",
+        "status": "skipped",
+        "content_length": 0,
+        "loop_check": null,
+        "preview": ""
+      },
+      {
+        "stage": "数据管理计划",
+        "module": "data_plan",
+        "status": "skipped",
+        "content_length": 0,
+        "loop_check": null,
+        "preview": ""
+      },
+      {
+        "stage": "SAP统计计划",
+        "module": "sap_generation",
+        "status": "skipped",
+        "content_length": 0,
+        "loop_check": null,
+        "preview": ""
+      },
+      {
+        "stage": "CSR研究报告",
+        "module": "csr_generation",
+        "status": "skipped",
+        "content_length": 0,
+        "loop_check": null,
+        "preview": ""
+      },
+      {
+        "stage": "课题标书",
+        "module": "proposal_writing",
+        "status": "skipped",
+        "content_length": 0,
+        "loop_check": null,
+        "preview": ""
+      }
+    ],
+    "overall_score": 82.56,
+    "summary": "项目「Phase8方案去重验证_替格瑞洛ACS_0909_154942」自动完成报告\n总阶段数：2\n已完成：2，未通过：0，已跳过：6\n总体质量得分：82.6/100\n\n所有阶段均已通过质量检查。\n\n交付物文件已保存（2 个）：\n  目录：D:\\d\\solo\\medAg\\data\\outputs\\Phase8方案去重验证_替格瑞洛ACS_0909_154942\n  - 样本量计算：D:\\d\\solo\\medAg\\data\\outputs\\Phase8方案去重验证_替格瑞洛ACS_0909_154942_P7\\样本量计算_20260909_155148.md\n  - 研究方案：D:\\d\\solo\\medAg\\data\\outputs\\Phase8方案去重验证_替格瑞洛ACS_0909_154942_P7\\研究方案_20260909_155744.md\n\n## 交付物一致性校验\n\n**校验结果：发现 4 处不一致**（52.0/100）\n\n1. 检验效能在各交付物间不一致：样本量计算=0.8，研究方案=1.0\n2. 分组「替格瑞洛缩短双联抗血小板疗程组（术后6个月替格瑞洛+阿司匹林，之后阿司匹林单药维持）」未在以下交付物中出现：研究方案\n3. 分组「替格瑞洛标准双联抗血小板疗程组（术后12个月替格瑞洛+阿司匹林）」未在以下交付物中出现：研究方案\n4. 「研究方案」未体现以下设计要素：排除标准\n\n权威样本量：[137, 162, 274, 324]\n\n基线预设统计方法族：['chisq', 'logistic']\n- 「研究方案」正文实际方法族：['ancova', 'anova', 'cmh', 'cox', 'logistic', 'logrank', 'mmrm', 'negbin']\n\n设计要素缺失明细：\n- 「研究方案」：排除标准\n\n本次校验对总体得分的折算系数：×0.856（系数 = 0.7 + 0.3 × 一致性得分/100）",
+    "output_dir": "D:\\d\\solo\\medAg\\data\\outputs\\Phase8方案去重验证_替格瑞洛ACS_0909_154942_P7",
+    "design_baseline": {
+      "project_name": "Phase8方案去重验证_替格瑞洛ACS_0909_154942",
+      "specialty": "心血管内科",
+      "study_type": "RCT",
+      "primary_endpoint": "术后12个月内发生的主要不良心血管事件（定义为心血管死亡、非致死性心肌梗死、非致死性卒中的复合终点）的发生率",
+      "primary_endpoint_type": "binary",
+      "secondary_endpoints": [
+        "术后12个月内发生的出血事件（定义为BARC出血分级≥3级或TIMI大出血）的发生率",
+        "术后12个月内心血管死亡的发生率",
+        "术后12个月内非致死性心肌梗死的发生率"
+      ],
+      "population": "急性冠脉综合征（ACS，包括ST段抬高型心肌梗死、非ST段抬高型心肌梗死、不稳定型心绞痛）行经皮冠状动脉介入治疗（PCI）术后的患者",
+      "inclusion_criteria": [
+        "符合急性冠脉综合征（ACS）诊断标准（ST段抬高型心肌梗死、非ST段抬高型心肌梗死或不稳定型心绞痛）",
+        "成功行经皮冠状动脉介入治疗（PCI）",
+        "年龄≥18周岁",
+        "签署书面知情同意书",
+        "计划接受至少6个月的双联抗血小板治疗（DAPT）"
+      ],
+      "exclusion_criteria": [
+        "既往有颅内出血史或3个月内有消化道出血史",
+        "对替格瑞洛或阿司匹林过敏",
+        "严重肝肾功能不全（估算肾小球滤过率＜30 mL/min/1.73m²或血清胆红素＞1.5倍正常值上限）",
+        "未控制的高血压（收缩压＞180 mmHg或舒张压＞110 mmHg）",
+        "合并恶性肿瘤（除外已治愈的非转移性皮肤癌）"
+      ],
+      "groups": [
+        "替格瑞洛缩短双联抗血小板疗程组（术后6个月替格瑞洛+阿司匹林，之后阿司匹林单药维持）",
+        "替格瑞洛标准双联抗血小板疗程组（术后12个月替格瑞洛+阿司匹林）"
+      ],
+      "allocation_ratio": "1:1",
+      "follow_up": "随访总周期为12个月，访视时点包括术后1个月、3个月、6个月、12个月（门诊访视），期间通过电话或门诊随时记录不良事件",
+      "statistical_method": "意向治疗（ITT）分析，采用卡方检验比较两组主要终点事件发生率的差异，或多因素Logistic回归调整基线协变量后分析",
+      "design_type": "two_proportions",
+      "alpha": 0.05,
+      "power": 0.8,
+      "dropout_rate": 0.15,
+      "ss_params": {
+        "p1": 0.2,
+        "p2": 0.35
+      },
+      "sample_size_per_group": 137,
+      "sample_size_total": 274,
+      "sample_size_adjusted_per_group": 162,
+      "sample_size_adjusted_total": 324,
+      "sample_size_analyzable_per_group": null,
+      "sample_size_analyzable_total": null,
+      "sample_size_identify_per_group": null,
+      "sample_size_identify_total": null,
+      "sample_size_effective": null
+    },
+    "consistency_check": {
+      "passed": false,
+      "score": 52.0,
+      "issues": [
+        "检验效能在各交付物间不一致：样本量计算=0.8，研究方案=1.0",
+        "分组「替格瑞洛缩短双联抗血小板疗程组（术后6个月替格瑞洛+阿司匹林，之后阿司匹林单药维持）」未在以下交付物中出现：研究方案",
+        "分组「替格瑞洛标准双联抗血小板疗程组（术后12个月替格瑞洛+阿司匹林）」未在以下交付物中出现：研究方案",
+        "「研究方案」未体现以下设计要素：排除标准"
+      ],
+      "details": {
+        "sample_sizes": {
+          "样本量计算": [
+            137,
+            162,
+            274,
+            324
+          ],
+          "研究方案": [
+            162,
+            324
+          ]
+        },
+        "authoritative_sample_sizes": [
+          137,
+          162,
+          274,
+          324
+        ],
+        "params": {
+          "样本量计算": {
+            "alpha": 0.05,
+            "power": 0.8,
+            "dropout_rate": 0.15
+          },
+          "研究方案": {
+            "alpha": 0.05,
+            "power": 1.0
+          }
+        },
+        "endpoint_keys": [
+          "术后12个月内发生的主要不良心血管事件",
+          "定义为心血管死亡",
+          "非致死性心肌梗死",
+          "非致死性卒中的复合终点",
+          "的发生率"
+        ],
+        "method_match": {
+          "endpoint_type": "binary",
+          "matched": [
+            "卡方",
+            "logistic"
+          ],
+          "conflicting": []
+        },
+        "baseline_method_families": [
+          "chisq",
+          "logistic"
+        ],
+        "doc_method_families": {
+          "研究方案": [
+            "ancova",
+            "anova",
+            "cmh",
+            "cox",
+            "logistic",
+            "logrank",
+            "mmrm",
+            "negbin"
+          ]
+        },
+        "missing_design_elements": {
+          "研究方案": [
+            "排除标准"
+          ]
+        }
+      },
+      "applied_factor": 0.856
+    }
+  }
+}

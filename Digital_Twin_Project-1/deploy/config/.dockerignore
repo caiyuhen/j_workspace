@@ -1,0 +1,52 @@
+# ========================================
+# .dockerignore - 防止敏感文件排除
+# 确保构建镜像时不会意外打包敏感资源
+# ========================================
+
+# --- Git / CI 相关 ---
+.git
+.gitignore
+.gitattributes
+.github
+.env
+.env.*
+
+# --- 源码目录（加密后的产物才会被复制）---
+# 注：此处只排除了本地开发配置，真正的源码过滤在
+# Dockerfile.encrypted 中通过多阶段构建已实现
+# 下面的仅用于防止意外泄露
+
+# --- 敏感配置文件 ---
+*.key
+*.pem
+*.p12
+*.pfx
+*.cfg
+*.conf.local
+*.ini.local
+
+# --- 数据和数据库 ---
+*.db
+*.sqlite
+*.sqlite3
+data/
+__pycache__/
+*.pyc
+*.pyo
+
+# --- 测试文件 ---
+tests/
+test_*.py
+*_test.py
+
+# --- 临时文件 ---
+tmp/
+temp/
+*.tmp
+*.swp
+*.log
+
+# --- 编辑器 ---
+.vscode/
+.idea/
+*.iml

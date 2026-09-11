@@ -1,0 +1,147 @@
+version: '3.8'
+
+services:
+  # License服务
+  license-service:
+    build: ./services/license-service
+    container_name: license-service
+    ports:
+      - "127.0.0.1:8006:8006"  # 仅本地访问
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-hospital-secret-key-2024}
+      - LICENSE_PATH=/data/license/license.lic
+      - DB_PATH=/data/users/users.db
+      - LICENSE_CHECK_INTERVAL=300
+    volumes:
+      - /opt/digital-twin/data/license:/data/license
+      - /opt/digital-twin/data/users:/data/users
+      - /opt/digital-twin/logs:/data/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # 报告网关 - 唯一对外暴露的服务
+  report-gateway:
+    build: ./services/report-gateway
+    container_name: report-gateway
+    ports:
+      - "8080:8000"  # 对外端口
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - PATIENT_SERVICE_URL=http://patient-service:8003
+      - SIMULATION_SERVICE_URL=http://simulation-service:8001
+      - VISUALIZATION_SERVICE_URL=http://visualization-service:8002
+      - OCR_SERVICE_URL=http://ocr-service:8004
+      - XRAY_SERVICE_URL=http://xray-analysis-service:8005
+      - JWT_SECRET=${JWT_SECRET:-hospital-secret-key-2024}
+      - UPLOAD_DIR=/data/uploads
+    depends_on:
+      - license-service
+      - patient-service
+      - simulation-service
+      - visualization-service
+      - ocr-service
+    volumes:
+      - /opt/digital-twin/services/report-gateway/src:/app
+      - /opt/digital-twin/data/output:/app/output
+      - /opt/digital-twin/logs:/app/logs
+      - /opt/digital-twin/data/uploads:/data/uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # 模拟服务 - 内部服务，不对外暴露
+  simulation-service:
+    build: ./services/simulation-service
+    container_name: simulation-service
+    expose:
+      - "8001"
+    command: uvicorn main:app --host 0.0.0.0 --port 8001
+    volumes:
+      - /opt/digital-twin/services/simulation-service/src:/app
+    restart: unless-stopped
+
+  # 可视化服务 - 内部服务
+  visualization-service:
+    build: ./services/visualization-service
+    container_name: visualization-service
+    expose:
+      - "8002"
+    command: uvicorn main:app --host 0.0.0.0 --port 8002
+    volumes:
+      - /opt/digital-twin/services/visualization-service/src:/app
+      - /opt/digital-twin/data/output:/app/output
+    restart: unless-stopped
+
+  # 患者服务 - 内部服务
+  patient-service:
+    build: ./services/patient-service
+    container_name: patient-service
+    expose:
+      - "8003"
+    command: uvicorn main:app --host 0.0.0.0 --port 8003
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - JWT_SECRET=${JWT_SECRET:-hospital-secret-key-2024}
+      - DB_PATH=/data/patients/patients.db
+    depends_on:
+      - license-service
+    volumes:
+      - /opt/digital-twin/services/patient-service/src:/app
+      - /opt/digital-twin/data/patients:/data/patients
+      - /opt/digital-twin/data/extracted_data:/data/extracted
+      - /opt/digital-twin/data/output:/data/output
+      - /opt/digital-twin/data/timeseries_output:/data/timeseries
+      - /opt/digital-twin/data/source_data:/data/source
+    restart: unless-stopped
+
+  # OCR服务 - 内部服务
+  ocr-service:
+    build: ./services/ocr-service
+    container_name: ocr-service
+    expose:
+      - "8004"
+    command: uvicorn main:app --host 0.0.0.0 --port 8004
+    volumes:
+      - /opt/digital-twin/services/ocr-service/src:/app
+      - /opt/digital-twin/data/source_data:/data/source
+      - /opt/digital-twin/data/extracted_data:/data/extracted
+    restart: unless-stopped
+
+  # X光分析服务 - 内部服务
+  xray-analysis-service:
+    build: 
+      context: ./services/xray-analysis-service
+      dockerfile: Dockerfile
+    container_name: xray-analysis-service
+    expose:
+      - "8005"
+    command: uvicorn main:app --host 0.0.0.0 --port 8005
+    volumes:
+      - /opt/digital-twin/services/xray-analysis-service/src:/app
+      - /opt/digital-twin/data/source_data:/data/source
+    restart: unless-stopped
+
+# 定义网络
+networks:
+  default:
+    driver: bridge
+    internal: true  # 内部网络，不对外暴露
+
+# 数据卷说明:
+# /opt/digital-twin/data/
+#   - license/         - License文件
+#   - users/           - 用户数据库  
+#   - patients/        - 患者数据库
+#   - extracted_data/  - OCR提取数据
+#   - output/          - 可视化输出
+#   - timeseries_output/ - 时间序列数据
+#   - source_data/     - 源数据（X光片、PDF）
+#   - uploads/         - 上传文件
+# /opt/digital-twin/logs/ - 日志文件

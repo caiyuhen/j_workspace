@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>脊柱数字孪生多模态控制台</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        body { font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; margin: 0; background: #f4f7fb; color: #1f2937; }
+        .page { max-width: 1280px; margin: 0 auto; padding: 24px; }
+        .layout { display: grid; grid-template-columns: 360px 1fr; gap: 20px; }
+        .panel { background: #fff; border-radius: 12px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08); padding: 20px; }
+        h1, h2, h3 { margin-top: 0; color: #0f172a; }
+        .muted { color: #64748b; font-size: 14px; }
+        .form-group { margin-bottom: 14px; position: relative; }
+        label { display: block; margin-bottom: 6px; font-weight: 600; }
+        input, select, button { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+        button { background: #2563eb; color: #fff; border: none; cursor: pointer; }
+        button:hover { background: #1d4ed8; }
+        button.secondary { background: #e2e8f0; color: #0f172a; }
+        button.secondary:hover { background: #cbd5e1; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .status-msg { display: none; margin-top: 12px; padding: 12px; border-radius: 8px; }
+        .status-msg.success { display: block; background: #dcfce7; color: #166534; }
+        .status-msg.error { display: block; background: #fee2e2; color: #991b1b; }
+        .status-msg.info { display: block; background: #dbeafe; color: #1d4ed8; }
+        .patient-list { max-height: 280px; overflow-y: auto; margin-top: 12px; overflow-x: hidden; width: 100%; box-sizing: border-box; }
+        .patient-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+        .review-flag { display: none; margin-top: 12px; padding: 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; }
+        .review-flag.visible { display: block; }
+        #plot-container { height: 780px; border: 1px solid #e2e8f0; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { border: 1px solid #e2e8f0; padding: 10px; text-align: center; }
+        th { background: #f8fafc; }
+        .hidden { display: none; }
+        
+        /* 患者列表 */
+        .patient-item { margin-bottom: 4px; }
+        .patient-item .patient-card {
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 10px 12px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: background 0.2s;
+        }
+        .patient-item .patient-card:hover { background: #f8fafc; }
+        
+        /* 文件列表 */
+        .patient-files {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-top: none;
+            border-radius: 0 0 8px 8px;
+            padding: 8px 12px;
+            margin-bottom: 8px;
+        }
+        .file-item {
+            display: flex;
+            align-items: center;
+            padding: 6px 0;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .file-item:last-of-type { border-bottom: none; }
+        .file-icon { margin-right: 8px; font-size: 16px; }
+        .file-name {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 13px;
+        }
+        .file-size {
+            margin: 0 12px;
+            font-size: 12px;
+            min-width: 60px;
+            text-align: right;
+        }
+        .file-delete-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 4px 8px;
+            font-size: 14px;
+            opacity: 0.6;
+            width: auto;
+        }
+        .file-delete-btn:hover { opacity: 1; background: #fee2e2; border-radius: 4px; }
+        .file-action-btn {
+            width: auto;
+            padding: 8px 16px;
+            margin-top: 8px;
+            margin-right: 8px;
+            font-size: 13px;
+            background: #2563eb;
+        }
+        .file-action-btn.secondary { background: #64748b; }
+        
+        /* 图片预览弹窗 */
+        .preview-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        .preview-modal.show { display: flex; }
+        .preview-modal img {
+            max-width: 90%;
+            max-height: 80%;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        }
+        .preview-modal .preview-title {
+            color: white;
+            margin-top: 15px;
+            font-size: 14px;
+        }
+        .preview-modal .preview-close {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            color: white;
+            font-size: 32px;
+            cursor: pointer;
+            opacity: 0.8;
+        }
+        .preview-modal .preview-close:hover { opacity: 1; }
+        .file-item { cursor: pointer; }
+        .file-item:hover { background: #e2e8f0; border-radius: 4px; }
+        
+        /* Loading 样式 */
+        .loading-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .loading-overlay.show {
+            display: flex;
+        }
+        .loading-content {
+            background: white;
+            padding: 30px 40px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #2563eb;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .loading-text {
+            color: #333;
+            font-size: 16px;
+            font-weight: 500;
+        }
+
+        /* 搜索下拉列表 */
+        .search-dropdown {
+            display: none;
+            position: absolute;
+            z-index: 100;
+            width: calc(100% - 24px);
+            max-height: 240px;
+            overflow-y: auto;
+            background: white;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            margin-top: 4px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        .search-dropdown.show {
+            display: block;
+        }
+        .search-dropdown-item {
+            padding: 10px 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .search-dropdown-item:last-child {
+            border-bottom: none;
+        }
+        .search-dropdown-item:hover {
+            background: #f0f7ff;
+        }
+        .search-dropdown-item .patient-name {
+            font-weight: 600;
+            color: #1f2937;
+        }
+        .search-dropdown-item .patient-phone {
+            font-size: 12px;
+            color: #64748b;
+            margin-left: 8px;
+        }
+        .search-dropdown-item .patient-info {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+        .search-dropdown-item.new-patient {
+            background: #f0fdf4;
+            color: #166534;
+        }
+        .search-dropdown-item.new-patient:hover {
+            background: #dcfce7;
+        }
+        .search-dropdown .no-result {
+            padding: 10px 12px;
+            color: #64748b;
+            text-align: center;
+        }
+
+        /* 已导入患者搜索 */
+        .patient-search-box {
+            margin-bottom: 12px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        .patient-search-box input {
+            flex: 1;
+            min-width: 0;
+            box-sizing: border-box;
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        .patient-search-box .search-btn {
+            flex-shrink: 0;
+            width: 50px;
+            padding: 8px 0;
+            background-color: #3b82f6;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+        .patient-search-box .search-btn:hover {
+            background-color: #2563eb;
+        }
+    </style>
+</head>
+<body>
+    <!-- 顶部导航栏 -->
+    <div id="top-navbar" style="background: #1e40af; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-radius: 8px;">
+        <h2 style="margin: 0; color: white; font-size: 20px;">脊柱数字孪生多模态控制台</h2>
+        <div id="user-info" style="display: flex; align-items: center; gap: 12px;">
+            <span id="username-display" style="color: white; font-size: 14px;"></span>
+            <button onclick="logout()" style="background: #dc2626; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; width: auto;">退出登录</button>
+        </div>
+    </div>
+    
+    <div class="page">
+        <!-- 移除了这里的h1标题，因为已移到顶部导航栏 -->
+        <p class="muted">支持仅 PDF、仅 X 光、X 光 + PDF 联合分析，统一走工作流接口并输出模拟与 3D 可视化结果。</p>
+
+        <div class="layout">
+            <div class="panel">
+                <h3>1. 工作流输入</h3>
+
+                <div class="form-group">
+                    <label for="workflow-type">工作流类型</label>
+                    <select id="workflow-type" onchange="toggleWorkflowFields()">
+                        <option value="pdf_only">仅 PDF</option>
+                        <option value="xray_only">仅 X光</option>
+                        <option value="multimodal">X光 + PDF</option>
+                        <option value="ct_only">基础 CT</option>
+                        <option value="ct_xray">CT + X光</option>
+                        <option value="ct_xray_pdf">CT + X光 + PDF 综合导出</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="pdf-group">
+                    <label for="pdf-upload">PDF 文件</label>
+                    <input type="file" id="pdf-upload" accept=".pdf" onchange="onFileSelected('pdf')">
+                    <div class="url-input-section" style="margin-top: 4px;">
+                        <div style="font-size: 12px; color: #888;">或</div>
+                        <input type="text" id="pdf-url-input" placeholder="输入 PDF URL" style="margin-top: 4px;" oninput="onUrlInput('pdf')">
+                    </div>
+                </div>
+
+                <div class="form-group hidden" id="xray-group">
+                    <label for="coronal-xray-upload">冠状位 X 光文件</label>
+                    <input type="file" id="coronal-xray-upload" accept=".png,.jpg,.jpeg,.dcm,.heic,.heif" onchange="onFileSelected('coronal-xray')">
+                    <div class="url-input-section" style="margin-top: 4px;">
+                        <div style="font-size: 12px; color: #888;">或</div>
+                        <input type="text" id="coronal-xray-url-input" placeholder="输入冠状位 X光 URL" style="margin-top: 4px;" oninput="onUrlInput('coronal-xray')">
+                    </div>
+                    <label for="sagittal-xray-upload" style="margin-top: 12px;">矢状位 X 光文件</label>
+                    <input type="file" id="sagittal-xray-upload" accept=".png,.jpg,.jpeg,.dcm,.heic,.heif" onchange="onFileSelected('sagittal-xray')">
+                    <div class="url-input-section" style="margin-top: 4px;">
+                        <div style="font-size: 12px; color: #888;">或</div>
+                        <input type="text" id="sagittal-xray-url-input" placeholder="输入矢状位 X光 URL" style="margin-top: 4px;" oninput="onUrlInput('sagittal-xray')">
+                    </div>
+                </div>
+
+                <div class="form-group hidden" id="ct-group">
+                    <label for="ct-upload">CT 影像文件 (.zip / .nii.gz)</label>
+                    <input type="file" id="ct-upload" accept=".zip,.nii,.nii.gz" onchange="onFileSelected('ct')">
+                    <div class="url-input-section" style="margin-top: 4px;">
+                        <div style="font-size: 12px; color: #888;">或</div>
+                        <input type="text" id="ct-url-input" placeholder="输入 CT URL" style="margin-top: 4px;" oninput="onUrlInput('ct')">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="patient-phone-input">手机号（必填，用于匹配患者）</label>
+                    <input type="text" id="patient-phone-input" placeholder="输入手机号" oninput="onPatientInputChanged()">
+                    <div id="patient-search-dropdown" class="search-dropdown"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="patient-name-input">患者姓名（可选）</label>
+                    <input type="text" id="patient-name-input" placeholder="输入患者姓名">
+                </div>
+
+                <h3>2. 治疗参数</h3>
+                <div class="form-group">
+                    <label for="treatment-type">治疗类型</label>
+                    <select id="treatment-type">
+                        <option value="Brace">支具治疗</option>
+                        <option value="PT">物理治疗</option>
+                        <option value="Intensive">强化康复</option>
+                        <option value="Surgery">手术治疗</option>
+                    </select>
+                </div>
+
+                <div class="row">
+                    <div class="form-group">
+                        <label for="duration">持续时间（月）</label>
+                        <input type="number" id="duration" value="24" min="1" max="60">
+                    </div>
+                    <div class="form-group">
+                        <label for="compliance">依从性</label>
+                        <input type="number" id="compliance" value="0.9" min="0" max="1" step="0.1">
+                    </div>
+                </div>
+
+                <button id="analyze-btn" onclick="runWorkflow()">提交单方案分析</button>
+                <button id="compare-btn" class="secondary" onclick="runCompareWorkflow('new')" style="margin-top: 10px;">对比全部治疗方案</button>
+                <button class="secondary" onclick="loadPatients()" style="margin-top: 10px;">刷新已导入患者</button>
+
+                <div id="status-msg" class="status-msg"></div>
+                <div id="review-flag" class="review-flag"></div>
+
+                <h3 style="margin-top: 24px;">3. 已导入患者</h3>
+                <div id="patient-list" class="patient-list">
+                    <div class="muted">点击“刷新已导入患者”加载列表</div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3>4. 演变可视化结果</h3>
+                <p class="muted">输出包含自然发展、常规干预、强化干预三种轨迹，以及对应的 3D 脊柱图和趋势图。</p>
+                <div id="plot-container"></div>
+
+                <h3 style="margin-top: 24px;">5. 工作流摘要</h3>
+                <div id="report-info" class="muted">尚未运行工作流</div>
+
+                <h3 style="margin-top: 24px;">6. 关键数据</h3>
+                <div id="comparison-table-container">
+                    <div class="muted">运行后显示 comparison_data 和 patient_state 摘要。</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading 覆盖层 -->
+    <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-content">
+            <div class="loading-spinner"></div>
+            <div id="loading-text" class="loading-text">正在处理，请稍候...</div>
+        </div>
+    </div>
+
+    <!-- 图片预览弹窗 -->
+    <div id="preview-modal" class="preview-modal" onclick="closePreview()">
+        <span class="preview-close" onclick="closePreview()">&times;</span>
+        <img id="preview-image" src="" alt="预览">
+        <div id="preview-title" class="preview-title"></div>
+    </div>
+
+    <script>
+        const API_BASE = window.location.origin;
+        
+        // 退出登录
+        function logout() {
+            localStorage.removeItem('authToken');
+            window.location.href = '/login';
+        }
+        
+        // 更新用户显示
+        function updateUserDisplay() {
+            const token = localStorage.getItem('authToken');
+            const usernameDisplay = document.getElementById('username-display');
+            if (token && usernameDisplay) {
+                try {
+                    const payload = JSON.parse(atob(token.split('.')[1]));
+                    usernameDisplay.textContent = `欢迎, ${payload.real_name || payload.username}`;
+                } catch (e) {
+                    usernameDisplay.textContent = '';
+                }
+            }
+        }
+        
+        function getAuthHeader() {
+            const token = localStorage.getItem('authToken');
+            if (token) {
+                return { 'Authorization': token };
+            }
+            return {};
+        }
+
+        function setStatus(type, message) {
+            const status = document.getElementById("status-msg");
+            status.className = `status-msg ${type}`;
+            status.textContent = message;
+            status.style.display = "";
+        }
+
+        function clearStatus() {
+            const status = document.getElementById("status-msg");
+            status.className = "status-msg";
+            status.textContent = "";
+            status.style.display = "none";
+        }
+
+        function showLoading(text = "正在处理，请稍候...") {
+            const overlay = document.getElementById("loading-overlay");
+            const loadingText = document.getElementById("loading-text");
+            loadingText.textContent = text;
+            overlay.classList.add("show");
+        }
+
+        function hideLoading() {
+            const overlay = document.getElementById("loading-overlay");
+            overlay.classList.remove("show");
+        }
+
+        // 防抖函数
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // 患者搜索相关变量
+        let searchTimeout = null;
+        let selectedPatientIndex = -1;
+
+        // 输入框变化时触发搜索
+        function onPatientInputChanged() {
+            const input = document.getElementById("patient-phone-input");
+            const query = input.value.trim();
+            const dropdown = document.getElementById("patient-search-dropdown");
+
+            if (query.length < 1) {
+                dropdown.classList.remove("show");
+                return;
+            }
+
+            // 防抖处理
+            if (searchTimeout) {
+                clearTimeout(searchTimeout);
+            }
+            searchTimeout = setTimeout(() => {
+                searchPatients(query);
+            }, 300);
+        }
+
+        // 搜索患者
+        async function searchPatients(query) {
+            const dropdown = document.getElementById("patient-search-dropdown");
+
+            if (!query) {
+                dropdown.classList.remove("show");
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/patients/search?q=${encodeURIComponent(query)}`, {
+                    headers: { ...getAuthHeader() }
+                });
+
+                if (!response.ok) {
+                    dropdown.classList.remove("show");
+                    return;
+                }
+
+                const data = await response.json();
+                const patients = data.patients || [];
+
+                if (patients.length === 0) {
+                    dropdown.innerHTML = `
+                        <div class="no-result">未匹配到患者</div>
+                    `;
+                } else {
+                    dropdown.innerHTML = patients.map((p, index) => `
+                        <div class="search-dropdown-item" onclick="selectPatient('${p.name}', '${p.phone || ''}')">
+                            <div>
+                                <span class="patient-name">${p.name}</span>
+                                <span class="patient-phone">${p.phone || '无手机号'}</span>
+                            </div>
+                        </div>
+                    `).join("");
+                }
+
+                dropdown.classList.add("show");
+                selectedPatientIndex = -1;
+            } catch (error) {
+                console.error("搜索患者失败:", error);
+                dropdown.classList.remove("show");
+            }
+        }
+
+        // 选中患者
+        function selectPatient(name, phone) {
+            const nameInput = document.getElementById("patient-name-input");
+            const phoneInput = document.getElementById("patient-phone-input");
+            const dropdown = document.getElementById("patient-search-dropdown");
+
+            nameInput.value = name;
+            phoneInput.value = phone || "";
+            dropdown.classList.remove("show");
+
+            // 清空患者列表的搜索（如果有）
+            const patientSearchInput = document.getElementById("patient-search-input");
+            if (patientSearchInput) {
+                patientSearchInput.value = "";
+                filterPatientList("");
+            }
+        }
+
+        // 点击其他地方关闭下拉列表
+        document.addEventListener("click", function(e) {
+            const dropdown = document.getElementById("patient-search-dropdown");
+            const input = document.getElementById("patient-name-input");
+            if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+                dropdown.classList.remove("show");
+            }
+        });
+
+        // 是否外部系统打开
+        let isExternalMode = false;
+
+        function toggleUrlInputSections() {
+            const sections = document.querySelectorAll('.url-input-section');
+            sections.forEach(s => {
+                s.style.display = isExternalMode ? '' : 'none';
+            });
+        }
+
+        // 用户选择了文件，清除对应URL内容
+        function onFileSelected(prefix) {
+            const urlInput = document.getElementById(prefix + '-url-input');
+            if (urlInput && urlInput.value.trim()) {
+                urlInput.value = '';
+            }
+        }
+
+        // 用户输入了URL，清除对应文件选择
+        function onUrlInput(prefix) {
+            const fileInput = document.getElementById(prefix + '-upload');
+            if (fileInput && fileInput.files.length > 0) {
+                fileInput.value = '';
+            }
+        }
+
+        function toggleWorkflowFields() {
+            const workflow = document.getElementById("workflow-type").value;
+            const isPdf = workflow === "pdf_only" || workflow === "multimodal" || workflow === "ct_xray_pdf";
+            const isXray = workflow === "xray_only" || workflow === "multimodal" || workflow === "ct_xray" || workflow === "ct_xray_pdf";
+            const isCt = workflow === "ct_only" || workflow === "ct_xray" || workflow === "ct_xray_pdf";
+            
+            document.getElementById("pdf-group").classList.toggle("hidden", !isPdf);
+            document.getElementById("xray-group").classList.toggle("hidden", !isXray);
+            document.getElementById("ct-group").classList.toggle("hidden", !isCt);
+            
+            const btn = document.getElementById("analyze-btn");
+            if (workflow === "ct_xray_pdf") {
+                btn.textContent = "提交综合分析并导出 PDF";
+            } else {
+                btn.textContent = "提交单方案分析";
+            }
+        }
+
+        function renderComparison(result) {
+            const container = document.getElementById("comparison-table-container");
+            const comparison = result.comparison_data || {};
+            const patientState = result.patient_state || {};
+            const metrics = patientState.metrics || {};
+            const qualityScore = patientState.image_quality_score ?? "-";
+            const analysisMeta = patientState.analysis_meta || {};
+            const reviewRequired = result.review_required ? "true" : "false";
+
+            container.innerHTML = `
+                <table>
+                    <tr>
+                        <th>字段</th>
+                        <th>值</th>
+                    </tr>
+                    <tr>
+                        <td>工作流</td>
+                        <td>${result.workflow_type || "-"}</td>
+                    </tr>
+                    <tr>
+                        <td>患者姓名</td>
+                        <td>${patientState.name || "-"}</td>
+                    </tr>
+                    <tr>
+                        <td>数据来源</td>
+                        <td>${patientState.data_source || "-"}</td>
+                    </tr>
+                    <tr>
+                        <td>Cobb 角</td>
+                        <td>${metrics.cobb_angle ?? "-"}</td>
+                    </tr>
+                    <tr>
+                        <td>后凸角</td>
+                        <td>${metrics.kyphosis_max ?? "-"}</td>
+                    </tr>
+                    <tr>
+                        <td>前凸角</td>
+                        <td>${metrics.lordosis_max ?? "-"}</td>
+                    </tr>
+                    <tr>
+                        <td>image_quality_score</td>
+                        <td>${qualityScore}</td>
+                    </tr>
+                    <tr>
+                        <td>analysis_meta</td>
+                        <td><pre style="white-space: pre-wrap; text-align: left;">${JSON.stringify(analysisMeta, null, 2)}</pre></td>
+                    </tr>
+                    <tr>
+                        <td>review_required</td>
+                        <td>${reviewRequired}</td>
+                    </tr>
+                    <tr>
+                        <td>comparison_data</td>
+                        <td><pre style="white-space: pre-wrap; text-align: left;">${JSON.stringify(comparison, null, 2)}</pre></td>
+                    </tr>
+                </table>
+            `;
+        }
+
+        async function renderWorkflowResult(result) {
+            // 先更新摘要和关键数据，确保即使图表渲染失败也能更新
+            const reportInfoEl = document.getElementById("report-info");
+            const summaryText = result.summary || "工作流执行完成";
+            console.log('更新工作流摘要:', summaryText);
+            if (reportInfoEl) {
+                reportInfoEl.textContent = summaryText;
+            }
+
+            renderComparison(result);
+
+            const reviewFlag = document.getElementById("review-flag");
+            if (result.review_required) {
+                reviewFlag.className = "review-flag visible";
+                reviewFlag.textContent = "当前结果存在模态冲突或低置信字段，建议人工复核。";
+            } else {
+                reviewFlag.className = "review-flag";
+                reviewFlag.textContent = "";
+            }
+
+            // 最后渲染图表（可能失败，不影响摘要更新）
+            try {
+                const plotData = result.evolution_chart_json;
+                if (plotData && plotData.data) {
+                    Plotly.purge("plot-container");
+                    await Plotly.newPlot("plot-container", plotData.data, plotData.layout || {});
+                    if (plotData.frames) {
+                        await Plotly.addFrames("plot-container", plotData.frames);
+                    }
+                } else {
+                    document.getElementById("plot-container").innerHTML = "<div class='muted' style='padding: 20px;'>本次响应未返回图表数据。</div>";
+                }
+            } catch (e) {
+                console.error('图表渲染失败:', e);
+                document.getElementById("plot-container").innerHTML = "<div class='muted' style='padding: 20px;'>图表渲染失败</div>";
+            }
+        }
+
+        // 从 URL 下载文件并转换为 File 对象（备用方案，当前端直接上传失败时使用）
+        async function downloadFileFromUrl(url) {
+            try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                    throw new Error(`下载失败: ${response.status}`);
+                }
+                const blob = await response.blob();
+                const urlObj = new URL(url);
+                const filename = urlObj.pathname.split('/').pop() || 'download';
+                return new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+            } catch (error) {
+                console.error('下载文件失败:', error);
+                throw error;
+            }
+        }
+
+        async function runWorkflow() {
+            clearStatus();
+            showLoading("正在执行单方案分析...");
+
+            const workflow = document.getElementById("workflow-type").value;
+            const patientName = document.getElementById("patient-name-input").value.trim();
+            const phone = document.getElementById("patient-phone-input").value.trim();
+
+            // 处理文件上传或 URL 下载
+            let pdfFile = document.getElementById("pdf-upload").files[0];
+            let coronalXrayFile = document.getElementById("coronal-xray-upload").files[0];
+            let sagittalXrayFile = document.getElementById("sagittal-xray-upload").files[0];
+            let ctFile = document.getElementById("ct-upload").files[0];
+
+            // 获取 URL 输入
+            const pdfUrl = document.getElementById("pdf-url-input").value.trim();
+            const coronalXrayUrl = document.getElementById("coronal-xray-url-input").value.trim();
+            const sagittalXrayUrl = document.getElementById("sagittal-xray-url-input").value.trim();
+            const ctUrl = document.getElementById("ct-url-input").value.trim();
+
+            const formData = new FormData();
+            formData.append("workflow_type", workflow);
+            formData.append("treatment_type", document.getElementById("treatment-type").value);
+            formData.append("duration", document.getElementById("duration").value);
+            formData.append("compliance", document.getElementById("compliance").value);
+            
+            // 只有填写了姓名或手机号才提交患者信息
+            if (phone) {
+                formData.append("phone", phone);
+            }
+            if (patientName) {
+                formData.append("patient_name", patientName);
+            }
+
+            // 如果有上传文件，附加文件
+            if (pdfFile) {
+                formData.append("pdf_file", pdfFile);
+            }
+            if (coronalXrayFile) {
+                formData.append("coronal_xray_file", coronalXrayFile);
+            }
+            if (sagittalXrayFile) {
+                formData.append("sagittal_xray_file", sagittalXrayFile);
+            }
+            if (ctFile) {
+                formData.append("ct_file", ctFile);
+            }
+            
+            // 传递 URL 参数（后端会代为下载）
+            if (pdfUrl) formData.append("pdf_url", pdfUrl);
+            if (coronalXrayUrl) formData.append("coronal_xray_url", coronalXrayUrl);
+            if (sagittalXrayUrl) formData.append("sagittal_xray_url", sagittalXrayUrl);
+            if (ctUrl) formData.append("ct_url", ctUrl);
+
+            try {
+                const response = await fetch(`${API_BASE}/workflow/analyze`, {
+                    method: "POST",
+                    body: formData,
+                    headers: { ...getAuthHeader() }
+                });
+                const result = await response.json();
+
+                if (!response.ok) {
+                    let errMsg = "工作流分析失败";
+                    if (result.detail) {
+                        if (typeof result.detail === 'string') {
+                            errMsg = result.detail;
+                        } else if (Array.isArray(result.detail)) {
+                            errMsg = result.detail.map(d => `${d.loc.join('.')}: ${d.msg}`).join("; ");
+                        } else {
+                            errMsg = JSON.stringify(result.detail);
+                        }
+                    }
+                    throw new Error(errMsg);
+                }
+
+                setStatus("success", "工作流执行成功");
+                await renderWorkflowResult(result);
+                await loadPatients();
+            } catch (error) {
+                setStatus("error", `错误: ${error.message}`);
+                // 在输出区域显示错误详情
+                renderErrorOutput(error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // 在输出区域显示错误信息
+        function renderErrorOutput(message) {
+            const plotContainer = document.getElementById("plot-container");
+            plotContainer.innerHTML = `
+                <div style="padding: 40px 20px; text-align: left;">
+                    <div style="font-size: 24px; margin-bottom: 16px;">⚠️ 工作流执行失败</div>
+                    <div style="color: #991b1b; font-size: 14px; margin-bottom: 8px;">错误信息：</div>
+                    <div style="color: #666; font-size: 14px; background: #fef2f2; padding: 12px; border-radius: 6px; border: 1px solid #fecaca;">${escapeHtml(message)}</div>
+                </div>
+            `;
+            document.getElementById("report-info").textContent = "工作流执行失败";
+            document.getElementById("comparison-table-container").innerHTML = "";
+            document.getElementById("review-flag").className = "review-flag";
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        async function runCompareWorkflow(mode, existingName = null) {
+            clearStatus();
+            showLoading("正在执行多方案对比分析...");
+            
+            const formData = new FormData();
+            formData.append("duration", document.getElementById("duration").value);
+            formData.append("compliance", document.getElementById("compliance").value);
+
+            if (mode === 'existing') {
+                formData.append("source_type", "existing");
+                formData.append("patient_name", existingName);
+            } else {
+                const workflow = document.getElementById("workflow-type").value;
+                formData.append("source_type", workflow);
+                
+                const pdfFile = document.getElementById("pdf-upload").files[0];
+                const coronalXrayFile = document.getElementById("coronal-xray-upload").files[0];
+                const sagittalXrayFile = document.getElementById("sagittal-xray-upload").files[0];
+                const patientName = document.getElementById("patient-name-input").value.trim();
+                
+                // 获取 URL 输入
+                const pdfUrl = document.getElementById("pdf-url-input").value.trim();
+                const coronalXrayUrl = document.getElementById("coronal-xray-url-input").value.trim();
+                const sagittalXrayUrl = document.getElementById("sagittal-xray-url-input").value.trim();
+                
+                if (patientName) formData.append("patient_name", patientName);
+                if (pdfFile) formData.append("pdf_file", pdfFile);
+                if (coronalXrayFile) formData.append("coronal_xray_file", coronalXrayFile);
+                if (sagittalXrayFile) formData.append("sagittal_xray_file", sagittalXrayFile);
+                
+                // 传递 URL 参数（后端会代为下载）
+                if (pdfUrl) formData.append("pdf_url", pdfUrl);
+                if (coronalXrayUrl) formData.append("coronal_xray_url", coronalXrayUrl);
+                if (sagittalXrayUrl) formData.append("sagittal_xray_url", sagittalXrayUrl);
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/workflow/compare`, {
+                    method: "POST",
+                    body: formData,
+                    headers: { ...getAuthHeader() }
+                });
+                const result = await response.json();
+
+                if (!response.ok) {
+                    let errMsg = "对比分析失败";
+                    if (result.detail) {
+                        if (typeof result.detail === 'string') {
+                            errMsg = result.detail;
+                        } else if (Array.isArray(result.detail)) {
+                            errMsg = result.detail.map(d => `${d.loc.join('.')}: ${d.msg}`).join("; ");
+                        } else {
+                            errMsg = JSON.stringify(result.detail);
+                        }
+                    }
+                    throw new Error(errMsg);
+                }
+
+                setStatus("success", "对比分析完成");
+                await renderCompareResult(result);
+                if (mode !== 'existing') {
+                    await loadPatients();
+                }
+            } catch (error) {
+                setStatus("error", `错误: ${error.message}`);
+                renderErrorOutput(error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        async function renderCompareResult(result) {
+            const resultsByTreatment = result.results_by_treatment || {};
+            const patientState = result.patient_state || {};
+            const duration = result.duration;
+            const names = { "Brace": "支具治疗", "PT": "物理治疗", "Intensive": "强化康复", "Surgery": "手术治疗" };
+
+            // 先更新摘要，确保即使图表渲染失败也能更新
+            const reportInfoEl = document.getElementById("report-info");
+            const summaryText = result.summary || "对比分析完成";
+            console.log('更新对比摘要:', summaryText);
+            if (reportInfoEl) {
+                reportInfoEl.textContent = summaryText;
+            }
+
+            const reviewFlag = document.getElementById("review-flag");
+            if (patientState.review_required) {
+                reviewFlag.className = "review-flag visible";
+                reviewFlag.textContent = "该患者初始数据存在冲突或置信度低，建议人工复核。";
+            } else {
+                reviewFlag.className = "review-flag";
+                reviewFlag.textContent = "";
+            }
+
+            // 更新表格
+            const container = document.getElementById("comparison-table-container");
+            let tableHTML = `
+                <table>
+                    <tr>
+                        <th>治疗方案</th>
+                        <th>初始 Cobb 角</th>
+                        <th>最终 Cobb 角</th>
+                        <th>改善度</th>
+                    </tr>
+            `;
+            
+            let initialCobb = patientState.metrics?.cobb_angle || 0;
+
+            for (const [tType, tData] of Object.entries(resultsByTreatment)) {
+                if (tData.error) {
+                    tableHTML += `<tr><td>${names[tType]}</td><td colspan="3" style="color:red">模拟失败: ${tData.error}</td></tr>`;
+                    continue;
+                }
+                const timeline = tData.timeline;
+                if (!timeline || timeline.length === 0) continue;
+                
+                const finalState = timeline[timeline.length - 1];
+                const finalCobb = finalState.intervention.metrics.cobb_angle || 0;
+                const improvement = (initialCobb - finalCobb).toFixed(1);
+                
+                tableHTML += `
+                    <tr>
+                        <td><strong>${names[tType]}</strong></td>
+                        <td>${initialCobb.toFixed(1)}°</td>
+                        <td>${finalCobb.toFixed(1)}°</td>
+                        <td style="color:${improvement > 0 ? 'green' : (improvement < 0 ? 'red' : 'black')}">
+                            ${improvement > 0 ? '↓ ' : (improvement < 0 ? '↑ ' : '')}${Math.abs(improvement)}°
+                        </td>
+                    </tr>
+                `;
+            }
+            
+            tableHTML += `</table>`;
+            container.innerHTML = tableHTML;
+
+            // 最后渲染图表（可能失败，不影响摘要和表格更新）
+            try {
+                const plotData = result.evolution_chart_json;
+                if (plotData) {
+                    Plotly.purge("plot-container");
+                    await Plotly.newPlot("plot-container", plotData, plotData.layout || {});
+                    if (plotData.frames) {
+                        await Plotly.addFrames("plot-container", plotData.frames);
+                    }
+                } else {
+                    // 退级方案：只画自定义的折线对比图
+                    const traces = [];
+                    const colors = { "Brace": "#3b82f6", "PT": "#10b981", "Intensive": "#f59e0b", "Surgery": "#ef4444" };
+                    
+                    let weeks = [];
+                    let controlAdded = false;
+
+                    for (const [tType, tData] of Object.entries(resultsByTreatment)) {
+                        if (tData.error || !tData.timeline || tData.timeline.length === 0) continue;
+                        
+                        if (!controlAdded) {
+                            weeks = tData.timeline.map(t => t.week !== undefined ? t.week : t.month);
+                            const controlCobb = tData.timeline.map(t => t.control.metrics.cobb_angle || 0);
+                            traces.push({
+                                x: weeks, y: controlCobb, mode: 'lines', name: '自然发展 (基准)',
+                                line: { color: '#94a3b8', width: 3, dash: 'dash' }
+                            });
+                            controlAdded = true;
+                        }
+
+                        const interventionCobb = tData.timeline.map(t => t.intervention.metrics.cobb_angle || 0);
+                        traces.push({
+                            x: weeks, y: interventionCobb, mode: 'lines', name: names[tType] || tType,
+                            line: { color: colors[tType] || '#000', width: 3 }
+                        });
+                    }
+
+                    const layout = {
+                        title: `多方案治疗效果对比 - ${patientState.name} (Cobb角演变)`,
+                        xaxis: { title: weeks[0] !== undefined && weeks[0] > 10 ? '时间 (周)' : '时间 (月)' },
+                        yaxis: { title: 'Cobb 角 (°)' },
+                        hovermode: 'x unified'
+                    };
+
+                    Plotly.purge("plot-container");
+                    await Plotly.newPlot("plot-container", traces, layout);
+                }
+            } catch (e) {
+                console.error('图表渲染失败:', e);
+                document.getElementById("plot-container").innerHTML = "<div class='muted' style='padding: 20px;'>图表渲染失败</div>";
+            }
+        }
+
+        let allPatients = []; // 保存所有患者数据
+
+        async function loadPatients() {
+            const listDiv = document.getElementById("patient-list");
+            listDiv.innerHTML = "<div class='muted'>加载中...</div>";
+            try {
+                const response = await fetch(`${API_BASE}/patients`, {
+                    headers: { ...getAuthHeader() }
+                });
+                if (response.status === 401 || response.status === 403) {
+                    localStorage.removeItem('authToken');
+                    localStorage.removeItem('currentUser');
+                    window.location.href = '/login';
+                    return;
+                }
+                if (!response.ok) {
+                    throw new Error("无法加载患者列表");
+                }
+                const patients = await response.json();
+                allPatients = patients;
+
+                if (!patients.length) {
+                    listDiv.innerHTML = "<div class='muted'>暂无患者数据</div>";
+                    return;
+                }
+
+                // 添加搜索框
+                const searchBox = `
+                    <div class="patient-search-box">
+                        <input type="text" id="patient-search-input" placeholder="搜索患者姓名或手机号...">
+                        <button onclick="filterPatientList()" class="search-btn">搜索</button>
+                    </div>
+                `;
+
+                listDiv.innerHTML = searchBox + `<div id="patient-list-container">${renderPatientList(patients)}</div>`;
+            } catch (error) {
+                listDiv.innerHTML = `<div class="muted">加载失败：${error.message}</div>`;
+            }
+        }
+
+        // 渲染患者列表
+        function renderPatientList(patients) {
+            if (!patients || patients.length === 0) {
+                return "<div class='muted' style='padding:12px;'>没有匹配的患者</div>";
+            }
+            return patients.map((patient) => {
+                const name = typeof patient === 'object' ? patient.name : patient;
+                const phone = typeof patient === 'object' ? (patient.phone || '') : '';
+                return `
+                <div class="patient-item" data-patient="${name}">
+                    <div class="patient-card" onclick="togglePatientFiles('${name}')" style="width:100%;">
+                        <div style="display:flex; align-items:center; gap:12px; width:100%;">
+                            <span style="font-weight:600; font-size:15px; color:#1e293b; width:60px; flex-shrink:0;">${name}</span>
+                            ${phone ? `<span style="font-size:13px; color:#64748b;">📱 ${phone}</span>` : ''}
+                            <span class="muted" style="font-size:12px; color:#64748b; white-space:nowrap; margin-left:auto;">查看文件 ▾</span>
+                        </div>
+                    </div>
+                    <div class="patient-files" id="files-${name}" style="display:none;"></div>
+                </div>
+            `}).join("");
+        }
+
+        // 过滤患者列表（点击搜索按钮时触发）
+        async function filterPatientList() {
+            const input = document.getElementById("patient-search-input");
+            const query = input.value;
+            const container = document.getElementById("patient-list-container");
+            
+            if (!query || query.trim() === "") {
+                container.innerHTML = renderPatientList(allPatients);
+                return;
+            }
+
+            // 点击搜索按钮才查询
+            try {
+                const response = await fetch(`${API_BASE}/patients/search?q=${encodeURIComponent(query.trim())}`, {
+                    headers: { ...getAuthHeader() }
+                });
+                if (!response.ok) {
+                    // 降级：前端过滤
+                    container.innerHTML = renderPatientList(allPatients.filter(p => {
+                        const name = typeof p === 'object' ? p.name : p;
+                        const phone = typeof p === 'object' ? (p.phone || '') : '';
+                        return name.toLowerCase().includes(query.toLowerCase()) || phone.includes(query);
+                    }));
+                    return;
+                }
+                const data = await response.json();
+                const patients = data.patients || [];
+                container.innerHTML = renderPatientList(patients);
+            } catch (error) {
+                // 降级：前端过滤
+                container.innerHTML = renderPatientList(allPatients.filter(p => {
+                    const name = typeof p === 'object' ? p.name : p;
+                    const phone = typeof p === 'object' ? (p.phone || '') : '';
+                    return name.toLowerCase().includes(query.toLowerCase()) || phone.includes(query);
+                }));
+            }
+        }
+
+        async function togglePatientFiles(patientName) {
+            const filesDiv = document.getElementById(`files-${patientName}`);
+            
+            if (filesDiv.style.display === "none") {
+                // 加载文件列表
+                filesDiv.innerHTML = "<div class='muted' style='padding:8px;'>加载中...</div>";
+                filesDiv.style.display = "block";
+                
+                try {
+                    const response = await fetch(`${API_BASE}/patients/${encodeURIComponent(patientName)}/files`, {
+                        headers: { ...getAuthHeader() }
+                    });
+                    
+                    if (!response.ok) {
+                        filesDiv.innerHTML = "<div class='muted' style='padding:8px;'>加载失败</div>";
+                        return;
+                    }
+                    
+                    const data = await response.json();
+                    const files = data.files || [];
+                    
+                    if (files.length === 0) {
+                        filesDiv.innerHTML = "<div class='muted' style='padding:8px;'>暂无上传文件</div>";
+                    } else {
+                        const filesHTML = files.map(file => `
+                            <div class="file-item" onclick="previewFile('${patientName}', '${file.name}', '${file.file_type}')">
+                                <span class="file-icon">${file.file_type === 'pdf' ? '📄' : '🖼️'}</span>
+                                <span class="file-name" title="${file.name}">${file.name}</span>
+                                <span class="file-size muted">${formatFileSize(file.size)}</span>
+                                <button class="file-delete-btn" onclick="event.stopPropagation(); deletePatientFile('${patientName}', '${file.name}')" title="删除">🗑️</button>
+                            </div>
+                        `).join('');
+                        
+                        filesDiv.innerHTML = `
+                            ${filesHTML}
+                            <button class="file-action-btn" onclick="event.stopPropagation(); runCompareWorkflow('existing', '${patientName}')">📊 对比方案</button>
+                            <button class="file-action-btn secondary" onclick="event.stopPropagation(); showPatientRecords('${patientName}')">📋 患者资料</button>
+                        `;
+                    }
+                } catch (error) {
+                    filesDiv.innerHTML = `<div class='muted' style='padding:8px;'>加载失败: ${error.message}</div>`;
+                }
+            } else {
+                filesDiv.style.display = "none";
+            }
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+
+        async function deletePatientFile(patientName, filename) {
+            if (!confirm(`确定要删除文件 "${filename}" 吗？`)) {
+                return;
+            }
+            
+            try {
+                const response = await fetch(`${API_BASE}/patients/${encodeURIComponent(patientName)}/files/${encodeURIComponent(filename)}`, {
+                    method: 'DELETE',
+                    headers: { ...getAuthHeader() }
+                });
+                
+                if (response.ok) {
+                    // 重新加载文件列表
+                    togglePatientFiles(patientName);
+                    togglePatientFiles(patientName);
+                } else {
+                    const data = await response.json();
+                    let errMsg = "未知错误";
+                    if (data.detail) {
+                        if (typeof data.detail === 'string') {
+                            errMsg = data.detail;
+                        } else if (Array.isArray(data.detail)) {
+                            errMsg = data.detail.map(d => `${d.loc.join('.')}: ${d.msg}`).join("; ");
+                        } else {
+                            errMsg = JSON.stringify(data.detail);
+                        }
+                    }
+                    alert('删除失败: ' + errMsg);
+                }
+            } catch (error) {
+                alert('删除失败: ' + error.message);
+            }
+        }
+
+        function showPatientRecords(patientName) {
+            alert(`患者资料功能开发中: ${patientName}`);
+        }
+
+        function previewFile(patientName, filename, fileType) {
+            if (fileType === 'xray') {
+                // 图片文件：显示预览弹窗
+                const modal = document.getElementById('preview-modal');
+                const img = document.getElementById('preview-image');
+                const title = document.getElementById('preview-title');
+                
+                img.src = `${API_BASE}/uploads/${encodeURIComponent(patientName)}/${encodeURIComponent(filename)}`;
+                title.textContent = filename;
+                modal.classList.add('show');
+            } else if (fileType === 'pdf') {
+                // PDF文件：新窗口打开
+                window.open(`${API_BASE}/uploads/${encodeURIComponent(patientName)}/${encodeURIComponent(filename)}`, '_blank');
+            }
+        }
+
+        function closePreview() {
+            const modal = document.getElementById('preview-modal');
+            modal.classList.remove('show');
+            document.getElementById('preview-image').src = '';
+        }
+
+        // ESC键关闭预览
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closePreview();
+        });
+
+        async function validateTokenOnLoad() {
+            // 检查是否有外部分析任务（analysis_id）
+            const urlParams = new URLSearchParams(window.location.search);
+            const analysisId = urlParams.get('analysis_id');
+            
+            if (analysisId) {
+                // 外部系统跳转过来，隐藏顶部导航栏标题行
+                const topNavbar = document.getElementById('top-navbar');
+                if (topNavbar) {
+                    topNavbar.style.display = 'none';
+                }
+                // 标记为外部模式，显示URL输入部分
+                isExternalMode = true;
+                toggleUrlInputSections();
+                
+                // 有外部分析任务，从 cookie 读取 token
+                const tokenFromCookie = getCookie('access_token');
+                if (tokenFromCookie) {
+                    localStorage.setItem('authToken', tokenFromCookie);
+                    // 清除 cookie
+                    document.cookie = 'access_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
+                }
+                
+                // 先验证 token
+                const token = localStorage.getItem('authToken');
+                if (!token) {
+                    window.location.href = '/login';
+                    return;
+                }
+                
+                // 获取任务数据
+                try {
+                    const taskResponse = await fetch(`${API_BASE}/api/external/task/${analysisId}`, {
+                        headers: { ...getAuthHeader() }
+                    });
+                    console.log('任务响应状态:', taskResponse.status);
+                    
+                    if (taskResponse.status === 404) {
+                        alert('分析任务不存在或已过期');
+                        window.location.href = '/';
+                        return;
+                    }
+                    if (taskResponse.status === 401) {
+                        localStorage.removeItem('authToken');
+                        localStorage.removeItem('currentUser');
+                        window.location.href = '/login';
+                        return;
+                    }
+                    if (!taskResponse.ok) {
+                        const errorText = await taskResponse.text();
+                        console.error('获取任务失败:', taskResponse.status, errorText);
+                        alert('获取分析任务失败: ' + errorText);
+                        window.location.href = '/';
+                        return;
+                    }
+                    
+                    const taskData = await taskResponse.json();
+                    console.log('任务数据:', taskData);
+                    
+                    // 根据传入的文件 URL 自动填充并分析
+                    await handleExternalAnalysis(taskData);
+                    return;
+                } catch (error) {
+                    console.error('获取分析任务失败:', error);
+                    alert('获取分析任务失败');
+                    window.location.href = '/';
+                    return;
+                }
+            }
+            
+            // 普通登录验证流程
+            const token = localStorage.getItem('authToken');
+            if (!token) {
+                window.location.href = '/login';
+                return;
+            }
+            
+            try {
+                const response = await fetch(`${API_BASE}/api/auth/verify`, {
+                    headers: { ...getAuthHeader() }
+                });
+                
+                if (response.status === 401 || response.status === 403) {
+                    localStorage.removeItem('authToken');
+                    localStorage.removeItem('currentUser');
+                    window.location.href = '/login';
+                    return;
+                }
+            } catch (error) {
+                console.error('Token验证失败:', error);
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('currentUser');
+                window.location.href = '/login';
+                return;
+            }
+            
+            toggleWorkflowFields();
+            loadPatients();
+        }
+        
+        function getCookie(name) {
+            const value = `; ${document.cookie}`;
+            const parts = value.split(`; ${name}=`);
+            if (parts.length === 2) return parts.pop().split(';').shift();
+            return null;
+        }
+        
+        async function handleExternalAnalysis(taskData) {
+            // 确定分析类型和对应的 workflow-type
+            let workflowType = null;
+            
+            if (taskData.xgurl || taskData.xsurl) {
+                // X光分析
+                workflowType = 'xray_only';
+            } else if (taskData.pdfurl) {
+                // PDF 分析
+                workflowType = 'pdf_only';
+            } else if (taskData.cturl) {
+                // CT 分析
+                workflowType = 'ct_only';
+            }
+            
+            // 如果没有文件 URL，退出
+            if (!workflowType) {
+                console.error('没有找到文件 URL');
+                return;
+            }
+            
+            console.log('准备执行分析:', { workflowType, taskData });
+            
+            // 设置工作流类型
+            const workflowTypeEl = document.getElementById('workflow-type');
+            if (workflowTypeEl) {
+                workflowTypeEl.value = workflowType;
+                // 触发 change 事件，让页面更新显示对应的文件上传区
+                workflowTypeEl.dispatchEvent(new Event('change'));
+            }
+            
+            // 等待 UI 更新（Tab 切换）
+            await new Promise(resolve => setTimeout(resolve, 500));
+            
+            // 填充患者信息
+            if (taskData.patient_name) {
+                const patientNameEl = document.getElementById('patient-name-input');
+                if (patientNameEl) patientNameEl.value = taskData.patient_name;
+            }
+            if (taskData.phone) {
+                const phoneEl = document.getElementById('patient-phone-input');
+                if (phoneEl) phoneEl.value = taskData.phone;
+            }
+            if (taskData.treatment_type) {
+                const treatmentEl = document.getElementById('treatment-type');
+                if (treatmentEl) treatmentEl.value = taskData.treatment_type;
+            }
+            if (taskData.duration) {
+                const durationEl = document.getElementById('duration');
+                if (durationEl) durationEl.value = taskData.duration;
+            }
+            if (taskData.compliance !== undefined) {
+                const complianceEl = document.getElementById('compliance');
+                if (complianceEl) complianceEl.value = taskData.compliance;
+            }
+            
+            // 根据工作流类型填充对应的 URL
+            await new Promise(resolve => setTimeout(resolve, 200));
+            
+            if (workflowType === 'xray_only') {
+                // X光分析
+                if (taskData.xgurl) {
+                    const xgUrlEl = document.getElementById('coronal-xray-url-input');
+                    if (xgUrlEl) xgUrlEl.value = taskData.xgurl;
+                }
+                if (taskData.xsurl) {
+                    const xsUrlEl = document.getElementById('sagittal-xray-url-input');
+                    if (xsUrlEl) xsUrlEl.value = taskData.xsurl;
+                }
+            } else if (workflowType === 'pdf_only') {
+                // PDF 分析
+                const pdfUrlEl = document.getElementById('pdf-url-input');
+                if (pdfUrlEl) pdfUrlEl.value = taskData.pdfurl;
+            } else if (workflowType === 'ct_only') {
+                // CT 分析
+                const ctUrlEl = document.getElementById('ct-url-input');
+                if (ctUrlEl) ctUrlEl.value = taskData.cturl;
+            }
+            
+            // 等待 UI 更新完成
+            await new Promise(resolve => setTimeout(resolve, 500));
+            
+            console.log('准备触发提交按钮');
+            
+            // 自动触发动画（触发提交单方案分析按钮点击）
+            const analyzeBtn = document.getElementById('analyze-btn');
+            if (analyzeBtn) {
+                console.log('点击提交按钮');
+                analyzeBtn.click();
+            } else {
+                console.error('找不到提交按钮 #analyze-btn');
+            }
+        }
+
+        window.onload = () => {
+            // 默认隐藏URL输入部分（非外部模式）
+            toggleUrlInputSections();
+            validateTokenOnLoad();
+            updateUserDisplay();
+        };
+    </script>
+</body>
+</html>

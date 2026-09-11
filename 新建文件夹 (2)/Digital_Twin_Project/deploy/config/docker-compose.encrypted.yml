@@ -1,0 +1,185 @@
+# ============================================================
+# 加密部署 docker-compose.yml
+# 使用说明:
+#   1) 先构建加密镜像:  bash deploy/scripts/build_encrypted_images.sh
+#   2) 再启动:          docker-compose -f docker-compose.encrypted.yml up -d
+# ============================================================
+
+version: '3.8'
+
+services:
+  # ==================== License 服务 ====================
+  license-service:
+    image: digital-twin-license-service:latest
+    container_name: license-service
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8006:8006"
+    environment:
+      - JWT_SECRET=${JWT_SECRET}
+      - LICENSE_PATH=/data/license/license.lic
+      - DB_PATH=/data/users/users.db
+      - LICENSE_CHECK_INTERVAL=300
+    volumes:
+      - ${DATA_ROOT:-/data/digital-twin}/license:/data/license
+      - ${DATA_ROOT:-/data/digital-twin}/users:/data/users
+      - ${DATA_ROOT:-/data/digital-twin}/logs:/data/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8006/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Patient 服务 ====================
+  patient-service:
+    image: digital-twin-patient-service:latest
+    container_name: patient-service
+    restart: unless-stopped
+    expose:
+      - "8003"
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - JWT_SECRET=${JWT_SECRET}
+      - DB_PATH=/data/patients/patients.db
+    depends_on:
+      license-service:
+        condition: service_healthy
+    volumes:
+      - ${DATA_ROOT:-/data/digital-twin}/patients:/data/patients
+      - ${DATA_ROOT:-/data/digital-twin}/extracted_data:/data/extracted
+      - ${DATA_ROOT:-/data/digital-twin}/output:/data/output
+      - ${DATA_ROOT:-/data/digital-twin}/timeseries_output:/data/timeseries
+      - ${DATA_ROOT:-/data/digital-twin}/source_data:/data/source
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Simulation 服务 ====================
+  simulation-service:
+    image: digital-twin-simulation-service:latest
+    container_name: simulation-service
+    restart: unless-stopped
+    expose:
+      - "8001"
+    depends_on:
+      license-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Visualization 服务 ====================
+  visualization-service:
+    image: digital-twin-visualization-service:latest
+    container_name: visualization-service
+    restart: unless-stopped
+    expose:
+      - "8002"
+    depends_on:
+      license-service:
+        condition: service_healthy
+    volumes:
+      - ${DATA_ROOT:-/data/digital-twin}/output:/data/output
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== OCR 服务 ====================
+  ocr-service:
+    image: digital-twin-ocr-service:latest
+    container_name: ocr-service
+    restart: unless-stopped
+    expose:
+      - "8004"
+    depends_on:
+      license-service:
+        condition: service_healthy
+    volumes:
+      - ${DATA_ROOT:-/data/digital-twin}/source_data:/data/source
+      - ${DATA_ROOT:-/data/digital-twin}/extracted_data:/data/extracted
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== X-Ray 分析服务 ====================
+  xray-analysis-service:
+    image: digital-twin-xray-analysis-service:latest
+    container_name: xray-analysis-service
+    restart: unless-stopped
+    expose:
+      - "8005"
+    depends_on:
+      license-service:
+        condition: service_healthy
+    volumes:
+      - ${DATA_ROOT:-/data/digital-twin}/source_data:/data/source
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+  # ==================== Report Gateway (API 网关) ====================
+  report-gateway:
+    image: digital-twin-report-gateway:latest
+    container_name: report-gateway
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_PORT:-8080}:8000"
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - PATIENT_SERVICE_URL=http://patient-service:8003
+      - SIMULATION_SERVICE_URL=http://simulation-service:8001
+      - VISUALIZATION_SERVICE_URL=http://visualization-service:8002
+      - OCR_SERVICE_URL=http://ocr-service:8004
+      - XRAY_SERVICE_URL=http://xray-analysis-service:8005
+      - JWT_SECRET=${JWT_SECRET}
+      - UPLOAD_DIR=/data/uploads
+    depends_on:
+      license-service:
+        condition: service_healthy
+      patient-service:
+        condition: service_healthy
+      simulation-service:
+        condition: service_healthy
+      visualization-service:
+        condition: service_healthy
+      ocr-service:
+        condition: service_healthy
+    volumes:
+      - ${DATA_ROOT:-/data/digital-twin}/uploads:/data/uploads
+      - ${DATA_ROOT:-/data/digital-twin}/output:/app/output
+      - ${DATA_ROOT:-/data/digital-twin}/logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - digital-twin-network
+
+# ==================== 网络配置 ====================
+networks:
+  digital-twin-network:
+    driver: bridge
+    internal: false

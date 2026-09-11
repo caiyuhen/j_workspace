@@ -1,0 +1,40 @@
+# ========================================
+# License 服务 - 代码加密部署 Dockerfile
+# 端口: 8006
+# ========================================
+
+# ---- 阶段1: 构建/加密阶段 ----
+FROM python:3.10-slim AS builder
+
+WORKDIR /build
+
+# 安装加密工具
+RUN pip install --no-cache-dir pyarmor==8.5.8
+
+# 复制源码并加密
+COPY src/ ./src/
+RUN pyarmor gen \
+    --recursive \
+    --output /build/dist \
+    --obf-code 2 \
+    --obf-mod 1 \
+    /build/src/
+
+# ---- 阶段2: 运行阶段（不含任何源码）----
+FROM python:3.10-slim AS runtime
+
+WORKDIR /app
+
+# 复制依赖并安装
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 仅复制加密后的代码
+COPY --from=builder /build/dist/ ./
+
+# 清理并设置运行环境
+RUN rm -f requirements.txt && apt-get clean 2>/dev/null || true
+
+EXPOSE 8006
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8006", "--log-level", "info"]

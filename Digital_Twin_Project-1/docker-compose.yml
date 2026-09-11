@@ -1,0 +1,153 @@
+version: '3.8'
+
+services:
+  # 0. License服务 (新增)
+  license-service:
+    build: ./services/license-service
+    container_name: license-service
+    ports:
+      - "8006:8006"
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - LICENSE_PATH=/data/license/license.lic
+      - DB_PATH=/data/users/users.db
+      - LICENSE_CHECK_INTERVAL=300
+    volumes:
+      # License文件 - 挂载到宿主机
+      - ./data/license:/data/license
+      # 用户数据库 - 挂载到宿主机
+      - ./data/users:/data/users
+      # 日志文件 - 挂载到宿主机
+      - ./data/logs:/data/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # 1. 报告网关 (API Gateway)
+  report-gateway:
+    build: ./services/report-gateway
+    container_name: report-gateway
+    ports:
+      - "8080:8000"
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - PATIENT_SERVICE_URL=http://patient-service:8003
+      - SIMULATION_SERVICE_URL=http://simulation-service:8001
+      - VISUALIZATION_SERVICE_URL=http://visualization-service:8002
+      - OCR_SERVICE_URL=http://ocr-service:8004
+      - XRAY_SERVICE_URL=http://xray-analysis-service:8005
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+    depends_on:
+      - license-service
+      - patient-service
+      - simulation-service
+      - visualization-service
+      - ocr-service
+    volumes:
+      - ./services/report-gateway/src:/app
+      - ./data/output:/app/output
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  # 2. 模拟服务
+  simulation-service:
+    build: ./services/simulation-service
+    container_name: simulation-service
+    ports:
+      - "8001:8001"
+    command: uvicorn main:app --host 0.0.0.0 --port 8001
+    volumes:
+      - ./services/simulation-service/src:/app
+    restart: unless-stopped
+
+  # 3. 可视化服务
+  visualization-service:
+    build: ./services/visualization-service
+    container_name: visualization-service
+    ports:
+      - "8002:8002"
+    command: uvicorn main:app --host 0.0.0.0 --port 8002
+    volumes:
+      - ./services/visualization-service/src:/app
+      - ./data/output:/app/output
+    restart: unless-stopped
+
+  # 4. 患者服务
+  patient-service:
+    build: ./services/patient-service
+    container_name: patient-service
+    ports:
+      - "8003:8003"
+    command: uvicorn main:app --host 0.0.0.0 --port 8003
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:8006
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - DB_PATH=/data/patients/patients.db
+    depends_on:
+      - license-service
+    volumes:
+      - ./services/patient-service/src:/app
+      # 患者数据库 - 挂载到宿主机
+      - ./data/patients:/data/patients
+      # OCR提取数据 - 挂载到宿主机
+      - ./data/extracted_data:/data/extracted
+      # 可视化输出 - 挂载到宿主机
+      - ./data/output:/data/output
+      # 时间序列数据 - 挂载到宿主机
+      - ./data/timeseries_output:/data/timeseries
+      # 源数据 - 挂载到宿主机
+      - ./data/source_data:/data/source
+      # 兼容旧路径
+      - ./extracted_data:/app/data
+    restart: unless-stopped
+
+  # 5. OCR 服务
+  ocr-service:
+    build: ./services/ocr-service
+    container_name: ocr-service
+    ports:
+      - "8004:8004"
+    command: uvicorn main:app --host 0.0.0.0 --port 8004
+    volumes:
+      - ./services/ocr-service/src:/app
+      # 源数据 - 挂载到宿主机
+      - ./data/source_data:/data/source
+      # OCR提取数据 - 挂载到宿主机
+      - ./data/extracted_data:/data/extracted
+      # 兼容旧路径
+      - ./extracted_data:/app/extracted_data
+    restart: unless-stopped
+
+  # 6. X光分析服务
+  xray-analysis-service:
+    build: 
+      context: ./services/xray-analysis-service
+      dockerfile: Dockerfile
+    container_name: xray-analysis-service
+    ports:
+      - "8005:8005"
+    command: uvicorn main:app --host 0.0.0.0 --port 8005
+    volumes:
+      - ./services/xray-analysis-service/src:/app
+      # 源数据 - 挂载到宿主机
+      - ./data/source_data:/data/source
+    restart: unless-stopped
+
+# 定义网络
+networks:
+  default:
+    driver: bridge
+
+# 数据卷说明:
+# 所有数据存储在宿主机 ./data/ 目录下:
+# - data/license/     - License文件
+# - data/users/       - 用户数据库
+# - data/patients/    - 患者数据库
+# - data/extracted_data/ - OCR提取数据
+# - data/output/      - 可视化输出
+# - data/timeseries_output/ - 时间序列数据
+# - data/source_data/ - 源数据（X光片、PDF）
+# - data/logs/        - 日志文件

@@ -1,0 +1,30 @@
+# Digital Twin Service - 单容器生产部署
+# 所有服务打包到一个容器，只对外暴露 9997 端口
+# 数据通过 volumes 挂载到宿主机，防止容器删除后数据丢失
+#
+# 使用方式:
+#   构建并启动: docker-compose up -d --build
+#   查看日志:   docker-compose logs -f
+#   停止:       docker-compose down
+#   查看状态:   docker-compose ps
+
+version: '3.8'
+
+services:
+  digital-twin:
+    build: .
+    container_name: digital-twin-service
+    ports:
+      - "9997:9997"  # 唯一对外端口（Gateway）
+    volumes:
+      # 数据持久化 - 所有数据存储在宿主机，防止容器删除后丢失
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9997/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    environment:
+      - TZ=Asia/Shanghai

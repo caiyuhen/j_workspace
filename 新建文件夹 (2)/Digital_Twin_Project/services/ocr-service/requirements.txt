@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+pdfplumber
+numpy
+pillow
+rapidocr_onnxruntime
+aiofiles
+pymupdf

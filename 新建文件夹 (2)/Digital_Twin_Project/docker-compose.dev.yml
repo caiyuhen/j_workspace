@@ -1,0 +1,162 @@
+version: '3.8'
+
+services:
+  # 0. License服务
+  license-service:
+    build: ./services/license-service
+    container_name: license-service
+    ports:
+      - "9006:9006"
+    environment:
+      - SYSTEM_CONFIG_PATH=/data/system_config.json
+      - LICENSE_SERVICE_LICENSE_PATH=/data/license/license.lic
+      - LICENSE_SERVICE_DB_PATH=/data/users/users.db
+      - LICENSE_CHECK_INTERVAL=300
+    volumes:
+      # 系统配置（RSA密钥、外部公钥等）
+      - ./data:/data
+      # 日志文件
+      - ./data/logs:/data/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # 1. 报告网关 (API Gateway)
+  report-gateway:
+    build: ./services/report-gateway
+    container_name: report-gateway
+    ports:
+      - "9997:9997"
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:9006
+      - PATIENT_SERVICE_URL=http://patient-service:9013
+      - SIMULATION_SERVICE_URL=http://simulation-service:9002
+      - VISUALIZATION_SERVICE_URL=http://visualization-service:9001
+      - OCR_SERVICE_URL=http://ocr-service:9005
+      - XRAY_SERVICE_URL=http://xray-analysis-service:9004
+      - CT_SERVICE_URL=http://ct-analysis-service:9007
+    depends_on:
+      - license-service
+      - patient-service
+      - simulation-service
+      - visualization-service
+      - ocr-service
+      - xray-analysis-service
+      - ct-analysis-service
+    volumes:
+      - ./services/report-gateway/src:/app
+      - ./data/output:/app/output
+      - ./data/logs:/app/logs
+    restart: unless-stopped
+
+  # 2. 模拟服务
+  simulation-service:
+    build: ./services/simulation-service
+    container_name: simulation-service
+    ports:
+      - "9002:9002"
+    volumes:
+      - ./services/simulation-service/src:/app
+    restart: unless-stopped
+
+  # 3. 可视化服务
+  visualization-service:
+    build: ./services/visualization-service
+    container_name: visualization-service
+    ports:
+      - "9001:9001"
+    volumes:
+      - ./services/visualization-service/src:/app
+      - ./data/output:/app/output
+    restart: unless-stopped
+
+  # 4. 患者服务
+  patient-service:
+    build: ./services/patient-service
+    container_name: patient-service
+    ports:
+      - "9013:9013"
+    environment:
+      - LICENSE_SERVICE_URL=http://license-service:9006
+      - PATIENT_SERVICE_DB_PATH=/data/patients/patients.db
+    depends_on:
+      - license-service
+    volumes:
+      - ./services/patient-service/src:/app
+      # 患者数据库
+      - ./data/patients:/data/patients
+      # OCR提取数据
+      - ./data/extracted_data:/data/extracted
+      # 可视化输出
+      - ./data/output:/data/output
+      # 时间序列数据
+      - ./data/timeseries_output:/data/timeseries
+      # 源数据
+      - ./data/source_data:/data/source
+      # 兼容旧路径
+      - ./extracted_data:/app/data
+    restart: unless-stopped
+
+  # 5. OCR 服务
+  ocr-service:
+    build: ./services/ocr-service
+    container_name: ocr-service
+    ports:
+      - "9005:9005"
+    volumes:
+      - ./services/ocr-service/src:/app
+      # 源数据
+      - ./data/source_data:/data/source
+      # OCR提取数据
+      - ./data/extracted_data:/data/extracted
+      # 兼容旧路径
+      - ./extracted_data:/app/extracted_data
+    restart: unless-stopped
+
+  # 6. X光分析服务
+  xray-analysis-service:
+    build: 
+      context: ./services/xray-analysis-service
+      dockerfile: Dockerfile
+    container_name: xray-analysis-service
+    ports:
+      - "9004:9004"
+    command: uvicorn main:app --host 0.0.0.0 --port 9004
+    volumes:
+      - ./services/xray-analysis-service/src:/app
+      # 源数据
+      - ./data/source_data:/data/source
+    restart: unless-stopped
+
+  # 7. CT分析服务
+  ct-analysis-service:
+    build:
+      context: ./services/ct-analysis-service
+      dockerfile: Dockerfile
+    container_name: ct-analysis-service
+    ports:
+      - "9007:9007"
+    command: uvicorn main:app --host 0.0.0.0 --port 9007
+    volumes:
+      - ./services/ct-analysis-service/src:/app
+    restart: unless-stopped
+
+# 定义网络
+networks:
+  default:
+    driver: bridge
+
+# 数据卷说明:
+# 所有数据存储在宿主机 ./data/ 目录下:
+# - data/system_config.json - 系统配置（RSA密钥、外部公钥等）
+# - data/license/           - License文件
+# - data/users/             - 用户数据库
+# - data/patients/          - 患者数据库
+# - data/extracted_data/    - OCR提取数据
+# - data/output/            - 可视化输出
+# - data/timeseries_output/ - 时间序列数据
+# - data/source_data/       - 源数据（X光片、PDF）
+# - data/logs/              - 日志文件

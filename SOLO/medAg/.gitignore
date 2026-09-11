@@ -1,0 +1,76 @@
+# .gitignore —— 2026-08-25 建立
+#
+# 建立时本目录尚非 git 仓库（交付计划 P6 断言的正是这一点）。
+# 本文件先落盘，供将来 git init 时立即生效，避免首次 add 把生成物一起收进来。
+# 下列每条都对应工作区里实测存在的东西，不是从通用模板抄的。
+
+# ── Python 字节码（backend\ 下实测 20+ 个 __pycache__）──
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ── 虚拟环境（当前实测不存在，防御性保留）──
+.venv/
+venv/
+env/
+
+# ── 密钥：.env.example 是模板，须入库；.env 是真实配置，不能入库 ──
+.env
+.env.local
+*.env
+!.env.example
+
+# ── 运行时生成物 ──
+data/outputs/
+*.log
+logs/
+
+# ── 2026-09-09 基线提交前补充：运行时数据库与状态 ──
+# medag.db 实测 966656 字节，内含真实用户账号与项目记录，不能入库。
+data/medag.db
+data/medag.db-journal
+data/medag.db-wal
+data/medag.db-shm
+# project_state.json 是每用户当前选中项目的运行时游标（Phase 1 的 404 正是它残留导致），
+# 入库会把开发机状态强推给其他克隆者。
+data/project_state.json
+
+# ── 2026-09-09 补充：含明文密钥的本地配置 ──
+# settings.json 实测存有 LLM api_key 与 secret_key 明文，属机密，只保留 .example 模板。
+data/settings.json
+!data/settings.example.json
+
+# ── 2026-09-09 补充：用户上传与研究数据（实测 uploads 55 个文件 2.7MB、study_data 8 个文件）──
+data/uploads/
+data/study_data/
+
+# ── 2026-09-09 补充：Trae 分享包生成物（实测 4 个文件 1.9MB）──
+.trae-html-share-packages/
+
+# ── 2026-09-09 补充：第三方上游技能仓库的本地 clone ──
+# 三个目录各自带有 .git（academic-paper-skills / paper-writer-skill / thunphan-paper-pilot），
+# 直接 add 会被记成嵌入式仓库（gitlink），克隆者只能拿到空目录。
+# 需要溯源请改用 git submodule，本仓库不直接跟踪其内容。
+skill_dev/upstream/
+
+# ── 前端依赖（当前实测不存在 node_modules，防御性保留）──
+node_modules/
+
+# ── Office 临时锁文件（工作区有 9 个 .docx 模板，编辑时会产生 ~$ 文件）──
+~$*
+*.tmp
+
+# ── 编辑器与系统 ──
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.swp
+
+# ── 测试与打包缓存 ──
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
