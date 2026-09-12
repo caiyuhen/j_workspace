@@ -1,0 +1,47 @@
+chore: 建立仓库基线提交（含 Phase 1-5 全部修复）
+
+本仓库此前无任何提交记录，导致重构无法用 diff 核对范围、也无回滚依托。
+本次提交将当前工作区完整状态固化为基线。
+
+已包含的修复（按发生顺序）：
+
+1. 导出 DOCX 失败
+   - frontend/js/api.js: exportDocx() 用原生 fetch 收 Blob 时漏带
+     Authorization，请求被当作匿名 → scope_user_id(None) = -1 → 404。已补 token。
+   - 导出端点内补项目存在性校验，避免 project_state.json 残留的
+     by_user 游标指向已删除项目时直接 404。
+
+2. 强制登录门禁（全接口一律要求 token）
+   - 新增全局中间件 require_login_guard，白名单仅 health / login / register。
+   - WebSocket 在 accept 前鉴权。
+   - 前端统一拦截 401；switchView 增加启动门禁。
+
+3. 研究方案设计标题重复
+   - 统一层级约定：大纲 lv → Markdown 级别 lv + 1（章 ## / 节 ### / 小节 ####）。
+   - outline_markdown_heads、fill_missing_subsections、fallback_render 三处对齐。
+
+4. 标题层级治理与死代码清理
+   - chapter_writer.py 新增公共收口函数 normalize_sections_levels，
+     幂等、只动正文 content、不动章标题 title。
+   - SAP / CSR 共 5 处 _template_sections 返回出口统一归一化，
+     封堵 legacy 骨架中 130 条硬编码 ##（SAP 28 / CSR 64 / RWE 38）
+     在 LLM 不可用降级路径下撞级、进而导致 docx_writer 的
+     heading_shift 相对偏移把整份 Word 层级压平的问题。
+   - 删除死代码 466 行：protocol 的 _build_llm_prompt(98) 与
+     _legacy_template_sections(255)、sap 的 _build_llm_prompt(51)、
+     csr 的 _build_llm_prompt(160)。
+   - 验证：py_compile 4 个模块通过；离线冒烟 11 PASS 0 FAIL；
+     pytest 166 passed，与基线严格一致。
+
+5. 交付文档
+   - docs/acceptance/重构变更摘要/：8 章节 + 7 表 + 3 图的离线 HTML 报告。
+
+同时补齐 .gitignore，将以下内容排除在版本控制之外：
+   - data/medag.db 及其 journal/wal/shm：运行时 SQLite，含真实账号与项目记录。
+   - data/settings.json：实测存有 LLM api_key 与 secret_key 明文；
+     改为提交脱敏模板 data/settings.example.json。
+   - data/project_state.json：每用户当前项目游标，属开发机本地状态。
+   - data/uploads/、data/study_data/：用户上传与研究数据。
+   - .trae-html-share-packages/：工具生成物。
+   - skill_dev/upstream/：三个第三方技能仓库的本地 clone，各自带 .git，
+     直接 add 会记成 gitlink，克隆者只能拿到空目录；需溯源请改用 submodule。
