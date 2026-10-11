@@ -34,6 +34,26 @@ try {
         Log-Message "Pushing to remote_rl..."
         git push remote_rl main 2>&1 | Out-String | ForEach-Object { Log-Message "Git Push Remote_rl: $_" }
         
+        # Push to GitHub
+        $githubRemote = "github"
+        Log-Message "Checking for GitHub remote: $githubRemote..."
+        
+        # Get the remote URL to verify it exists
+        $githubUrl = git remote get-url $githubRemote 2>&1
+        
+        if ($_) {
+            Log-Message "GitHub remote not found. Attempting to add..."
+            $currentRemote = git config --get remote.origin.url
+            Log-Message "Current origin: $currentRemote"
+            
+            # Add GitHub remote
+            git remote add github https://github.com/caiyuhen/j_workspace.git 2>&1 | Out-String | ForEach-Object { Log-Message "Git Remote Add: $_" }
+        }
+        
+        # Push to GitHub
+        Log-Message "Pushing to GitHub (github remote)..."
+        git push github main --set-upstream 2>&1 | Out-String | ForEach-Object { Log-Message "Git Push GitHub: $_" }
+        
         Log-Message "Auto-commit completed successfully."
     } else {
         Log-Message "No changes detected. Skipping commit."
