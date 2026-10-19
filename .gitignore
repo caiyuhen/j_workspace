@@ -3,14 +3,7 @@
 *.tar
 *.gz
 *.rar
-<<<<<<< HEAD
 *.7z
-=======
-<<<<<<< HEAD
-*.7z
-=======
->>>>>>> origin/main
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 
 # Logs
 *.log
@@ -23,10 +16,6 @@ __pycache__/
 *$py.class
 .venv
 venv/
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 venv310/
 **/venv310/
 .env
@@ -34,26 +23,13 @@ venv310/
 dist/
 build/
 *.whl
-<<<<<<< HEAD
-=======
-=======
-.env
->>>>>>> origin/main
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 
 # Node
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-<<<<<<< HEAD
 .pnpm-store/
-=======
-<<<<<<< HEAD
-.pnpm-store/
-=======
->>>>>>> origin/main
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 
 # IDE
 .idea/
@@ -65,36 +41,17 @@ yarn-error.log*
 *.dcm
 *.pth
 Image_project - 副本/
-<<<<<<< HEAD
 
-=======
-<<<<<<< HEAD
-
-=======
->>>>>>> origin/main
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 # ML Artifacts
 checkpoint-*/
 output/
 *_cache.pkl
-<<<<<<< HEAD
 
-=======
-<<<<<<< HEAD
-
-=======
- 
->>>>>>> origin/main
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 # Nested repos/workspaces
 openclaw-main/workspace/
 
 # Word temp files
 ~$*
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
 *.docx
 *.doc
 *.xlsx
@@ -159,7 +116,7 @@ package-lock.json
 *.safetensors
 *.onnx
 *.h5
-*.pkl
+.pkl
 
 # Embedded git repos (no commit checked out)
 label-studio-develop/
@@ -197,16 +154,7 @@ projects/
 **/postgres_data/
 **/mysql_data/
 **/redis_data/
-<<<<<<< HEAD
 
 # Large files exceeding GitHub 100MB limit
 minio/minio.exe
 dataPlaform/omop-platform/inputdata/comprehensive_emr_3m.csv
-=======
-=======
->>>>>>> origin/main
-
-# Large files exceeding GitHub 100MB limit
-minio/minio.exe
-dataPlaform/omop-platform/inputdata/comprehensive_emr_3m.csv
->>>>>>> eca2b1684d1a981b0bf46ba9644a4805ecdc6c8a
