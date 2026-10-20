@@ -1,0 +1,1571 @@
+<?xml version="1.0" encoding="UTF-8"?>      <!DOCTYPE HTML PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN">	  
+      <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en   ">
+      <head>
+
+          <!-- Global site tag (gtag.js) - Google Analytics HERE -->
+          <script async src="https://www.googletagmanager.com/gtag/js?id=G-B35TE6HZ2G"></script>
+          <script>
+              window.dataLayer = window.dataLayer || [];
+              function gtag(){dataLayer.push(arguments);}
+              gtag('js', new Date());
+
+              gtag('config', "G-B35TE6HZ2G");
+          </script>
+
+
+
+
+
+          <link rel="stylesheet" type="text/css"
+              href="/themes/nitrc3.0/css/css_loader.php?v=v2.1.76-2"/>
+
+		<!-- FontAwesome 5 free -->
+		<link rel="stylesheet" type="text/css"
+              href="/themes/nitrc3.0/fontawesome-free-5.15.2-web/css/all.min.css"/>
+
+
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+        <title>NITRC: ITK-SNAP: Tool/Resource Filelist</title>
+        <link rel="search" type="application/opensearchdescription+xml" title="NITRC Tools/Resources"
+              href="/trsearch.xml"/>
+        <link rel="search" type="application/opensearchdescription+xml" title="NITRC Related Web Pages"
+              href="/relatedsearch.xml"/>
+
+
+          
+                                  <link rel="alternate" title="ITK-SNAP - News"
+                          href="/export/rss_sfnews.php?group_id=110"
+                          type="application/rss+xml"/>
+                    <link rel="alternate" title="ITK-SNAP - New Releases"
+                          href="/export/rss20_newreleases.php?group_id=110"
+                          type="application/rss+xml"/>
+                      
+        <!-- HTML5 shim and Respond.js for IE8 sup
+        port of HTML5 elements and media queries -->
+        <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
+        <!--[if lt IE 9]>
+        <script src="https://oss.maxcdn.com/html5shiv/3.7.2/html5shiv.min.js"></script>
+        <script src="https://oss.maxcdn.com/respond/1.4.2/respond.min.js"></script>
+        <![endif]-->
+
+
+          
+
+        <!-- jQuery (version >1.9 and <4.0 necessary for Bootstrap's JavaScript plugins) -->
+                  <script src="https://code.jquery.com/jquery-3.2.1.min.js" integrity="sha256-hwg4gsxgFZhOsEEamdOYGBf13FyQuiTwlAQgxVSNgt4=" crossorigin="anonymous"></script>
+          <script src="https://code.jquery.com/ui/1.12.1/jquery-ui.min.js" integrity="sha256-VazP97ZCwtekAsvgPBSUwPFKdrwD3unUfSGVYrahUqU=" crossorigin="anonymous"></script>
+          <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/js/bootstrap.min.js" integrity="sha384-Tc5IQib027qvyjSMfHjOMaLkfuWVxZxUPnCJA7l2mCWNIpG9mGCD8wGNIcPD7Txa" crossorigin="anonymous"></script>
+        
+          <!-- load the merged versions of neurolex_complete.js, jquery.validate.min.js, jquery.simplyCountable.js
+      include/frs_client.js , js/fontawesome-all.min.js, js/stacktable.js
+      ugly.js is created using uglifyjs utility:
+        cd ....NITRCSRC/gforge
+        uglifyjs www/themes/nitrc3.0/scripts/neurolex_complete.js www/themes/nitrc3.0/scripts/jquery.validate.min.js  www/themes/nitrc3.0/scripts/intro.js www/themes/nitrc3.0/scripts/jquery.simplyCountable.js  www/include/frs_client.js  www/themes/nitrc3.0/js/fontawesome-all.min.js www/themes/nitrc3.0/js/stacktable.js  > www/themes/nitrc3.0/scripts/ugly.js
+
+      -->
+
+          <script type="text/javascript" src="/themes/nitrc3.0/scripts/ugly.js?v=v2.1.76-2"></script>
+
+		  <!-- Add the dataTable plugin -->
+		  <script type="text/javascript" src="/themes/nitrc3.0/scripts/jquery.dataTables.1_10_23.min.js"></script>
+		  <script type="text/javascript" src="/themes/nitrc3.0/scripts/datatables.responsive.min.js"></script>
+
+		  <!-- Add the fontAwesome 5 free plugin -->
+		  <script type="text/javascript" src="/themes/nitrc3.0/fontawesome-free-5.15.2-web/js/all.min.js"></script>
+
+                  <script type="text/javascript">
+            
+            function addButtonRollovers( scopingSelector ) {
+                if ( typeof scopingSelector != 'string' ) scopingSelector = '';
+                if ( !scopingSelector.match( /^$|.*\s$/ ) ) scopingSelector += ' ';
+                jQuery( scopingSelector + ".rollover" ).hover(
+                    function() { activateImage( this ); },
+                    function() { deactivateImage( this ); }
+                );
+                jQuery( scopingSelector + "input.rollover" ).focus( function() { activateImage( this ); } );
+                jQuery( scopingSelector + "input.rollover" ).blur( function() { deactivateImage( this ); } );
+                jQuery( scopingSelector + "a.imageLink.withRollover" ).focus( function() { activateImage( this.firstChild ); } );
+                jQuery( scopingSelector + "a.imageLink.withRollover" ).blur( function() { deactivateImage( this.firstChild ); } );
+            }
+
+            function jQueryLiveShim( event, selector, fn ){
+                if (jQuery( selector ) && jQuery( selector ).live) {
+                    jQuery( selector ).live( event, fn );
+                } else {
+                    jQuery( document ).on( event, selector, fn );
+                }
+            }
+
+        </script>
+
+
+        <!-- Sliding Left Navigation -->
+        <script type="text/javascript">
+            jQuery(document).ready(function () {
+              jQuery('[data-toggle="offcanvas"]').click(function () {
+                jQuery('.row-offcanvas').toggleClass('active')
+                });
+            });
+        </script>
+
+        <!-- Homepage Nested Accordion Left Navigation -->
+        <script type="text/javascript">
+
+            function nested_accordian_open(element) {
+                var img1 = '/themes/nitrc3.0/images/nitrc-leftnav-arrow-open.png';
+                var img1invert = '/themes/nitrc3.0/images/nitrc-leftnav-arrow-open-invert.png';
+                element.next().slideDown();
+                element.find('img.white').attr('src', img1);
+                element.find('img.invert').attr('src', img1invert);
+            }
+
+            jQuery(document).ready(function () {
+                var parentDivs = jQuery('#nestedAccordion div:not(.force-show)'),
+                    childDivs = jQuery('#nestedAccordion h2.expand').siblings('div:not(.force-show)'),
+                    childDivs2 = jQuery('#nestedAccordion h3.expand').siblings('div:not(.force-show)'),
+                    childDivs3 = jQuery('#nestedAccordion h4.expand').siblings('div:not(.force-show)'),
+                    childDivs4 = jQuery('#nestedAccordion h5.expand').siblings('div:not(.force-show)'),
+                    childDivs5 = jQuery('#nestedAccordion h6.expand').siblings('div:not(.force-show)'),
+                    childDivs6 = jQuery('#nestedAccordion h7.expand').siblings('div:not(.force-show)'),
+                    childDivs7 = jQuery('#nestedAccordion h8.expand').siblings('div:not(.force-show)'),
+                    img1 = '/themes/nitrc3.0/images/nitrc-leftnav-arrow-open.png',
+                    img2 = '/themes/nitrc3.0/images/nitrc-leftnav-arrow-closed.png';
+                    img1invert = '/themes/nitrc3.0/images/nitrc-leftnav-arrow-open-invert.png',
+                    img2invert = '/themes/nitrc3.0/images/nitrc-leftnav-arrow-closed-invert.png';
+
+                function showAllClick(el) {
+                    if (jQuery(el).hasClass("tree-show-all")) {
+                        var container = jQuery(el).next();
+                        container.before(container.children());
+                        jQuery(el).remove();
+                    }
+                }
+
+              jQuery('#nestedAccordion h1').click(function (e) {
+                    //console.log("expanding " e.target.innerText);
+                    showAllClick(this);
+
+                    console.log(e.currentTarget);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        parentDivs.slideUp();
+                    }
+
+                    jQuery('#nestedAccordion h1').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h1').find('img.invert').attr('src', img2invert);
+                    jQuery('#nestedAccordion h2.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h2.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h2.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs.slideUp();
+                    }
+                    jQuery('#nestedAccordion h2.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h2.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h3.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs2.slideUp();
+                    }
+                    jQuery('#nestedAccordion h3.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h3.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h4.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs3.slideUp();
+                    }
+                    jQuery('#nestedAccordion h4.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h4.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h5.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs4.slideUp();
+                    }
+                    jQuery('#nestedAccordion h5.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h5.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h6.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs5.slideUp();
+                    }
+                    jQuery('#nestedAccordion h6.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h6.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h7.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs6.slideUp();
+                    }
+                    jQuery('#nestedAccordion h7.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h7.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+                jQuery('#nestedAccordion h8.expand').click(function (e) {
+                    showAllClick(this);
+                    if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                        childDivs7.slideUp();
+                    }
+                    jQuery('#nestedAccordion h8.expand').find('img.white').attr('src', img2);
+                    jQuery('#nestedAccordion h8.expand').find('img.invert').attr('src', img2invert);
+                    if (jQuery(this).next().is(':hidden')) {
+                        nested_accordian_open(jQuery(this));
+                    } else {
+                        if (e.originalEvent != undefined) {  // only slide up from a human clicking, not JS generated events
+                            jQuery(this).next().slideUp();
+                        }
+                        jQuery(this).find('img.white').attr('src', img2);
+                        jQuery(this).find('img.invert').attr('src', img2invert);
+                    }
+                });
+
+                // Fixes to main navbar highlighting and toggling.
+                jQuery('.nav li.dropdown').mouseover(function() {
+                  jQuery(this).find('a:not(.my-nitrc)').css('color', 'black');
+                });
+                jQuery('.nav li.dropdown').mouseout(function() {
+                  var button_toggled_open = jQuery('#nitrc-navbar-collapse').attr('aria-expanded');
+                  if (!button_toggled_open) {
+                    jQuery(this).removeClass("open");
+                  }
+                  jQuery(this).find('a:not(.my-nitrc)').css('color', 'white');
+                });
+
+            });
+
+        </script>
+                <script type="text/javascript" src="//platform-api.sharethis.com/js/sharethis.js#property=5980beb0e0404c0012139285&product=inline-share-buttons"></script>
+				
+		      </head>
+      <body class="nitrc nitrc3_0 ">
+        <ul class="sr-only">
+    <li><a href="#main-content">Skip to main content</a></li>
+    <li><a href="#main-nav">Skip to main navigation</a></li>
+    <li><a href="#user-links">Skip to user menu</a></li>
+    <li><a href="#search-bar">Skip to search</a></li>
+    <li><a href="/include/accessibility.php">Accessibility</a></li>
+</ul>        <div class="nitrc-logo-tabs">
+  <div class="container">
+    <div class="row">
+      <div class="col-xs-6 col-sm-4 col-md-6">
+        <div class="row" id="logo-row">
+          <div class="col-md-4 nitrc-logo">
+            <div id="overlay-header"></div>
+            <a href="/">
+              <img src="/themes/nitrc3.0/images/nitrc-logo.png" alt="N I T R C">
+            </a>
+          </div>
+          <div class="col-md-8 nitrc-tagline">
+            <a href="/">
+              <img src="/themes/nitrc3.0/images/nitrc-tagline.png" alt="NeuroImaging Tools and Resources Collaboratory">
+            </a>              
+          </div>
+        </div>
+      </div>
+      <div class="col-xs-6 col-sm-8 col-md-6 nitrc-tabs">
+        <div class="row">
+          <div class="col-xs-4 tab-wrapper">
+            <a href="/" title="Neuroimaging Resources Registry">
+              <div class="tab tab-r">
+                <div class="tab-letter tab-letter-r">
+                  <img src="/themes/nitrc3.0/images/tab-letters-r.png" alt="NITRC R">
+                </div>
+                <div class="tab-tagline tab-tagline-r">
+                  <!--<img src="/themes/nitrc3.0/images/tab-taglines-r.png" alt="Neuroimaging Resources Registry">-->
+                  Neuroimaging Resources Registry
+                </div>
+              </div>
+            </a>
+          </div>
+          <div class="col-xs-4 tab-wrapper">
+<!--             <a href="/xnat/login_return.php?return_to=/ir/app/template/Search.vm/node/projectData.a" title="Neuroimaging Data Repository"> -->
+            <a href="/xnat/index.php" title="Neuroimaging Data Repository">
+              <div class="tab tab-ir">
+                <div class="tab-letter tab-letter-ir">
+                  <img src="/themes/nitrc3.0/images/tab-letters-ir.png" alt="NITRC I R">
+                </div>
+                <div class="tab-tagline tab-tagline-ir">
+                  <!--<img src="/themes/nitrc3.0/images/tab-taglines-ir.png" alt="Neuroimaging Data Repository">-->
+                  Neuroimaging Data Repository
+                </div>
+              </div>
+            </a>
+          </div>
+          <div class="col-xs-4 tab-wrapper">
+            <a href="/ce/" title="Cloud Computing Environment">
+              <div class="tab tab-ce">
+                <div class="tab-letter tab-letter-ce">
+                  <img src="/themes/nitrc3.0/images/tab-letters-ce.png" alt="NITRC C E">
+                </div>
+                <div class="tab-tagline tab-tagline-ce">
+                  <!--<img src="/themes/nitrc3.0/images/tab-taglines-ce.png" alt="Cloud Computing Environment">-->
+                  Cloud Computing Environment
+                </div>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>    
+                <div class="container nitrc-body-r   container-legacy ">
+        		
+<div id="main-nav" class="row navrow">
+  <div class="col-sm-9 col-md-9">
+    <nav class="navbar navbar-default">
+      <div class="container">
+
+        <!-- Brand and toggle get grouped for better mobile display -->
+        <div class="navbar-header">
+            <div class="col-xs-10 hidden-sm hidden-md hidden-lg">
+                <div class="row">
+                    <div class="col-xs-8">
+                        <div id='user-links' class='user-links'><div class='' ><span class='user-links-login'><a href='/account/login.php'>Member login</a></span>&nbsp;|&nbsp;<span class='user-links-register'><a href='/account/register.php'>Register</a></span>&nbsp;|&nbsp;<span class="user-links-help"><a href="/help/user_guide.html">Help</a></span></div></div>
+                    </div>
+                    <div class="col-xs-4">
+                         <div class="sharethis-inline-share-buttons"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xs-2">
+                <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#nitrc-navbar-collapse" aria-expanded="false">
+                    <span class="sr-only">Toggle navigation</span>
+                    <span class="icon-bar"></span>
+                    <span class="icon-bar"></span>
+                    <span class="icon-bar"></span>
+                </button>
+            </div>
+        </div>
+
+        <div class="collapse navbar-collapse" id="nitrc-navbar-collapse">
+          <ul class="nav navbar-nav">
+
+            <li class="dropdown"> <!-- tools & resources menu -->
+              <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="true">Find <span class="caret"></span></a>                <ul class="dropdown-menu">
+                <li><a href="/search/?type_of_search=group">By Attribute</a>
+                </li>
+
+                <li><a href="/top/toplist.php?type=downloads">By Popularity</a></li>
+				<li><a href="/comparison/sitecompare.php">By Performance</a></li>
+              </ul>
+            </li> <!-- end tools & resources menu -->
+            
+            <li class="dropdown"> <!-- community menu -->
+              <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="true">Participate <span class="caret"></span></a>
+              <ul class="dropdown-menu">
+                <li><a href="/project/?group_id=6">Community</a></li>
+				<li><a href="/register/">Register New Tool or Resource</a></li>
+                <li><a href="/forum/forum.php?forum_id=2">Community Forums</a></li>
+                <li><a href="/forum/paged_forums.php">Recently Active Forums</a></li>
+                <li><a href="/calendar/index.php">Calendar of Events</a></li>
+              </ul>
+            </li> <!-- end Community -->
+
+		    <li class="dropdown"> <!-- support menu -->
+		    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Support <span class="caret"></span></a>
+		    <ul class="dropdown-menu">
+		      <li><a href="/help/contact_us.php">Contact Us</a></li>
+		      <li><a href="/plugins/mwiki/index.php/nitrc:User_Guide_-_Contents">User Help</a></li>
+		    </ul>
+		    </li> <!-- end support menu -->
+            
+		    <li class="dropdown">
+		    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">About NITRC <span class="caret"></span></a>
+		    </a>
+		    <ul class="dropdown-menu">
+		      <li><a href="/include/about_us.php">What is NITRC?</a></li>
+		      <li><a href="/include/team.php">NITRC TEAM</a></li>
+			  <li><a href="https://www.nitrc.org/plugins/mwiki/index.php?title=nitrc:User_Guide_-_Dataset_Acceptance_Policy">Dataset Acceptance Policy</a></li>
+		      <li><a href="/plugins/mwiki/index.php/nitrc:Testimonials">Our Users</a></li>
+			  <li><a href="/plugins/mwiki/index.php/nitrc:MainPage#Technical_Information">Technical Information</a></li>
+		      <li><a href="/plugins/mwiki/index.php/nitrc:Acknowledgement_of_Resource_Provider_and_NITRC">Cite Us</a></li>
+		    </ul>
+		    </li>
+		
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </div>
+  <div class="hidden-xs col-sm-3">
+    <div id='user-links' class='user-links'><div class='' ><span class='user-links-login'><a href='/account/login.php'>Member login</a></span>&nbsp;|&nbsp;<span class='user-links-register'><a href='/account/register.php'>Register</a></span>&nbsp;|&nbsp;<span class="user-links-help"><a href="/help/user_guide.html">Help</a></span></div></div>
+  </div>
+</div>
+        <div id="search-bar" class="row searchrow">
+  <div class="search-tool">
+    <form action="/search/" method="get" id="globalSearchForm">
+      <div class="row searchform form-group">
+        <div class="col-sm-10 col-md-9 search-element search-submit">
+          <label id="globalTypeOfSearchLabel" for="globalTypeOfSearch">search</label>
+          <select id="globalTypeOfSearch" name="type_of_search" class="form-control">
+            <option class="srch" value="full">Search within this tool/resource</option><option class="srch" value="frs">This tool/resource's releases</option><option class="srch" value="news">This tool/resource's news</option><option class="srch" value="crawler">Related Web Pages</option><option class="srch" value="group">Tools/Resources</option><option class="srch" value="people">People</option><input type="hidden" value="110" name="group_id" />
+          </select>
+
+          <label id="globalSearchQueryLabel" for="globalSearchQuery">for</label>
+          <input id="globalSearchQuery" placeholder="Start typing to search" class="" name="q" type="text" value="" title="Example searches:  morphology AND animation, modeling OR simulation, segmentation NOT Linux, &quot;region of interest&quot;" />
+          <button id="globalSearchButton" type="button" class="btn btn-default valign-middle"
+                    name="sa" value="Search" alt="Search the website"
+                    title="go"
+                    onClick="document.getElementById('globalSearchForm').submit();" >
+            <span class="glyphicon glyphicon-search"></span>
+          </button>
+
+          <script>
+            jQuery(document).ready(function(){
+              $(function() {
+                $( "#globalSearchQuery" ).autocomplete({
+                  source: neurolex_and_category_complete,
+                  select: process_autocomplete_select
+                }).data("ui-autocomplete")._renderItem = function (ul, item) {
+                  return $("<li></li>")
+                      .data("item.autocomplete", item)
+                      .append("<a>" + item.label + "</a>")
+                      .appendTo(ul);
+                };
+              });
+
+              // don't do the category tree highlighting on a search page, that only happens in the search within results there
+              if ( ! document.location.toString().match("/search/")) {
+                var tree_update_pending = false;
+                jQuery("#globalSearchQuery").on("keydown", function (e, ui) {
+                  if (!tree_update_pending) {
+                    setTimeout(() => {
+                      highlightTermsInTroveTree(jQuery("#globalSearchQuery").val());
+                    }, 1000);
+                  }
+                  setTimeout(() => {
+                    tree_update_pending = false
+                  }, 9990);
+                });
+              }
+
+
+              var autocomplete_click_handler_needed = true;
+              jQuery( "#globalSearchQuery").on("keydown", function(e, ui) {
+                //console.log("input key down");
+                removeTreeMarker();
+                setTimeout(removeTreeMarker, 10);
+
+                if ( autocomplete_click_handler_needed ) {
+                  jQuery("ul.ui-autocomplete").click(function () {
+                    //console.log("got a click");
+                    removeTreeMarker();
+                  });
+                }
+              });
+
+                function removeTreeMarker() {
+                var marker = '<i class="fa fa-sitemap" aria-hidden="true"></i> ';
+                var term = jQuery( "#globalSearchQuery").val();
+                var prefix = term.substring(0,marker.length);
+                if (prefix == marker) {
+                  term = term.substring(marker.length);
+                  jQuery( "#globalSearchQuery").val(term);
+                }
+              }
+
+            });
+          </script>
+
+          <span class="search-advanced">
+            <a class="btn btn-blue search-advanced-btn-normal" href="/search/advanced_search_builder.php">Advanced Search</a>
+            <a class="btn btn-blue search-advanced-btn-small" href="/search/advanced_search_builder.php" title="Advanced Search" aria-hidden="true"><i class="fa fa-cogs"></i></a>
+          </span>
+        </div>
+        <div class="hidden-sm hidden-xs col-md-2 donate-link">
+
+        </div>
+        <div class="hidden-xs col-sm-1">
+          <div class="sharethis-inline-share-buttons"></div>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+		
+
+
+		<!-- FR#10526  This is the NITRC 'Emergency Information banner -->
+		<div style="padding: 0; margin: 0; background-color: #FCDD01; text-align: center; font-size: 16px; height: 50px; width: 100%; box-sizing: border-box; display: flex; align-items: center; justify-content: center;" class="row searchrow">
+			<span style="color: #000; line-height: 1.2; padding: 0 15px;">
+				This repository is under review for potential modification in compliance with Administration directives.
+			</span>
+		</div>
+		
+        			
+			<div class="col-md-12">
+        
+        <!-- Left Off Canvas Navigation -->
+        	<div class="row">
+            	<div class="col-xs-12">
+                    <p class="visible-xs leftnav-toggle">
+                        <button type="button" class="btn btn-primary" data-toggle="offcanvas">Browse Tool Details</button>
+                    </p>
+                </div>
+            </div>
+			<div class="row row-offcanvas row-offcanvas-left">
+			 <div class="col-xs-6 col-sm-3 sidebar-offcanvas" id="sidebar" role="navigation">
+               <div class="list-group page-left-nav tool-resource-nav">
+			     <h1 class="condensed" onclick="window.location.href='/projects/itk-snap';" style="cursor: pointer">
+			       <span class="visible-xs offcanvas-close">
+                     <button type="button" class="btn btn-primary btn-xs" data-toggle="offcanvas"><em class="glyphicon glyphicon-remove"></em></button>
+                   </span>
+                   <span class="left-nav-title">ITK-SNAP</span>
+                </h1><a href='/projects/itk-snap/' class='list-group-item '>Summary</a><a href='/support/?group_id=110' class='list-group-item '>Support</a><a href='/search/advanced_search.php?group_id=110' class='list-group-item '>Advanced Search</a><a href='http://www.itksnap.org/pmwiki/pmwiki.php?n=Documentation.HomePage' class='list-group-item '>Docs</a><a href='/frs/?group_id=110' class='list-group-item  active '>Downloads</a><a href='/executedashboard/?group_id=110' class='list-group-item '>Execution Options</a><a href='/project/list_screenshots.php?group_id=110&screenshot_id=9' class='list-group-item '>Images</a><a href='http://www.itksnap.org/pmwiki/pmwiki.php?n=MailingLists.MailingLists' class='list-group-item '>Mailing Lists</a><a href='/news/?group_id=110' class='list-group-item '>News</a><a href='/pubmed/?group_id=110' class='list-group-item '>PubMed Mentions</a><a href='http://sourceforge.net/p/itk-snap/src/ci/master/tree/' class='list-group-item '>Source Code</a><a href='http://sourceforge.net/p/itk-snap/_list/tickets' class='list-group-item '>Tracker</a><div class='mb-20'></div><a href='http://itksnap.org' class='list-group-item '>Home Page</a><a href='http://picsl.upenn.edu' class='list-group-item '>PICSL Home</a></div></div>
+		<div id="main-content" class="col-xs-12 col-sm-9 content-div main-content">
+
+
+
+				
+                <div class="row">
+          <div class="col-xs-12 col-sm-12">
+            <span class='banner-wrapper'>
+             <style>  @media screen and (max-width: 239px) {    span.banner {display:none}  }   span.banner span.wide img {   max-width: 98%;  }  @media not screen { span.banner span.narrow, span.banner span.wide {display:none} }    </style>     <a href="https://form.typeform.com/to/tqXNpg" rel="noopener noreferrer" class="imageLink"><img src="http://nitrcint.projects.nitrc.org/banners/00-04-testimonial.png" style="border:none"  alt="NITRC Testimonial"></a>
+            </span>
+          </div>
+        </div>	            
+        <!--
+	<script type="text/javascript" src="./include/mango.js"></script>
+	<script type="text/javascript" src="http://java.com/js/deployJava.js"></script>
+-->
+<div id='summary_position'></div><p id="frs-intro-2">Below is a list of all files for ITK-SNAP. The release you have chosen is <span style="background-color:pink">highlighted</span>. Before downloading, you may want to read the Release Notes and ChangeLog (accessible by clicking on the release name).
+</p>
+<form name='multi-download' id='multi-download' action='/frs/multi-download.php' method='POST' ><span class="nitrc"><table class="sectionTableControlAlternate list table-responsive" id="project-downloads" cellspacing="1" cellpadding="1"><tr class="sectionTableControlRow"><td colspan=7>Package: nein2018&nbsp;&nbsp;<a href="/frs/monitor.php?filemodule_id=1676&group_id=110&start=1"><img src="/themes/nitrc2.0/images/ic/mail16w.png" alt="Monitor this package" title="Monitor this package" border="0" width="20" height="20" /></a>&nbsp;&nbsp;<span class='subscriber_count'><strong>1</strong> Subscriber</span></td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td rowspan=2 valign=top>Release</td><td colspan=6>Date</td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td class="frs2">Filename</td><td class="frs3">Size</td><td class="frs4">D/L</td><td class="frs5">Arch</td><td class="frs6">Type</td><td class="frs7">DOI</td></tr>
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="1.0" href="shownotes.php?release_id=3778">1.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3778" style="position:relative;left:-5px;" onclick="jQuery('.release_3778').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2018-04-26 21:32</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3778').length == 0) {
+				      jQuery('#all_3778').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_3778" type="checkbox" name="cb_10604">
+						<a href="/frs/download.php/10604/nein2018_archive.tar" title="nein2018_archive.tar">nein2018_archive.tar</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">327 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">84</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">Other</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/10605">Statistical analysis</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">136</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		</table></span><br><span class="nitrc"><table class="sectionTableControlAlternate list table-responsive" id="project-downloads" cellspacing="1" cellpadding="1"><tr class="sectionTableControlRow"><td colspan=7>Package: snap-docs&nbsp;&nbsp;<a href="/frs/monitor.php?filemodule_id=388&group_id=110&start=1"><img src="/themes/nitrc2.0/images/ic/mail16w.png" alt="Monitor this package" title="Monitor this package" border="0" width="20" height="20" /></a>&nbsp;&nbsp;<span class='subscriber_count'><strong>2</strong> Subscribers</span></td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td rowspan=2 valign=top>Release</td><td colspan=6>Date</td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td class="frs2">Filename</td><td class="frs3">Size</td><td class="frs4">D/L</td><td class="frs5">Arch</td><td class="frs6">Type</td><td class="frs7">DOI</td></tr>
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="ITK-SNAP 2.0" href="shownotes.php?release_id=699">ITK-SNAP 2.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_699" style="position:relative;left:-5px;" onclick="jQuery('.release_699').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2009-11-12 22:01</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_699').length == 0) {
+				      jQuery('#all_699').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_699" type="checkbox" name="cb_1307">
+						<a href="/frs/download.php/1307/keyboardshortcuts.pdf" title="keyboardshortcuts.pdf">keyboardshortcuts.pdf</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">66 KB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">11,320</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">pdf</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		</table></span><br><span class="nitrc"><table class="sectionTableControlAlternate list table-responsive" id="project-downloads" cellspacing="1" cellpadding="1"><tr class="sectionTableControlRow"><td colspan=7>Package: snap-c3d&nbsp;&nbsp;<a href="/frs/monitor.php?filemodule_id=300&group_id=110&start=1"><img src="/themes/nitrc2.0/images/ic/mail16w.png" alt="Monitor this package" title="Monitor this package" border="0" width="20" height="20" /></a>&nbsp;&nbsp;<span class='subscriber_count'><strong>2</strong> Subscribers</span></td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td rowspan=2 valign=top>Release</td><td colspan=6>Date</td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td class="frs2">Filename</td><td class="frs3">Size</td><td class="frs4">D/L</td><td class="frs5">Arch</td><td class="frs6">Type</td><td class="frs7">DOI</td></tr>
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="1.0.0" href="shownotes.php?release_id=2756">1.0.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_2756" style="position:relative;left:-5px;" onclick="jQuery('.release_2756').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2014-09-12 16:47</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_2756').length == 0) {
+				      jQuery('#all_2756').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7073">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,080</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7074">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">42 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,389</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7071">Windows 32bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">24 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,470</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="0.8.2" href="shownotes.php?release_id=705">0.8.2</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_705" style="position:relative;left:-5px;" onclick="jQuery('.release_705').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2009-11-18 14:53</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_705').length == 0) {
+				      jQuery('#all_705').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1327">c3d-0.8.2-Darwin-i386.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,403</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1328">c3d-0.8.2-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,533</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1329">c3d-0.8.2-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,070</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1326">c3d-0.8.2-win32-x86.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,610</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="NIGHTLY" href="shownotes.php?release_id=676">NIGHTLY</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_676" style="position:relative;left:-5px;" onclick="jQuery('.release_676').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2009-11-04 21:23</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_676').length == 0) {
+				      jQuery('#all_676').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1261">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">10 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,276</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6322">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">36 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,957</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6321">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">12 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,985</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		</table></span><br><span class="nitrc"><table class="sectionTableControlAlternate list table-responsive" id="project-downloads" cellspacing="1" cellpadding="1"><tr class="sectionTableControlRow"><td colspan=7>Package: snap-tutorial_data&nbsp;&nbsp;<a href="/frs/monitor.php?filemodule_id=296&group_id=110&start=1"><img src="/themes/nitrc2.0/images/ic/mail16w.png" alt="Monitor this package" title="Monitor this package" border="0" width="20" height="20" /></a>&nbsp;&nbsp;<span class='subscriber_count'><strong>1</strong> Subscriber</span></td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td rowspan=2 valign=top>Release</td><td colspan=6>Date</td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td class="frs2">Filename</td><td class="frs3">Size</td><td class="frs4">D/L</td><td class="frs5">Arch</td><td class="frs6">Type</td><td class="frs7">DOI</td></tr>
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.0" href="shownotes.php?release_id=2485">3.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_2485" style="position:relative;left:-5px;" onclick="jQuery('.release_2485').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2013-12-30 04:27</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_2485').length == 0) {
+				      jQuery('#all_2485').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_2485" type="checkbox" name="cb_10983">
+						<a href="/frs/download.php/10983/ashs_test.zip" title="ashs_test.zip">ashs_test.zip</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">10 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">5,450</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">.zip</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_2485" type="checkbox" name="cb_11021">
+						<a href="/frs/download.php/11021/bav_example.zip" title="bav_example.zip">bav_example.zip</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">6 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">4,099</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">.zip</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_2485" type="checkbox" name="cb_6161">
+						<a href="/frs/download.php/6161/braintumor.zip" title="braintumor.zip">braintumor.zip</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">19,767</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">.zip</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_2485" type="checkbox" name="cb_6176">
+						<a href="/frs/download.php/6176/diffusion.zip" title="diffusion.zip">diffusion.zip</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">11 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">8,904</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">.zip</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="1.0" href="shownotes.php?release_id=484">1.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_484" style="position:relative;left:-5px;" onclick="jQuery('.release_484').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2009-05-11 20:51</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_484').length == 0) {
+				      jQuery('#all_484').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<input class="release_484" type="checkbox" name="cb_750">
+						<a href="/frs/download.php/750/MRI-crop.zip" title="MRI-crop.zip">MRI-crop.zip</a></td><td class='mrt2' class="align-left" style="word-wrap: break-word;">409 KB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">19,458</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">.zip</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		</table></span><br><span class="nitrc"><table class="sectionTableControlAlternate list table-responsive" id="project-downloads" cellspacing="1" cellpadding="1"><tr class="sectionTableControlRow"><td colspan=7>Package: itk-snap&nbsp;&nbsp;<a href="/frs/monitor.php?filemodule_id=127&group_id=110&start=1"><img src="/themes/nitrc2.0/images/ic/mail16w.png" alt="Monitor this package" title="Monitor this package" border="0" width="20" height="20" /></a>&nbsp;&nbsp;<span class='subscriber_count'><strong>2</strong> Subscribers</span></td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td rowspan=2 valign=top>Release</td><td colspan=6>Date</td></tr><tr class="sectionTableHeaderRowAlternate dark-blue"><td class="frs2">Filename</td><td class="frs3">Size</td><td class="frs4">D/L</td><td class="frs5">Arch</td><td class="frs6">Type</td><td class="frs7">DOI</td></tr>
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.4.0" href="shownotes.php?release_id=8162">4.4.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_8162" style="position:relative;left:-5px;" onclick="jQuery('.release_8162').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2025-09-09 05:23</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_8162').length == 0) {
+				      jQuery('#all_8162').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/20318">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">223 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">429</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/20321">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">157 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">435</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/20320">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">179 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">414</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/20319">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">93 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">475</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="highlighted-row" ><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.4.0-beta" href="shownotes.php?release_id=7957">4.4.0-beta</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_7957" style="position:relative;left:-5px;" onclick="jQuery('.release_7957').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2025-08-20 00:00</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_7957').length == 0) {
+				      jQuery('#all_7957').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19912">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">217 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">65</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19909">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">157 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">272</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19910">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">179 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">56</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19911">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">93 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">112</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.4.0-alpha3" href="shownotes.php?release_id=7856">4.4.0-alpha3</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_7856" style="position:relative;left:-5px;" onclick="jQuery('.release_7856').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2025-07-11 09:20</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_7856').length == 0) {
+				      jQuery('#all_7856').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19708">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">217 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">320</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19707">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">158 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">276</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19706">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">180 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">263</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/19709">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">78 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">328</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.2.2" href="shownotes.php?release_id=6938">4.2.2</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_6938" style="position:relative;left:-5px;" onclick="jQuery('.release_6938').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2024-12-09 15:44</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_6938').length == 0) {
+				      jQuery('#all_6938').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/17872">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">187 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">645</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/17873">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">140 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">670</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/17870">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">160 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">626</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/17871">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">70 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">714</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.2.0" href="shownotes.php?release_id=6093">4.2.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_6093" style="position:relative;left:-5px;" onclick="jQuery('.release_6093').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2024-04-20 10:10</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_6093').length == 0) {
+				      jQuery('#all_6093').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/16120">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">201 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">780</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/16122">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">146 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">778</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/16121">MacOS x86</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">166 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">723</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/16119">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">59 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">966</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.2.0-rc.1" href="shownotes.php?release_id=5928">4.2.0-rc.1</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_5928" style="position:relative;left:-5px;" onclick="jQuery('.release_5928').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2024-03-12 14:08</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_5928').length == 0) {
+				      jQuery('#all_5928').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15775">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">201 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">485</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15777">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">146 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">519</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15776">MacOS x86</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">166 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">507</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15774">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">81 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">497</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.2.0-alpha.3" href="shownotes.php?release_id=5749">4.2.0-alpha.3</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_5749" style="position:relative;left:-5px;" onclick="jQuery('.release_5749').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2024-02-08 16:40</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_5749').length == 0) {
+				      jQuery('#all_5749').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15359">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">201 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">487</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15357">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">146 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">445</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15356">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">166 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">429</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/15358">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">81 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">499</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.0.2" href="shownotes.php?release_id=5032">4.0.2</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_5032" style="position:relative;left:-5px;" onclick="jQuery('.release_5032').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2023-09-30 11:54</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_5032').length == 0) {
+				      jQuery('#all_5032').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13698">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">192 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">922</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13696">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">126 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">934</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13697">MacOS x86-64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">144 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">916</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13695">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">58 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,141</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.0.1" href="shownotes.php?release_id=4820">4.0.1</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_4820" style="position:relative;left:-5px;" onclick="jQuery('.release_4820').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2023-04-13 19:40</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_4820').length == 0) {
+				      jQuery('#all_4820').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13395">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">174 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">645</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13394">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">125 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">627</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13393">MacOS x86-64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">143 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">652</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13392">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">54 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">687</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.0.0" href="shownotes.php?release_id=4773">4.0.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_4773" style="position:relative;left:-5px;" onclick="jQuery('.release_4773').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2023-02-20 00:00</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_4773').length == 0) {
+				      jQuery('#all_4773').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13279">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">174 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">616</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13277">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">125 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">580</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13276">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">141 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">544</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13278">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">54 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">624</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.0.0-rc.2" href="shownotes.php?release_id=4771">4.0.0-rc.2</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_4771" style="position:relative;left:-5px;" onclick="jQuery('.release_4771').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2023-02-13 12:11</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_4771').length == 0) {
+				      jQuery('#all_4771').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13273">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">174 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">496</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13272">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">125 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">526</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13271">MacOS x86-64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">141 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">516</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13270">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">76 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">577</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.0.0-rc.1" href="shownotes.php?release_id=4763">4.0.0-rc.1</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_4763" style="position:relative;left:-5px;" onclick="jQuery('.release_4763').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2023-01-27 03:43</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_4763').length == 0) {
+				      jQuery('#all_4763').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13247">MacOS arm64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">125 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">540</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13246">MacOS x86_64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">141 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">477</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/13241">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">76 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">558</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="4.0.0-beta" href="shownotes.php?release_id=4574">4.0.0-beta</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_4574" style="position:relative;left:-5px;" onclick="jQuery('.release_4574').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2022-03-31 00:00</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_4574').length == 0) {
+				      jQuery('#all_4574').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/12546">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">172 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">815</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/12545">MacOS ARM64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">124 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">829</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/12544">MacOS x86-64</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">140 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">876</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/12543">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">162 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">882</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.8.0
+
+Change log:
+See Git Revision History" href="shownotes.php?release_id=4090">3.8.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_4090" style="position:relative;left:-5px;" onclick="jQuery('.release_4090').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2019-06-12 11:08</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_4090').length == 0) {
+				      jQuery('#all_4090').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/11442">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">91 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">8,685</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/11441">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">88 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,771</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/11444">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">79 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">14,242</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/11443">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">37 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">42,503</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.8.0-beta
+
+Change log:
+See Git Revision History" href="shownotes.php?release_id=3923">3.8.0-beta</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3923" style="position:relative;left:-5px;" onclick="jQuery('.release_3923').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2018-09-26 16:13</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3923').length == 0) {
+				      jQuery('#all_3923').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/10980">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">453 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,231</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/11022">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">87 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,260</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/10982">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">79 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">4,433</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/10981">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">36 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">12,751</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.6.0
+
+Change log:
+See Git Revision History" href="shownotes.php?release_id=3494">3.6.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3494" style="position:relative;left:-5px;" onclick="jQuery('.release_3494').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2017-03-30 20:12</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3494').length == 0) {
+				      jQuery('#all_3494').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9997">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">43 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">11,145</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9998">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">29 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,024</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9995">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">28 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">15,033</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9996">MacOS 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">34 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,043</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9993">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">20 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">44,275</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9994">Windows 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">18 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,041</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.6.0-rc1
+
+Change log:
+See Git Revision History" href="shownotes.php?release_id=3364">3.6.0-rc1</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3364" style="position:relative;left:-5px;" onclick="jQuery('.release_3364').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2016-10-29 17:08</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3364').length == 0) {
+				      jQuery('#all_3364').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9374">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">45 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,344</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9377">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">32 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">145</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9373">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">30 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,264</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9376">MacOS 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">36 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">136</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9372">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">26 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">5,993</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9375">Windows 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">18 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">346</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.6.0-beta" href="shownotes.php?release_id=3338">3.6.0-beta</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3338" style="position:relative;left:-5px;" onclick="jQuery('.release_3338').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2016-09-28 15:26</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3338').length == 0) {
+				      jQuery('#all_3338').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9282">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">45 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">203</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9283">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">32 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">34</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9280">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">30 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">384</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9281">MacOS 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">36 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">34</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9278">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">26 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">976</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/9279">Windows 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">18 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">72</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.4.0" href="shownotes.php?release_id=3070">3.4.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3070" style="position:relative;left:-5px;" onclick="jQuery('.release_3070').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2015-11-30 05:00</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3070').length == 0) {
+				      jQuery('#all_3070').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7962">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">34 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">4,512</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7963">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">22 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,136</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7960">MacOS 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">21 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">6,224</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7961">MacOS 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">27 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,194</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7956">Windows 32bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">7,658</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7958">Windows 32bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">15 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,392</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7957">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">15,014</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7959">Windows 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">17 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,284</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.4.0-beta
+
+Change log:
+f312c0d (HEAD, origin/master, origin/HEAD, master) Fixed minor compile and runtime errors
+ d52073f Merge branch 'master' of $this-&gt;_build_link_list(&quot;ssh://git.code.sf.net/p/itk-snap/src&quot;, &quot;ssh://git.code.sf.net/p/itk-snap/src&quot;)
+ 9819e21 Fixed thumbnail related crash and cleaned up add image / overlay GUI
+ da0bb99 Got to compile and run on Qt4 on Mac. Awesome
+ 6f0cd91 Edited CMakeLists for Qt4 support
+ 5437c0c Fixed bug with annotation causing uncontrolled zoom
+ 06c9864 Annotation handled are movablegit statusgit status
+ ee1d008 Added opacity to annotations and made them sh" href="shownotes.php?release_id=3045">3.4.0-beta</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_3045" style="position:relative;left:-5px;" onclick="jQuery('.release_3045').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2015-08-20 17:32</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_3045').length == 0) {
+				      jQuery('#all_3045').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7894">itksnap-3.4.0-beta-20150826-Linux-x86_64-qt4.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">22 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">905</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7893">itksnap-3.4.0-beta-20150826-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">34 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">952</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7890">itksnap-3.4.0-beta-20150826-MacOS-x86_64.dmg</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">21 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,249</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7891">itksnap-3.4.0-beta-20150826-win32.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">21 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,244</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7892">itksnap-3.4.0-beta-20150826-win64.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">25 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,757</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.2.0" href="shownotes.php?release_id=2755">3.2.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_2755" style="position:relative;left:-5px;" onclick="jQuery('.release_2755').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2014-10-23 04:00</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_2755').length == 0) {
+				      jQuery('#all_2755').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7159">itksnap-3.2.0-20141023-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">34 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,131</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7070">itksnap-3.2.0-20141023-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,347</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7069">itksnap-3.2.0-20141023-MacOS-x86_64.dmg</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">4,638</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7068">itksnap-3.2.0-20141023-win32-AMD64.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">9,294</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="3.0.0" href="shownotes.php?release_id=2598">3.0.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_2598" style="position:relative;left:-5px;" onclick="jQuery('.release_2598').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2014-05-09 19:27</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_2598').length == 0) {
+				      jQuery('#all_2598').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6444">itksnap-3.0.0-20140509-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">32 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,011</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6443">itksnap-3.0.0-20140509-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">20 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,801</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6440">itksnap-3.0.0-20140509-MacOS-i386.dmg</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">26 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,108</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6439">itksnap-3.0.0-20140509-MacOS-x86_64.dmg</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">26 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,190</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6445">itksnap-3.0.0-20140509-source.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">3 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,233</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6442">itksnap-3.0.0-20140509-win32-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">13 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,224</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6441">itksnap-3.0.0-20140509-win64-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">15 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">6,581</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="NIGHTLY-V3" href="shownotes.php?release_id=2484">NIGHTLY-V3</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_2484" style="position:relative;left:-5px;" onclick="jQuery('.release_2484').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2013-12-29 22:12</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_2484').length == 0) {
+				      jQuery('#all_2484').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6158">Linux 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">20 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,079</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6157">Linux 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">32 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,219</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Linux</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6154">MacOS 32bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">26 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,260</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7966">MacOS 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">27 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">871</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Mac OS X</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6155">Windows 32bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">13 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,621</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7965">Windows 32bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">15 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">847</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/6156">Windows 64bit</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">15 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">4,878</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/7964">Windows 64bit Qt4</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">17 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">904</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Windows</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="2.4.0" href="shownotes.php?release_id=2129">2.4.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_2129" style="position:relative;left:-5px;" onclick="jQuery('.release_2129').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2012-11-21 16:16</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_2129').length == 0) {
+				      jQuery('#all_2129').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5074">itksnap-2.4.0-20121121-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">10 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,430</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5077">itksnap-2.4.0-20121121-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">10 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,145</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5076">itksnap-2.4.0-20121121-MacOS-i386.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">8 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,638</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5079">itksnap-2.4.0-20121121-MacOS-x86_64.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">4,292</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5080">itksnap-2.4.0-20121121-source.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">2 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,753</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5075">itksnap-2.4.0-20121121-win32-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">5,568</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/5078">itksnap-2.4.0-20121121-win64-x64.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">10 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">9,967</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="2.2.0" href="shownotes.php?release_id=1530">2.2.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_1530" style="position:relative;left:-5px;" onclick="jQuery('.release_1530').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2011-05-04 21:12</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_1530').length == 0) {
+				      jQuery('#all_1530').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3385">itksnap-2.2.0-20110504-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">8 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,669</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3388">itksnap-2.2.0-20110504-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">8 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,916</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3384">itksnap-2.2.0-20110504-MacOS-i386.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">7 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,584</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3387">itksnap-2.2.0-20110504-MacOS-x86_64.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">7 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,589</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3389">itksnap-2.2.0-20110504-source.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">3 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,980</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3383">itksnap-2.2.0-20110504-win32-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">7,162</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/3386">itksnap-2.2.0-20110504-win64-x64.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">7,300</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="2.1.4-rc1" href="shownotes.php?release_id=1229">2.1.4-rc1</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_1229" style="position:relative;left:-5px;" onclick="jQuery('.release_1229').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2010-10-20 16:34</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_1229').length == 0) {
+				      jQuery('#all_1229').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/2559">itksnap-2.1.4-rc1-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">8 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,331</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/2560">itksnap-2.1.4-rc1-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">8 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,613</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/2557">itksnap-2.1.4-rc1-MacOS-i386.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">7 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,116</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/2558">itksnap-2.1.4-rc1-MacOS-x86_64.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">7 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,611</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/2555">itksnap-2.1.4-rc1-win32-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,798</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/2556">itksnap-2.1.4-rc1-win64-x64.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">10 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,057</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="2.0.0" href="shownotes.php?release_id=704">2.0.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_704" style="position:relative;left:-5px;" onclick="jQuery('.release_704').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2009-11-18 10:29</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_704').length == 0) {
+				      jQuery('#all_704').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1323">itksnap-2.0.0-Darwin-i386.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,581</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1324">itksnap-2.0.0-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,892</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1325">itksnap-2.0.0-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,285</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">x86_64</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/1322">itksnap-2.0.0-win32-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;"></td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">7,020</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">i386</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="medium-blue"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;<strong>
+				<a title="1.8.0" href="shownotes.php?release_id=483">1.8.0</a></strong></td><td class='mrt1' colspan="6" class="align-left" style="word-wrap: break-word;"><input type="checkbox" id="all_483" style="position:relative;left:-5px;" onclick="jQuery('.release_483').prop('checked', jQuery(this).prop('checked'));" >&nbsp;<strong>
+				2009-05-11 20:40</strong><script type="text/javascript">
+				  jQuery('document').ready(function(){
+				    if (jQuery('.release_483').length == 0) {
+				      jQuery('#all_483').hide();
+				    }
+				  });</script></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/747">itksnap-1.8.0-20090210-Darwin-i386.zip</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">12 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">3,103</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/748">itksnap-1.8.0-20090210-Linux-i686.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">8 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,452</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-even"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/749">itksnap-1.8.0-20090210-Linux-x86_64.tar.gz</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">9 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">1,471</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		
+		<tr class="frs-download-file-odd"><td class='mrt0' colspan="1" style="word-wrap: break-word;">&nbsp;</td><td class='mrt1' colspan=1 style="word-wrap: break-word;"><dd>
+						<a href="/frs/downloadlink.php/746">itksnap-1.8.0-20090210-win32-x86.exe</a> &nbsp;&nbsp;(url)</td><td class='mrt2' class="align-left" style="word-wrap: break-word;">6 MB</td><td class='mrt3' class="align-left" style="padding-left:10px; padding-right: 10px" style="word-wrap: break-word;">2,982</td><td class='mrt4' class="align-left" style="word-wrap: break-word;">Any</td><td class='mrt5' class="align-left" style="word-wrap: break-word;">URL</td><td class='mrt6' class='align-left' style="word-wrap: break-word;"></td></tr>
+		</table></span><br>
+<div id="summary_table_contents">
+<div class="frs_total_header pageHeader">File Release Download: Quick View</div>
+<span class="nitrc">
+<div id="frs-summary-header">
+<div class="header">File Release Download: Summary</div><div class="sectionTableControlRowAlternate"><div class="col-md-3 col-sm-6"><div class="stats">35 releases</div></div><div class="col-md-3 col-sm-6"><div class="stats">155 files</div></div><div class="col-md-3 col-sm-6"><div class="stats">10 GB</div></div><div class="col-md-3 col-sm-6"><div class="stats">483617 downloads</div></div></div></div><table  class="sectionTableControlAlternate" id="frs-summary-table"></table></span></br></div>
+<script language='javascript'>$('#summary_table_contents').appendTo('#summary_position');</script><a class='btn btn-green' href='#' onclick='$("form#multi-download").submit();'>Download Selected</a></form><!-- begin footer -->
+							</td>
+							<td class="right legacyExtra"></td>
+						</tr>
+						<tr class="bottom">
+							<td class="left legacyExtra"></td>
+							<td class="center legacyExtra"></td>
+							<td class="right legacyExtra"></td>
+						</tr>
+					</table>
+				</div>
+			</div>
+		</span>
+
+      <!-- close the content div -->
+      </div></div>
+
+<span class="nitrc">
+  <footer>
+    <div class="container">
+      <div class="row footer-1st-row">
+        <div class="col-md-4">
+          <div class="footer-logo">
+            <p><a href="/plugins/mwiki/index.php/nitrc:NITRC_Release_Notes">v2.1.76-2</a></p>
+          </div>
+        </div>
+
+        <div class="col-md-8">
+          <div class="row footer-links">
+            <div class="col-xs-4 col-sm-2">
+              <a href="/tracker/?func=add&group_id=6&atid=917">Feedback</a>
+            </div>
+            <div class="col-xs-4 col-sm-2">
+              <a href="/include/privacy.php">Privacy</a>
+            </div>
+            <div class="col-xs-4 col-sm-2">
+              <a href="/include/accessibility.php">Accessibility</a>
+            </div>
+            <div class="col-xs-4 col-sm-2">
+              <a href="https://www.nitrc.org/plugins/mwiki/index.php?title=nitrc:Acknowledgement_of_Resource_Provider_and_NITRC">Copyright</a>
+            </div>
+            <div class="col-xs-4 col-sm-2">
+              <a href="/include/glossary.php">Glossary</a>
+            </div>
+            <div class="col-xs-4 col-sm-2">
+              <a href="http://www.nitrc.org/plugins/mwiki/index.php/nitrc:Site_Map">Site Map</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="col-md-9 footer-2nd-row">
+          <div class="nih-grant-text">
+            <p><img src="/themes/nitrc3.0/images//nih-logo-footer.png" alt="National Institutes of Health">Funded by NIH Grant number: <a target="_blank" href="https://reporter.nih.gov/search/yuVy1UCwdU-MJ07RP9EPjQ/project-details/10246418">5R24EB029173</a></p>
+          </div>
+        </div>
+
+        <div class="col-md-3">
+          <div class="col-md-12 google-translate">
+            <!-- [#6677] Google Translate -->
+<div id="google_translate_element"></div><script type="text/javascript">
+function googleTranslateElementInit() {
+  new google.translate.TranslateElement({pageLanguage: 'en'}, 'google_translate_element');
+}
+</script><script type="text/javascript" src="//translate.google.com/translate_a/element.js?cb=googleTranslateElementInit"></script>
+          </div>
+        </div>
+      </div>
+    </div>
+  </footer>
+</span> <!-- end container nitrc-body-r -->
+<div id="dialog">
+  <p></p>
+</div>
+
+<script type="text/javascript">
+
+  function openDialog(title, message) {
+	jQuery('#dialog p').html(message);
+	jQuery('#dialog').dialog({
+		title: title,
+		modal: false,
+		buttons: [
+		    {
+		      text: "Close",
+		      click: function() {
+		        jQuery(this).dialog( "close" );
+		      }
+		    }
+		]
+	});
+  }
+
+  var gaJsHost = ( (document.location.protocol == 'https:') ? 'https://ssl.' : 'http://www.' );
+	
+		document.write(unescape("%3Cscript src='" + gaJsHost + "google-analytics.com/ga.js' type='text/javascript'%3E%3C/script%3E"));
+  
+</script>
+
+<script type="text/javascript">
+      function admin_window(adminurl) {
+        AdminWin = window.open(adminurl,'AdminWindow','scrollbars=yes,resizable=yes,toolbar=yes,height=400,width=400,top=2,left=2');
+        AdminWin.focus();
+      }
+
+      function help_window(helpurl,options) {
+        if (options == undefined) options='scrollbars=yes,resizable=yes,toolbar=no,height=400,width=400';
+        HelpWin = window.open(helpurl,'HelpWindow',options);
+        HelpWin.focus();
+      }
+</script>
+
+<script type="text/javascript">
+
+  var altPageTracker;
+
+  function trackExternalLink(a)
+  {
+    try { altPageTracker._trackPageview("/external/" + a.href); } catch(err) { }
+  }
+
+  function trackInternalDownload(a)
+  {
+    try { altPageTracker._trackPageview(a.href); } catch(err) { }
+  }
+
+  function beginGoogleAnalyticsTracking()
+  {
+
+    // Add onclicks to links as needed
+    var localhostMatcher = new RegExp('^\/|(http(s?):\/\/' + document.location.host + ')');
+    var uriSchemeMatcher = /^[a-z1-9\+\.\-]+:/i;
+    var specialMatcher = /(((\/?docman\/)?view\.php)|((\/?frs\/)?download\.php)|(\/snapshots\.php))/;
+    var documentMatcher = /(([^\/].+\/((\?.*)?))|((\/(\?.*))|((\.php((\?.*)?|(\/.*(\/?))?)))|(\.htm(l?))))(\#.*)?$/;
+    for (var i = 0; i < document.links.length; ++i)
+    {
+      if ( document.links[i].onclick == undefined ) {
+        if ( !document.links[i].href.match(localhostMatcher) && document.links[i].href.match(uriSchemeMatcher) ) {
+          document.links[i].setAttribute('onclick', 'trackExternalLink(this);');
+          continue;
+        }
+        if ( document.links[i].href.match(specialMatcher) || !document.links[i].href.match(documentMatcher) ) {
+          document.links[i].setAttribute('onclick', 'trackInternalDownload(this);');
+          continue;
+        }
+      }
+    }
+  }
+
+  beginGoogleAnalyticsTracking();
+
+</script>
+    
+	</body>
+</html>
