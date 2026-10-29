@@ -1,0 +1,33 @@
+// ============================================================
+// 健康管理计划 —— 单表可扩展 Prisma Schema (PostgreSQL)
+// 与 health_plan_schema.sql 对应
+// 设计: 1 张表，核心字段为列，完整结构存于 Json 字段
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model HealthPlan {
+  id           String    @id @default(uuid()) @db.Uuid
+  title        String    @db.VarChar(120)
+  status       String    @default("DRAFT") @db.VarChar(20)
+  confirmation String    @default("PENDING") @db.VarChar(20)
+  version      String    @default("draft") @db.VarChar(20)
+  planType     String    @default("HEALTH_MANAGEMENT") @db.VarChar(40)
+  patientRef   String?   @db.VarChar(64)
+  payload      Json // 整份计划结构，可无限扩展；GIN 索引见 SQL 文件
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  createdBy    String?   @db.VarChar(64)
+
+  @@index([status])
+  @@index([patientRef])
+  @@index([planType])
+  @@map("health_plan")
+}
