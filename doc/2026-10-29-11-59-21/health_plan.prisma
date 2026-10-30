@@ -1,7 +1,6 @@
 // ============================================================
-// 健康管理计划 —— 单表可扩展 Prisma Schema (PostgreSQL)
-// 与 health_plan_schema.sql 对应
-// 设计: 1 张表，核心字段为列，完整结构存于 Json 字段
+// 健康管理计划 Prisma Schema (PostgreSQL)
+// 与 health_plan_schema.sql 一一对应
 // ============================================================
 
 generator client {
@@ -13,21 +12,242 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model HealthPlan {
-  id           String    @id @default(uuid()) @db.Uuid
-  title        String    @db.VarChar(120)
-  status       String    @default("DRAFT") @db.VarChar(20)
-  confirmation String    @default("PENDING") @db.VarChar(20)
-  version      String    @default("draft") @db.VarChar(20)
-  planType     String    @default("HEALTH_MANAGEMENT") @db.VarChar(40)
-  patientRef   String?   @db.VarChar(64)
-  payload      Json // 整份计划结构，可无限扩展；GIN 索引见 SQL 文件
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-  createdBy    String?   @db.VarChar(64)
+enum PlanStatus         { DRAFT CONFIRMED ACTIVE ARCHIVED }
+enum ConfirmationStatus { PENDING CONFIRMED REJECTED }
+enum RiskLevel          { HIGH MEDIUM LOW }
+enum GoalPhase          { SHORT_TERM MID_SHORT_TERM MID_LONG_TERM LONG_TERM }
+enum GoalType           { BEHAVIORAL MEASURABLE SCREENING }
+// 运算符枚举成员不支持符号，用缩写代替: < ≤ > ≥ =
+enum ComparisonOperator { LT LTE GT GTE EQ }
 
-  @@index([status])
-  @@index([patientRef])
-  @@index([planType])
+model HealthPlan {
+  id            String               @id @default(uuid()) @db.Uuid
+  title         String               @db.VarChar(120)
+  status        PlanStatus           @default(DRAFT)
+  confirmation  ConfirmationStatus   @default(PENDING)
+  version       String               @default("draft") @db.VarChar(20)
+  note          String?
+  baselineTrend String? // recentTrend (计划级)
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  baselineMetrics      BaselineMetric[]
+  diagnoses            Diagnosis[]
+  lifestyleInventories LifestyleInventory[]
+  riskItems            RiskItem[]
+  goals                Goal[]
+  diseaseIntervention  DiseaseIntervention?
+  nutritionRules       NutritionRule[]
+  exercisePlan         ExercisePlan?
+  psychologyRoutine    PsychologyRoutine?
+  predictiveInterventions PredictiveIntervention[]
+  routineWeekly        RoutineRecordingWeekly[]
+  monthlyMetrics       MonthlyMetric[]
+  dynamicAdjustment    DynamicAdjustment?
+  dynamicBasis         DynamicAdjustmentBasis[]
+  assessmentTrigger    AssessmentTrigger?
+
   @@map("health_plan")
+}
+
+model BaselineMetric {
+  id            BigInt    @id @default(autoincrement())
+  plan          HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId        String    @db.Uuid
+  code          String    @db.VarChar(40) // GLU_FASTING / HBAC1C / BP / BMI
+  name          String    @db.VarChar(60)
+  value         Decimal?  @db.Decimal(10, 3)
+  systolic      Int?      // 仅血压
+  diastolic     Int?      // 仅血压
+  unit          String?   @db.VarChar(20)
+  referenceRange String?  @db.VarChar(40)
+  status        String?   @db.VarChar(20) // 偏高 / 超重
+
+  @@unique([planId, code])
+  @@index([planId])
+  @@map("baseline_metric")
+}
+
+model Diagnosis {
+  id       BigInt    @id @default(autoincrement())
+  plan     HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId   String    @db.Uuid
+  disease  String    @db.VarChar(120)
+  detail   String?
+
+  @@index([planId])
+  @@map("diagnosis")
+}
+
+model LifestyleInventory {
+  id       BigInt    @id @default(autoincrement())
+  plan     HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId   String    @db.Uuid
+  category String    @db.VarChar(40)
+  finding  String?
+  issue    String?
+
+  @@index([planId])
+  @@map("lifestyle_inventory")
+}
+
+model RiskItem {
+  id        BigInt     @id @default(autoincrement())
+  plan      HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId    String     @db.Uuid
+  level     RiskLevel
+  riskText  String
+
+  @@index([planId])
+  @@map("risk_item")
+}
+
+model Goal {
+  id          BigInt    @id @default(autoincrement())
+  plan        HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId      String    @db.Uuid
+  goalCode    String    @db.VarChar(20) // ST-1 / MS-2 ...
+  phase       GoalPhase
+  type        GoalType
+  category    String?   @db.VarChar(40)
+  description String
+  targets     GoalTarget[]
+
+  @@index([planId])
+  @@map("goal")
+}
+
+model GoalTarget {
+  id        BigInt              @id @default(autoincrement())
+  goal      Goal                @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  goalId    BigInt
+  metric    String              @db.VarChar(60)
+  code      String?             @db.VarChar(40)
+  operator  ComparisonOperator?
+  value     Decimal?            @db.Decimal(12, 3)
+  unit      String?             @db.VarChar(20)
+
+  @@index([goalId])
+  @@map("goal_target")
+}
+
+model DiseaseIntervention {
+  id          BigInt    @id @default(autoincrement())
+  plan        HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId      String    @db.Uuid
+  module      String    @db.VarChar(40)
+  drug        String?   @db.VarChar(120)
+  dose        String?   @db.VarChar(40)
+  frequency   String?   @db.VarChar(40)
+  reminder    String?
+  reviewCycle String?
+
+  @@unique([planId])
+  @@map("disease_intervention")
+}
+
+model NutritionRule {
+  id       BigInt              @id @default(autoincrement())
+  plan     HealthPlan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId   String              @db.Uuid
+  item     String              @db.VarChar(40)
+  rule     String?             @db.VarChar(60) // 低GI
+  operator ComparisonOperator?
+  value    Decimal?            @db.Decimal(12, 3)
+  unit     String?             @db.VarChar(20)
+
+  @@index([planId])
+  @@map("nutrition_rule")
+}
+
+model ExercisePlan {
+  id           BigInt    @id @default(autoincrement())
+  plan         HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId       String    @db.Uuid
+  module       String    @db.VarChar(40)
+  type         String?   @db.VarChar(40)
+  timing       String?   @db.VarChar(40)
+  frequency    String?   @db.VarChar(40)
+  durationMin  Int?
+  splitOption  String?
+
+  @@unique([planId])
+  @@map("exercise_plan")
+}
+
+model PsychologyRoutine {
+  id            BigInt    @id @default(autoincrement())
+  plan          HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId        String    @db.Uuid
+  module        String    @db.VarChar(40)
+  sleepBefore   String?   @db.VarChar(10)
+  relaxation    String?
+  familySupport String?
+
+  @@unique([planId])
+  @@map("psychology_routine")
+}
+
+model PredictiveIntervention {
+  id     BigInt    @id @default(autoincrement())
+  plan   HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId String    @db.Uuid
+  type   String    @db.VarChar(60)
+  action String
+
+  @@index([planId])
+  @@map("predictive_intervention")
+}
+
+model RoutineRecordingWeekly {
+  id    BigInt    @id @default(autoincrement())
+  plan  HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId String   @db.Uuid
+  seq   Int       @db.SmallInt
+  item  String
+
+  @@index([planId])
+  @@map("routine_recording_weekly")
+}
+
+model MonthlyMetric {
+  id     BigInt    @id @default(autoincrement())
+  plan   HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId String    @db.Uuid
+  metric String    @db.VarChar(60)
+  code   String?   @db.VarChar(40)
+
+  @@index([planId])
+  @@map("monthly_metric")
+}
+
+model DynamicAdjustment {
+  id        BigInt    @id @default(autoincrement())
+  plan      HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId    String    @db.Uuid
+  principle String?
+
+  @@unique([planId])
+  @@map("dynamic_adjustment")
+}
+
+model DynamicAdjustmentBasis {
+  id         BigInt    @id @default(autoincrement())
+  plan       HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId     String    @db.Uuid
+  basisText  String
+
+  @@index([planId])
+  @@map("dynamic_adjustment_basis")
+}
+
+model AssessmentTrigger {
+  id      BigInt    @id @default(autoincrement())
+  plan    HealthPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId  String    @db.Uuid
+  trigger String?   @db.VarChar(60)
+  action  String?
+
+  @@unique([planId])
+  @@map("assessment_trigger")
 }
