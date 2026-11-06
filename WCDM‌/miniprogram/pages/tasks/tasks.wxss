@@ -1,0 +1,98 @@
+.tasks-page {
+  padding-top: 8rpx;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 24rpx 4rpx;
+}
+
+.filters {
+  flex: 1;
+  display: flex;
+}
+
+.filter {
+  font-size: 26rpx;
+  color: #4b5563;
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  margin-right: 14rpx;
+  background: #fff;
+}
+
+.filter.active {
+  background: #1677ff;
+  color: #fff;
+}
+
+.gen-btn {
+  font-size: 24rpx;
+}
+
+.hint {
+  margin: 20rpx;
+  font-size: 25rpx;
+  color: #ad6800;
+  line-height: 40rpx;
+  background: #fffbe6;
+  border: 1rpx solid #ffe58f;
+  border-radius: 12rpx;
+  padding: 18rpx 22rpx;
+}
+
+.task-card {
+  background: #fff;
+  border-radius: 16rpx;
+  margin: 20rpx;
+  padding: 24rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.04);
+}
+
+.task-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.task-title {
+  flex: 1;
+  font-size: 30rpx;
+  font-weight: 600;
+  margin-right: 16rpx;
+  line-height: 42rpx;
+}
+
+.tag-row {
+  margin-top: 12rpx;
+}
+
+.task-content {
+  margin-top: 14rpx;
+  font-size: 26rpx;
+  color: #4b5563;
+  line-height: 40rpx;
+}
+
+.task-meta {
+  margin-top: 14rpx;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.meta-item {
+  font-size: 24rpx;
+  color: #8c8c8c;
+  margin-right: 24rpx;
+}
+
+.task-actions {
+  margin-top: 20rpx;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.done-btn {
+  font-size: 26rpx;
+}

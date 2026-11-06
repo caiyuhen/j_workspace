@@ -1,0 +1,129 @@
+.chat-page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+.chat-list {
+  flex: 1;
+  padding: 20rpx 0;
+  box-sizing: border-box;
+}
+
+.list-pad {
+  height: 40rpx;
+}
+
+.empty-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2329;
+  margin-bottom: 16rpx;
+}
+
+.empty-hint {
+  font-size: 26rpx;
+  color: #8c8c8c;
+  line-height: 42rpx;
+}
+
+.chat-row {
+  display: flex;
+  padding: 10rpx 24rpx;
+}
+
+.row-left {
+  justify-content: flex-start;
+}
+
+.row-right {
+  justify-content: flex-end;
+}
+
+.bubble {
+  max-width: 78%;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  line-height: 42rpx;
+  word-break: break-word;
+}
+
+.bubble-assistant {
+  background: #fff;
+  color: #1f2329;
+  border-top-left-radius: 4rpx;
+}
+
+.bubble-user {
+  background: #1677ff;
+  color: #fff;
+  border-top-right-radius: 4rpx;
+}
+
+.bubble-system {
+  background: #f0f5ff;
+  color: #2f54eb;
+  font-size: 24rpx;
+}
+
+.bubble-error {
+  background: #fff2f0;
+  color: #f5222d;
+  font-size: 24rpx;
+}
+
+.bubble-tool {
+  background: #fafafa;
+  border: 1rpx dashed #d9d9d9;
+  color: #4b5563;
+  max-width: 88%;
+  width: 100%;
+}
+
+.tool-head {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #1677ff;
+  margin-bottom: 10rpx;
+}
+
+.tool-label {
+  font-size: 22rpx;
+  color: #8c8c8c;
+  margin: 10rpx 0 6rpx;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 20rpx 8rpx;
+  background: #fff;
+  border-top: 1rpx solid #eee;
+}
+
+.composer-input {
+  flex: 1;
+  background: #f5f7fa;
+  border-radius: 999rpx;
+  padding: 16rpx 28rpx;
+  font-size: 28rpx;
+  margin-right: 16rpx;
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+}
+
+.composer-btn {
+  margin-left: 12rpx;
+  font-size: 26rpx;
+  line-height: 2.2;
+}
+
+.composer-btn.primary {
+  background: #1677ff;
+  color: #fff;
+}

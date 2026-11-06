@@ -1,0 +1,74 @@
+<view class="dash-page">
+  <view class="card">
+    <view class="dash-head">
+      <view class="dash-head-left">
+        <view class="card-title">健康评估</view>
+        <view class="muted">生成时间：{{timeText}}</view>
+      </view>
+      <button class="eval-btn" size="mini" type="primary" bindtap="onEvaluate">立即评估</button>
+    </view>
+
+    <view wx:if="{{history.length}}" class="history-row">
+      <text class="history-label">历史记录</text>
+      <picker
+        mode="selector"
+        range="{{historyLabels}}"
+        value="{{historyIndex}}"
+        bindchange="onSelectHistory"
+      >
+        <view class="picker">{{historyLabels[historyIndex] || '请选择'}} ▾</view>
+      </picker>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">加载中…</view>
+
+  <block wx:elif="{{hasChart}}">
+    <view class="card score-card">
+      <view class="score-num">{{assessment.totalScore}}</view>
+      <view class="score-side">
+        <text class="tag {{levelClass}}">{{assessment.level}}</text>
+        <view class="muted">总分（满分 100）</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">维度明细</view>
+      <view class="dim-row" wx:for="{{dims}}" wx:key="name" wx:for-item="d">
+        <view class="dim-left">
+          <view class="dim-name">{{d.name}}</view>
+          <view class="muted">{{d.detail}}</view>
+        </view>
+        <view class="dim-right">
+          <view class="dim-score">{{d.score}}</view>
+          <view class="muted">{{d.ratio}} · 权重 {{d.weight}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">七维雷达</view>
+      <view class="chart-box">
+        <ec-canvas id="radar" canvas-id="radar-canvas" ec="{{ecRadar}}"></ec-canvas>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">各维度完成率</view>
+      <view class="chart-box">
+        <ec-canvas id="completion" canvas-id="completion-canvas" ec="{{ecCompletion}}"></ec-canvas>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">评估总分趋势</view>
+      <view class="chart-box">
+        <ec-canvas id="trend" canvas-id="trend-canvas" ec="{{ecTrend}}"></ec-canvas>
+      </view>
+    </view>
+  </block>
+
+  <view wx:else class="empty">暂无评估记录，点击「立即评估」生成</view>
+
+  <view class="compliance">评估结果仅供参考，请结合医生建议</view>
+</view>

@@ -1,0 +1,187 @@
+import httpx
+import pytest
+
+from app.adapters.llm import mock
+from app.adapters.llm.client import LlmClient, LlmUnavailableError, extract_json
+from app.schemas.plan_content import HealthPlanContent
+
+
+def test_extract_json_from_fenced_block():
+    text = '说明如下：\n```json\n{"a": 1, "b": {"c": 2}}\n```\n以上。'
+    assert extract_json(text) == {"a": 1, "b": {"c": 2}}
+
+
+def test_extract_json_none_when_absent():
+    assert extract_json("没有 JSON") is None
+
+
+def test_generate_plan_uses_remote_response():
+    plan = mock.plan_content()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        return httpx.Response(200, json={"response": "```json\n" + json.dumps(plan) + "\n```"})
+
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    result = client.generate_plan({"patientId": 123})
+
+    assert result["planMeta"]["title"] == plan["planMeta"]["title"]
+    # 结果应能通过 Schema 校验
+    HealthPlanContent.model_validate(result)
+
+
+def test_generate_plan_falls_back_to_mock_when_unreachable():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom", request=request)
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    result = client.generate_plan({"patientId": 123})
+
+    HealthPlanContent.model_validate(result)
+    assert result["basicHealthAssessment"]["diagnoses"]
+
+
+def test_chat_falls_back_and_marks_reason():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom", request=request)
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    result = client.chat("你好")
+
+    assert result["rag_meta"]["fallback_reason"] == "llm_unreachable"
+
+
+def test_generate_tasks_falls_back_to_mock():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom", request=request)
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    result = client.generate_tasks({"planMeta": {}})
+
+    assert isinstance(result["tasks"], list) and len(result["tasks"]) > 0
+
+
+def test_retries_and_reconnects_until_success():
+    """前两次超时，第三次成功：应自动重连重试并返回真实结果。"""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"response": "真实回答"})
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=3,
+        sleep=lambda _s: None,
+    )
+    result = client.chat("你好", use_rag=False, retrieval_methods=[])
+
+    assert calls["n"] == 3
+    assert result["response"] == "真实回答"
+
+
+def test_raises_when_retries_exhausted_and_fallback_off():
+    """重试耗尽且禁用 Mock 兜底：抛 LlmUnavailableError（不静默降级）。"""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        raise httpx.ReadTimeout("still slow", request=request)
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=2,
+        fallback_to_mock=False,
+        sleep=lambda _s: None,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.chat("你好", use_rag=False, retrieval_methods=[])
+
+    assert calls["n"] == 3  # 首次 + 2 次重试
+
+
+def test_non_retryable_status_not_retried():
+    """4xx 属不可重试错误：只请求一次，直接按失败处理。"""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(400, json={"detail": "bad"})
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=3,
+        sleep=lambda _s: None,
+    )
+    result = client.chat("你好")
+
+    assert calls["n"] == 1
+    assert result["rag_meta"]["fallback_reason"] == "llm_unreachable"
+
+
+def test_error_body_in_2xx_is_retried_then_falls_back():
+    """服务端以 200 返回 {"error": ...}：应视作可重试失败，重试耗尽后回退 Mock。"""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={"error": "Unable to connect to LLM service"})
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=2,
+        sleep=lambda _s: None,
+    )
+    result = client.chat("你好")
+
+    assert calls["n"] == 3  # 首次 + 2 次重试
+    assert result["rag_meta"]["fallback_reason"] == "llm_unreachable"
+
+
+def test_retry_callback_reports_attempt_and_error():
+    """重试时应把尝试序号、错误类型和退避时间回调给上层。"""
+    calls = {"n": 0}
+    retries: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"response": "真实回答"})
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=2,
+        sleep=lambda _s: None,
+    )
+    result = client.chat(
+        "你好",
+        use_rag=False,
+        retrieval_methods=[],
+        on_retry=lambda info: retries.append(info),
+    )
+
+    assert result["response"] == "真实回答"
+    assert len(retries) == 1
+    assert retries[0]["path"] == "/chat"
+    assert retries[0]["attempt"] == 1
+    assert retries[0]["maxRetries"] == 2
+    assert retries[0]["errorType"] == "ReadTimeout"
+    assert retries[0]["delaySeconds"] >= 2
