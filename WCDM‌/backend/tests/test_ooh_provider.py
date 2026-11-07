@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from app.adapters.ooh.client import OohClient, OohVipExpiredError
+from app.adapters.ooh.client import OohApiError, OohClient, OohVipExpiredError
 from app.adapters.ooh.provider import MockOohProvider, RealOohProvider, build_provider
 from app.adapters.ooh.signer import (
     HEADER_APP_ID,
@@ -48,29 +48,53 @@ def test_real_provider_sends_signature_headers():
     assert headers.get(HEADER_SIGNATURE)
 
 
-def test_vip_expired_raises():
-    priv_b64, _ = make_rsa_keys()
+def _client_returning(priv_b64: str, body: dict) -> OohClient:
+    """构造一个固定返回指定包络的 OohClient（MockTransport）。"""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"code": "0", "msg": "用户vip已过期", "data": None})
+        return httpx.Response(200, json=body)
 
-    http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = OohClient("https://ooh.example.com", OohSigner("a", priv_b64), client=http_client)
+    return OohClient(
+        "https://ooh.example.com",
+        OohSigner("a", priv_b64),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+
+def test_vip_expired_raises():
+    priv_b64, _ = make_rsa_keys()
+    client = _client_returning(priv_b64, {"code": "0", "msg": "用户vip已过期", "data": None})
 
     with pytest.raises(OohVipExpiredError):
         client.get_device_data(123)
 
 
-def test_api_error_raises_on_failure_envelope():
+def test_latest_plan_returns_none_when_absent():
+    """4.5.5 无计划时 returnState=0 + 「计划不存在」是正常分支，应返回 None 而非抛错。"""
     priv_b64, _ = make_rsa_keys()
+    client = _client_returning(
+        priv_b64, {"returnState": "0", "code": "0", "msg": "计划不存在", "data": None}
+    )
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"returnState": "0", "msg": "计划不存在", "data": None})
+    assert client.get_latest_plan(123) is None
 
-    http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = OohClient("https://ooh.example.com", OohSigner("a", priv_b64), client=http_client)
 
-    from app.adapters.ooh.client import OohApiError
+def test_latest_plan_still_raises_on_real_error():
+    """同样是 returnState=0，但并非「无数据」，必须继续抛错，不能被吞掉。"""
+    priv_b64, _ = make_rsa_keys()
+    client = _client_returning(
+        priv_b64, {"returnState": "0", "code": "0", "msg": "系统内部错误", "data": None}
+    )
 
     with pytest.raises(OohApiError):
         client.get_latest_plan(123)
+
+
+def test_success_envelope_with_vip_word_is_not_expired():
+    """VIP 过期须按 code/success 包络判定，不能仅凭 msg 里出现 vip 字样误判。"""
+    priv_b64, _ = make_rsa_keys()
+    client = _client_returning(
+        priv_b64, {"success": True, "msg": "vip 患者设备数据", "data": [{"id": 1}]}
+    )
+
+    assert client.get_device_data(123) == [{"id": 1}]

@@ -4,13 +4,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 
 from app.adapters.llm.mock import plan_content as mock_plan_content
 from app.adapters.ooh.provider import MockOohProvider
 from app.models.patient import Patient
 from app.models.plan import HealthPlan
 from app.schemas.plan_content import HealthPlanContent
-from app.services.plan_service import PlanService, parse_content
+from app.services.plan_service import PlanCancelledError, PlanService, parse_content
 
 
 class _StubLlm:
@@ -287,6 +288,52 @@ def test_generation_emits_retry_progress_while_waiting_for_llm(db):
     assert llm_events[-1]["status"] == "passed"
 
 
+def test_generation_aborts_without_persisting_when_cancelled(db):
+    """前台断开后（should_cancel 为真）：抛取消异常且不落库，避免偷偷多出一份计划。"""
+    patient = _make_patient(db, ooh_id=1204)
+    stub = _StubLlm()
+    service = PlanService(
+        db,
+        stub,
+        MockOohProvider(),
+        should_cancel=lambda: True,
+    )
+
+    with pytest.raises(PlanCancelledError):
+        service.generate(patient.id)
+
+    rows = (
+        db.execute(select(HealthPlan).where(HealthPlan.patient_id == patient.id))
+        .scalars()
+        .all()
+    )
+    assert rows == []
+    assert stub.calls == 0  # 取消发生在调用大模型之前
+
+
+def test_regenerate_keeps_old_plan_visible_until_new_one_lands(db):
+    """重新生成期间旧版不被提前归档；新版落库后才归档旧版。"""
+    patient = _make_patient(db, ooh_id=1205)
+    service = PlanService(db, _StubLlm(), MockOohProvider())
+    old = service.generate(patient.id)
+
+    seen: list[str] = []
+    inner = service.generate
+
+    def spy(*args, **kwargs):
+        # 生成过程中旧版仍是有效计划（未被提前归档）
+        seen.append(service.get_valid_plan(patient.id).status)
+        return inner(*args, **kwargs)
+
+    service.generate = spy  # type: ignore[method-assign]
+    new = service.regenerate(patient.id)
+
+    assert seen == ["DRAFT"]
+    assert new.id != old.id
+    assert db.get(HealthPlan, old.id).status == "ARCHIVED"
+    assert db.get(HealthPlan, old.id).confirmation == "REJECTED"
+
+
 def test_generation_raises_when_no_attempt_succeeds(db):
     """全部轮次 LLM 均失败且无可用成果：明确报错，不静默产出假数据。"""
 
@@ -299,3 +346,37 @@ def test_generation_raises_when_no_attempt_succeeds(db):
 
     with pytest.raises(RuntimeError, match="大模型不可用"):
         service.generate(patient.id)
+
+
+def test_generate_rejects_empty_skeleton_without_persisting(db):
+    """上游只返回「区块壳全在、内容全空」的退化骨架：不得落库、不得同步 OOH。"""
+    skeleton = {
+        "planMeta": {"title": "", "status": "", "confirmation": "", "version": ""},
+        "basicHealthAssessment": {"baselineMetrics": {}, "diagnoses": [],
+                                  "lifestyleInventory": [], "riskIdentification": []},
+        "goalSettingSMART": {},
+        "coreExecutionPlan": {},
+        "trackingAndAdjustment": {},
+    }
+    saved: list[int] = []
+
+    class _RecordingProvider(MockOohProvider):
+        def save_plan(self, patient_id: int, plan_content: dict):
+            saved.append(patient_id)
+            return super().save_plan(patient_id, plan_content)
+
+    patient = _make_patient(db, ooh_id=1206)
+    stub = _StubLlm(skeleton)
+    service = PlanService(db, stub, _RecordingProvider())
+
+    with pytest.raises(RuntimeError, match="空骨架"):
+        service.generate(patient.id)
+
+    rows = (
+        db.execute(select(HealthPlan).where(HealthPlan.patient_id == patient.id))
+        .scalars()
+        .all()
+    )
+    assert rows == []
+    assert saved == []
+    assert stub.calls >= 1

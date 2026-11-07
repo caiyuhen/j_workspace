@@ -15,6 +15,7 @@ import httpx
 
 from app.adapters.llm import mock
 from app.config import Settings
+from app.schemas.plan_content import HealthPlanContent, has_plan_content
 
 DEFAULT_RETRIEVAL = ["milvus"]
 RETRY_MAX_BACKOFF = 30.0
@@ -78,17 +79,99 @@ def extract_json(text: str) -> dict | None:
     return None
 
 
+# 计划 JSON 结构模板：内嵌到提示词中，约束模型按 schema 输出，
+# 避免返回「无法解析文本 / JSON 数组 / 区块缺失」等必须被拒的形态。
+PLAN_JSON_TEMPLATE = {
+    "planMeta": {
+        "title": "健康管理计划标题",
+        "status": "草稿",
+        "confirmation": "待医护确认",
+        "version": "draft",
+        "note": "备注",
+    },
+    "basicHealthAssessment": {
+        "baselineMetrics": {
+            "fastingGlucose": {
+                "code": "FBG", "name": "空腹血糖", "value": 6.8, "unit": "mmol/L",
+                "referenceRange": "3.9-6.1", "status": "偏高",
+            },
+            "hbA1c": {"code": "HbA1c", "name": "糖化血红蛋白", "value": 7.2,
+                      "unit": "%", "referenceRange": "<6.5", "status": "偏高"},
+            "bloodPressure": {"code": "BP", "name": "血压", "systolic": 138,
+                              "diastolic": 88, "unit": "mmHg",
+                              "referenceRange": "<140/90", "status": "偏高"},
+            "bmi": {"code": "BMI", "name": "体质指数", "value": 25.4,
+                    "unit": "kg/m2", "referenceRange": "18.5-23.9", "status": "偏高"},
+            "recentTrend": "近三个月空腹血糖波动上升",
+        },
+        "diagnoses": [{"disease": "2型糖尿病", "detail": "确诊 3 年，口服二甲双胍"}],
+        "lifestyleInventory": [
+            {"category": "饮食", "finding": "主食偏多", "issue": "精制碳水占比高"},
+            {"category": "运动", "finding": "久坐", "issue": "每周运动不足 150 分钟"},
+        ],
+        "riskIdentification": [
+            {"level": "高", "risks": ["血糖控制不达标", "心血管事件风险"]}
+        ],
+    },
+    "goalSettingSMART": {
+        "shortTerm": {
+            "phase": "短期", "period": "1 个月",
+            "goals": [{
+                "id": "g-short-1", "type": "measurable", "category": "血糖",
+                "description": "空腹血糖降至 6.1 mmol/L 以下",
+                "targets": [{"metric": "空腹血糖", "code": "FBG", "operator": "<=",
+                             "value": 6.1, "unit": "mmol/L"}],
+            }],
+        },
+        "midShortTerm": {"phase": "中短期", "period": "3 个月", "goals": []},
+        "midLongTerm": {"phase": "中长期", "period": "6 个月", "goals": []},
+        "longTerm": {"phase": "长期", "period": "12 个月", "goals": []},
+    },
+    "coreExecutionPlan": {
+        "diseaseIntervention": {"2型糖尿病": {"用药": "二甲双胍 0.5g 每日两次"}},
+        "nutritionManagement": {
+            "module": "营养管理", "record": "每日饮食记录",
+            "rules": [{"item": "主食", "rule": "粗细搭配", "operator": "<=",
+                       "value": 250, "unit": "g/日"}],
+        },
+        "exercisePlan": {"module": "运动管理", "type": "有氧+抗阻", "timing": "餐后 1 小时",
+                         "frequency": "每周 5 次", "durationMin": 30,
+                         "splitOption": "可拆分为每次 10 分钟"},
+        "psychologyAndRoutine": {"心理": "保持规律作息", "作息": "23 点前入睡"},
+        "predictiveIntervention": [{"type": "低血糖预警", "action": "出现心慌出汗立即测血糖"}],
+    },
+    "trackingAndAdjustment": {
+        "routineRecording": {
+            "weekly": ["空腹血糖", "血压", "体重"],
+            "monthlyMetrics": [{"metric": "糖化血红蛋白", "code": "HbA1c"}],
+        },
+        "dynamicAdjustment": {"触发条件": "连续两周血糖不达标", "调整方式": "复诊调整用药"},
+        "assessmentTrigger": {"评估周期": "每 3 个月", "评估内容": "血糖、血脂、并发症筛查"},
+    },
+}
+
+
+def _plan_template() -> str:
+    return json.dumps(PLAN_JSON_TEMPLATE, ensure_ascii=False, indent=2)
+
+
 def build_plan_prompt(patient_context: dict, feedback: list[str] | None = None) -> str:
     prompt = (
-        "你是慢病全病程管理助手。请基于以下患者数据，生成一份结构化的健康管理计划 JSON，"
-        "必须包含 planMeta / basicHealthAssessment / goalSettingSMART / coreExecutionPlan / "
-        "trackingAndAdjustment 五个区块，只输出 JSON，不要解释。\n"
+        "你是慢病全病程管理助手。请基于以下患者数据，生成一份健康管理计划。\n"
+        "严格按下面给出的 JSON 结构输出，各字段含义与示例一致；"
+        "只输出**一个** JSON 对象（以 { 开头、以 } 结尾），"
+        "禁止输出 JSON 数组、Markdown 代码块标记或任何解释性文字；"
+        "五个区块 planMeta / basicHealthAssessment / goalSettingSMART / "
+        "coreExecutionPlan / trackingAndAdjustment 均须存在且填入真实内容，"
+        "不得留空骨架。\n\n"
+        f"JSON 结构模板（请替换为真实内容，保持键名与层级）：\n{_plan_template()}\n\n"
         f"患者数据：{json.dumps(patient_context, ensure_ascii=False)}"
     )
     if feedback:
         issues = "\n".join(f"- {item}" for item in feedback)
         prompt += (
-            "\n\n上一版计划经校验未通过，请针对下列问题逐条修正后重新输出完整 JSON：\n"
+            "\n\n上一版计划经校验未通过，请针对下列问题逐条修正后，"
+            "重新输出上述结构的完整 JSON：\n"
             f"{issues}"
         )
     return prompt
@@ -101,6 +184,20 @@ def build_tasks_prompt(plan: dict, patient_context: dict | None = None) -> str:
         "category 需覆盖血糖/血压/用药/运动/饮食/心理作息等维度，只输出 JSON。\n"
         f"计划：{json.dumps(plan, ensure_ascii=False)}"
     )
+
+
+def _is_plan_payload(payload: dict | None) -> bool:
+    """判定模型返回的是否为「有实质内容」的计划 JSON。
+
+    上游可能以 200 返回错误体（如 {"error": "Unable to connect to LLM service"}），
+    或返回「五个区块外壳俱在、内容全空」的退化骨架；两者都必须挡下：
+    一旦放行，会被 Schema 默认值补成空骨架并落库、同步到 OOH。
+    """
+    if not isinstance(payload, dict) or payload.get("error"):
+        return False
+    if not any(payload.get(name) for name in HealthPlanContent.model_fields):
+        return False
+    return has_plan_content(payload)
 
 
 class LlmClient:
@@ -204,7 +301,7 @@ class LlmClient:
         payload: dict,
         *,
         on_retry: RetryCallback | None = None,
-    ) -> tuple[dict | None, str | None]:
+    ) -> tuple[dict | None, Exception | None]:
         try:
             resp = self._with_retry(
                 path,
@@ -218,7 +315,8 @@ class LlmClient:
             if not self.fallback_to_mock:
                 raise LlmUnavailableError(path, self.max_retries + 1, exc) from exc
             logger.warning("大模型不可用（%s），已回退 Mock：%s", path, exc)
-            return None, f"{type(exc).__name__}"
+            # 返回异常对象本身，供调用方区分「超时/断连」与「服务端错误体」后再决定是否兜底
+            return None, exc
 
     # ---------- 通用对话 ----------
     def chat(
@@ -259,12 +357,28 @@ class LlmClient:
              "return_rag_info": True},
             on_retry=on_retry,
         )
-        if err is None and data:
+        if err is not None:
+            # 仅「超时/断连」这类网络级失败才回退 Mock 兜底；
+            # 服务端错误体（LlmServerError）等其余失败一律按不可用抛出，不放行假数据
+            if isinstance(err, httpx.TransportError):
+                logger.warning("大模型超时/断连，回退 Mock 计划：%s", err)
+                return mock.plan_content(patient_context)
+            raise LlmUnavailableError("/management_plan", self.max_retries + 1, err)
+
+        # 上游可达但返回内容不是有效计划（错误体 / JSON 数组 / 无法解析文本 / schema 不符）：
+        # 一律视为大模型不可用，不放行、不静默换 Mock，避免假数据落库并同步到 OOH
+        if isinstance(data, dict):
             text = data.get("response") or data.get("reply") or data.get("markdown_report") or ""
-            parsed = extract_json(text)
-            if parsed:
-                return parsed
-        return mock.plan_content(patient_context)
+        else:
+            text = ""
+        parsed = extract_json(text) if isinstance(text, str) else None
+        if _is_plan_payload(parsed):
+            return parsed
+        raise LlmUnavailableError(
+            "/management_plan",
+            1,
+            RuntimeError(f"大模型未返回有效计划内容：{str(data)[:200]}"),
+        )
 
     # ---------- 结构化：任务 ----------
     def generate_tasks(

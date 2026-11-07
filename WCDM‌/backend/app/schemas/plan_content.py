@@ -182,6 +182,42 @@ CONFIRMATION_MAP = {
 }
 
 
+def has_plan_content(content: dict | None) -> bool:
+    """判定计划是否含实质内容，而非「区块壳全在、内容全空」的退化结构。
+
+    上游大模型故障时可能返回五个区块外壳俱在、内容全空的 JSON；经 Pydantic
+    默认值补齐后仍是「非空 dict」，因此不能只看顶层键是否存在，必须核查内容。
+    """
+    if not isinstance(content, dict) or not content:
+        return False
+
+    bha = content.get("basicHealthAssessment") or {}
+    metrics = bha.get("baselineMetrics") or {}
+    if any(metrics.get(key) for key in ("fastingGlucose", "hbA1c", "bloodPressure", "bmi")):
+        return True
+    if bha.get("diagnoses") or bha.get("lifestyleInventory") or bha.get("riskIdentification"):
+        return True
+
+    smart = content.get("goalSettingSMART") or {}
+    for field in PHASE_FIELD_MAP:
+        if ((smart.get(field) or {}).get("goals")):
+            return True
+
+    core = content.get("coreExecutionPlan") or {}
+    nutrition = core.get("nutritionManagement") or {}
+    if nutrition.get("rules") or core.get("exercisePlan"):
+        return True
+    if core.get("diseaseIntervention") or core.get("psychologyAndRoutine"):
+        return True
+    if core.get("predictiveIntervention"):
+        return True
+
+    tracking = content.get("trackingAndAdjustment") or {}
+    if tracking.get("routineRecording") or tracking.get("dynamicAdjustment"):
+        return True
+    return bool(tracking.get("assessmentTrigger"))
+
+
 def parse_reference_range(text: str | None) -> tuple[str | None, str | None]:
     """解析 referenceRange（如 "3.9–6.1" / "<6.5" / "<140/90"）为 (下界, 上界)。"""
     if not text:

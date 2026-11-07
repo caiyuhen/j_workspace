@@ -22,6 +22,25 @@ from app.services.plan_service import PlanService
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
 
+# 患者级生成互斥：同一患者同一时刻只允许一个生成/重新生成任务在跑
+_inflight_lock = threading.Lock()
+_inflight_patients: set[int] = set()
+
+
+def _acquire_inflight(patient_id: int) -> bool:
+    """占用患者级生成锁；已有任务在跑则返回 False。"""
+    with _inflight_lock:
+        if patient_id in _inflight_patients:
+            return False
+        _inflight_patients.add(patient_id)
+        return True
+
+
+def _release_inflight(patient_id: int) -> None:
+    """释放患者级生成锁（正常结束与异常退出均需调用）。"""
+    with _inflight_lock:
+        _inflight_patients.discard(patient_id)
+
 
 class ConfirmRequest(BaseModel):
     decision: str  # CONFIRMED / REJECTED
@@ -44,6 +63,14 @@ def _stream_plan_job(
     """把计划生成任务包成统一的 SSE 流。"""
 
     def event_stream() -> Iterator[str]:
+        # 患者级互斥：同一患者已有任务在跑时直接拒绝，避免并发写入多份计划
+        if not _acquire_inflight(patient_id):
+            yield _sse(
+                {"event": "error", "data": {"message": "该患者的计划生成任务正在进行中，请稍后重试"}}
+            )
+            return
+
+        cancelled = threading.Event()
         events: queue.Queue[dict | None] = queue.Queue()
 
         def worker() -> None:
@@ -54,6 +81,7 @@ def _stream_plan_job(
                         llm,
                         provider,
                         on_stage=lambda entry: events.put({"event": "stage", "data": entry}),
+                        should_cancel=cancelled.is_set,
                     )
                     if action == "generate":
                         plan = service.get_or_generate(
@@ -70,17 +98,21 @@ def _stream_plan_job(
                 events.put(None)
 
         threading.Thread(target=worker, daemon=True).start()
-
-        yield _sse({"event": "start", "data": {"patientId": patient_id}})
-        while True:
-            try:
-                item = events.get(timeout=10)
-            except queue.Empty:
-                yield _sse({"event": "heartbeat", "data": {"patientId": patient_id}})
-                continue
-            if item is None:
-                break
-            yield _sse(item)
+        try:
+            yield _sse({"event": "start", "data": {"patientId": patient_id}})
+            while True:
+                try:
+                    item = events.get(timeout=10)
+                except queue.Empty:
+                    yield _sse({"event": "heartbeat", "data": {"patientId": patient_id}})
+                    continue
+                if item is None:
+                    break
+                yield _sse(item)
+        finally:
+            # 前台断开或正常结束：置取消标志并释放互斥锁
+            cancelled.set()
+            _release_inflight(patient_id)
 
     return StreamingResponse(
         event_stream(),

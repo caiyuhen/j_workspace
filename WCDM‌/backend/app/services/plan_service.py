@@ -30,12 +30,17 @@ from app.schemas.plan_content import (
     PHASE_FIELD_MAP,
     STATUS_MAP,
     HealthPlanContent,
+    has_plan_content,
     parse_reference_range,
 )
 from app.services.plan_validator import validate_plan
 
 PLAN_VALID_DAYS = 90
 _METRIC_KEYS = ("fastingGlucose", "hbA1c", "bloodPressure", "bmi")
+
+
+class PlanCancelledError(RuntimeError):
+    """生成任务被取消（如流式前台断开）时抛出，取消点之前不落库。"""
 
 
 @dataclass
@@ -173,12 +178,19 @@ class PlanService:
         provider: PatientDataProvider | None = None,
         *,
         on_stage: Callable[[dict], None] | None = None,
+        should_cancel: Callable[[], bool] | None = None,
     ):
         self.db = db
         self.llm = llm
         self.provider = provider
         # 阶段事件回调：逐个环节推送进度（流式接口用），默认不回调
         self._on_stage = on_stage
+        # 取消信号：返回 True 时在下一个可中断点终止生成（前台断开时置位）
+        self._should_cancel = should_cancel
+
+    def _check_cancelled(self) -> None:
+        if self._should_cancel is not None and self._should_cancel():
+            raise PlanCancelledError("生成任务已被取消")
 
     # ---------- 查询 ----------
     def get_latest(self, patient_id: int) -> HealthPlan | None:
@@ -465,6 +477,8 @@ class PlanService:
 
         # LOOP 验证：生成 → 校验 → 带问题清单回灌重生成，直至通过或触达上限
         for attempt in range(1, max_revisions + 1):
+            # 每次调用大模型前检查取消信号：前台已断开则中止且不落库
+            self._check_cancelled()
             try:
                 raw = self._generate_plan_with_progress(
                     context,
@@ -501,11 +515,12 @@ class PlanService:
                 break
             pending_issues = issues
 
-        # 断点续跑：若中途失败但此前已得到可用计划，则沿用其成果落库，不整单丢弃
-        if not validated:
+        # 断点续跑：若中途失败但此前已得到可用计划，则沿用其成果落库，不整单丢弃；
+        # 但「区块壳全在、内容全空」的退化骨架不得落库、不得同步 OOH
+        if not validated or not has_plan_content(validated):
             raise RuntimeError(
-                f"健康管理计划生成失败：大模型不可用，已记录 {len(revision_log)} 次尝试断点，"
-                "待服务恢复后可重试续跑"
+                f"健康管理计划生成失败：大模型不可用或仅返回空骨架，"
+                f"已记录 {len(revision_log)} 次尝试断点，待服务恢复后可重试续跑"
             )
 
         parsed = parse_content(validated)
@@ -585,8 +600,9 @@ class PlanService:
         return self.generate(patient_id, patient_context)
 
     def regenerate(self, patient_id: int, patient_context: dict | None = None) -> HealthPlan:
-        """重新生成：归档当前有效计划后，重跑全流程产出新草稿。"""
+        """重新生成：先产出新草稿，成功后再归档旧版，生成失败时旧版保持可用。"""
         current = self.get_valid_plan(patient_id)
+        new_plan = self.generate(patient_id, patient_context)
         if current is not None:
             stamp = datetime.now(timezone.utc).isoformat()
             trail = f"[{stamp}] 手动重新生成，旧版归档"
@@ -597,7 +613,7 @@ class PlanService:
                 current.confirmation = "REJECTED"
             self.db.commit()
             self.db.refresh(current)
-        return self.generate(patient_id, patient_context)
+        return new_plan
 
     def _next_version(self, patient_id: int) -> str:
         n = self.db.execute(

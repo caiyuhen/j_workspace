@@ -22,10 +22,11 @@ class Settings(BaseSettings):
     # ===== 大模型服务 =====
     llm_base_url: str = "http://192.168.0.214:8802"
     llm_api_key: str = ""
-    # 单次推理超时（秒）。真实模型单次可能耗时 60~150s+，故给足
-    llm_timeout: int = 300
-    # 超时/断连后的自动重连重试次数
-    llm_max_retries: int = 3
+    # 单次推理超时（秒）。真实模型单次 26~150s，偶发更慢，故给足但不无限等
+    llm_timeout: int = 600
+    # 超时/断连后的自动重连重试次数。
+    # 重试会成倍放大最坏耗时（timeout × (retries+1) × 校验轮次），故默认只重试 1 次
+    llm_max_retries: int = 1
     # 重试指数退避基数（秒）：第 n 次重试前等待 backoff * 2^(n-1)，上限 30s
     llm_retry_backoff: float = 2.0
 

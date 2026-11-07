@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -19,8 +21,6 @@ def test_generate_plan_uses_remote_response():
     plan = mock.plan_content()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        import json
-
         return httpx.Response(200, json={"response": "```json\n" + json.dumps(plan) + "\n```"})
 
     client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
@@ -29,6 +29,104 @@ def test_generate_plan_uses_remote_response():
     assert result["planMeta"]["title"] == plan["planMeta"]["title"]
     # 结果应能通过 Schema 校验
     HealthPlanContent.model_validate(result)
+
+
+def test_generate_plan_rejects_parseable_error_body():
+    """上游以 200 返回「能解析但不是计划」的错误体：不得当成计划，按不可用抛出。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "response": json.dumps(
+                    {
+                        "error": "Unable to connect to LLM service",
+                        "details": "500 Server Error for url: http://llm_service:9013/generate",
+                    }
+                )
+            },
+        )
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 80005489})
+
+
+def test_generate_plan_rejects_empty_skeleton():
+    """上游返回「五个区块外壳俱在、内容全空」的骨架：按不可用抛出，不得当成计划。"""
+
+    skeleton = {
+        "planMeta": {"title": "", "status": "", "confirmation": "", "version": ""},
+        "basicHealthAssessment": {
+            "baselineMetrics": {
+                "fastingGlucose": None, "hbA1c": None, "bloodPressure": None, "bmi": None
+            },
+            "diagnoses": [],
+            "lifestyleInventory": [],
+            "riskIdentification": [],
+        },
+        "goalSettingSMART": {"shortTerm": None, "midShortTerm": None,
+                             "midLongTerm": None, "longTerm": None},
+        "coreExecutionPlan": {"nutritionManagement": None, "exercisePlan": None,
+                              "predictiveIntervention": []},
+        "trackingAndAdjustment": {"routineRecording": None, "dynamicAdjustment": None,
+                                  "assessmentTrigger": None},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"response": json.dumps(skeleton)})
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 80005489})
+
+
+def test_generate_plan_rejects_json_array_body():
+    """上游以 JSON 数组（非对象）返回：不得崩溃或当成计划，按不可用抛出。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[{"planMeta": {}}, {"other": 1}])
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 80005489})
+
+
+def test_generate_plan_rejects_unparseable_text():
+    """上游返回无法解析的文本：不得静默回退 Mock，按不可用抛出。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"response": "`"})
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 80005489})
+
+
+def test_generate_plan_rejects_top_level_error_body():
+    """服务端以 200 返回顶层 {"error": ...}：非超时/断连，按不可用抛出而非回退 Mock。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"error": "Unable to connect to LLM service"})
+
+    client = LlmClient(
+        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
+        fallback_to_mock=True, max_retries=1, sleep=lambda _s: None,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 80005489})
 
 
 def test_generate_plan_falls_back_to_mock_when_unreachable():

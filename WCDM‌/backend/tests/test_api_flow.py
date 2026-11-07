@@ -275,6 +275,21 @@ def test_plans_regenerate_creates_plan_when_none_exists():
     assert plan["status"] == "DRAFT"
 
 
+def test_plans_generate_guard_blocks_concurrent_run_for_same_patient():
+    """同一患者同一时刻只允许一个生成任务，避免并发写入多份计划。"""
+    from app.api import plans as plans_api
+
+    try:
+        assert plans_api._acquire_inflight(987654) is True
+        assert plans_api._acquire_inflight(987654) is False
+    finally:
+        plans_api._release_inflight(987654)
+
+    # 释放后应可再次占用
+    assert plans_api._acquire_inflight(987654) is True
+    plans_api._release_inflight(987654)
+
+
 def test_tasks_generate_and_complete_then_assess():
     data = _login("13800005555", diseases=["diabetes", "hypertension"])
     headers = _headers(data["token"])
