@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
+from app.agent.llm_gateway import AgentLlm
 from app.db import get_db
 from app.deps import get_current_patient, get_llm
 from app.models.patient import Patient
@@ -70,7 +70,7 @@ def optimize_prompt(
     payload: OptimizeRequest,
     patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> dict:
     row = PromptService(db, llm).optimize(scene, payload.feedback)
     return ok(_row_to_dict(row))

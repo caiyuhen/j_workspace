@@ -28,7 +28,7 @@
 | 小程序平台 | 微信小程序（第二阶段） |
 | PC 端形态 | React Web（第二阶段） |
 | OOH 接口 | 有真实凭据，实现可切换的 Provider（Mock 可跑通，配置后切真实） |
-| 大模型 | 真实 + 可回退 Mock |
+| 大模型 | 真实；唯一经 Agent 出口（`AgentLlm`）调用，全程禁用兜底/降级 |
 | 首版优先 | 后端内核优先 |
 | 患者身份 | 简单登录（手机号/微信 OpenID → patientId） |
 | Agent 内核 | 自研轻量 Loop（harness + hook + loop） |
@@ -56,13 +56,13 @@ PC Web (React+TS+Vite+ECharts)        微信小程序
  │ 领域服务: PlanService / TaskService /          │
  │           AssessService / PromptService        │
  ├───────────────────────────────────────────────┤
- │ 适配器: OohClient(RSA签名) / LlmClient(+Mock)  │
+ │ 适配器: OohClient(RSA签名) / LlmClient(Agent出口) │
  ├───────────────────────────────────────────────┤
  │ 数据层: SQLAlchemy + PostgreSQL + APScheduler  │
  └───────────────────────────────────────────────┘
 ```
 
-分层原则：API 层只做协议适配与校验；业务规则集中在领域服务；外部依赖（OOH、LLM）全部经适配器隔离，便于 Mock 与替换；Agent 内核不直接触达数据库，只通过 Tools 调用领域服务。
+分层原则：API 层只做协议适配与校验；业务规则集中在领域服务；外部依赖（OOH、LLM）全部经适配器隔离，便于替换与测试（OOH 支持 Mock/真实切换；LLM 一律经 Agent 出口调用，不设 Mock 回退）；Agent 内核不直接触达数据库，只通过 Tools 调用领域服务。
 
 ---
 
@@ -93,10 +93,10 @@ PC Web (React+TS+Vite+ECharts)        微信小程序
 | `before_llm` | 调用 LLM 前 | PII 脱敏、合规护栏、上下文压缩、指标埋点 |
 | `after_llm` | 收到 LLM 结果后 | 输出校验、敏感词过滤、审计日志 |
 | `before_tool` | 执行工具前 | 权限校验、VIP 校验（对齐 OOH「用户vip已过期」）、参数校验 |
-| `after_tool` | 工具执行后 | 结果脱敏、失败降级、审计日志 |
-| `on_error` | 任一步骤异常 | 错误归类、Mock 回退、告警 |
+| `after_tool` | 工具执行后 | 结果脱敏、审计日志 |
+| `on_error` | 任一步骤异常 | 错误归类、告警 |
 
-钩子按优先级顺序执行，支持同步/异步；单个钩子异常不阻断主流程（记录并继续），关键钩子（权限/合规）可配置为阻断。
+钩子按优先级顺序执行，支持同步/异步；单个钩子异常不阻断主流程（记录并继续），关键钩子（权限/合规）可配置为阻断。钩子仅做旁路观测与合规处理，**不提供任何兜底/降级回答**。
 
 ### 3.3 Loop（多步推理循环）
 
@@ -115,7 +115,7 @@ while step < max_steps and not done:
     step += 1
 ```
 
-保护：`max_steps`（默认 6）、总超时（默认 60s）、单工具超时、重复调用检测、Mock 回退。
+保护：`max_steps`（默认 6）、总超时、单工具超时、重复调用检测；大模型失败一律上报错误并终止，不做兜底/降级。
 
 ### 3.4 Tools（工具集）
 
@@ -238,13 +238,15 @@ Tool: render_chart
 - 已封装接口：4.1 设备数据、4.2 量表结果、4.3 任务完成情况、4.4 诊次、4.5 计划 save/update/detail/list/latest。
 - **Provider 抽象**：`PatientDataProvider` 接口，`RealOohProvider` 与 `MockOohProvider` 两实现，配置切换；无网络时用 Mock 跑通全流程。
 
-### 6.2 LlmClient（真实 + Mock 回退）
+### 6.2 LlmClient（真实；唯一经 Agent 出口，无兜底/降级）
+
+- **架构约束**：`LlmClient` 仅允许在 `app/agent/` 包内及其定义模块中出现；`deps.get_llm()` 只返回 Agent 出口 `AgentLlm`，所有大模型推理一律经该出口流转。
 
 - Base URL 默认 `http://192.168.0.214:8802`。
 - 已封装：`/chat`、`/management_plan`、`/clinical`、`/triage`、`/write`、`/doc_qa/upload`、`/doc_qa/ask`、`/upload_material`、`/index/status/{job_id}`、`/evaluate`。
 - 默认参数：`use_rag=true`、`retrieval_methods=["milvus"]`、`return_rag_info=true`。
 - 多模态：附件经 `/upload_material` 或 `/doc_qa/upload` 上传，`file_paths` 注入对话。
-- **回退**：连接失败/超时自动切 Mock，返回确定性结构（便于测试），并在响应 `rag_meta.fallback_reason` 标注。
+- **失败处理**：连接失败/超时/5xx/服务端错误体按指数退避自动重连重试；重试耗尽抛 `LlmUnavailableError`，由上层终止流程并如实报错，**不回退 Mock、不返回兜底数据、不落库无效结果**。
 
 ---
 
@@ -297,7 +299,7 @@ Tool: render_chart
 - **安全**：私钥/密钥仅经环境变量，不落日志；PII 脱敏；传输 HTTPS。
 - **合规**：医疗内容输出加免责声明；关键建议需医护确认（HITL）。
 - **可观测**：trace_id 贯穿；hook 审计日志；LLM 调用与工具调用埋点。
-- **可测试**：Mock Provider + Mock LLM，全流程离线可测；关键领域服务单测覆盖率目标 ≥70%。
+- **可测试**：OOH 支持 Mock Provider；LLM 在测试中可用测试替身（生产禁用，无 Mock 回退）；关键领域服务单测覆盖率目标 ≥70%。
 - **可配置**：所有外部地址、密钥、周期阈值经配置中心/环境变量。
 
 ---
@@ -306,7 +308,7 @@ Tool: render_chart
 
 1. 项目骨架、配置、PostgreSQL 迁移（Alembic）
 2. OohClient（RSA 签名）+ PatientDataProvider（Real/Mock）
-3. LlmClient（真实 + Mock 回退）
+3. LlmClient（真实；经 Agent 出口调用，无兜底/降级）
 4. 提示词系统（默认库 + 模板 + 优化骨架）
 5. Agent 内核：Harness / Hooks / Loop / Tools
 6. 领域服务：PlanService / TaskService / AssessService

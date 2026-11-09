@@ -7,9 +7,8 @@ from __future__ import annotations
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import select
 
-from app.adapters.llm.client import build_llm_client
 from app.adapters.ooh.provider import build_provider
-from app.config import get_settings
+from app.agent.llm_gateway import get_agent_llm
 from app.db import SessionLocal
 from app.models.patient import Patient
 from app.services.assess_service import AssessService
@@ -26,10 +25,9 @@ def _patients_with_active_plan(db) -> list[Patient]:
 
 def daily_task_maintenance() -> int:
     """遍历生效计划患者：过期任务标记 + 需重生成则重新生成。返回处理任务数。"""
-    settings = get_settings()
     db = SessionLocal()
     try:
-        llm = build_llm_client(settings)
+        llm = get_agent_llm()
         task_service = TaskService(db, llm)
         plan_service = PlanService(db, llm)
         affected = 0

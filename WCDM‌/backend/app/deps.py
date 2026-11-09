@@ -6,8 +6,8 @@ from functools import lru_cache
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient, build_llm_client
 from app.adapters.ooh.provider import PatientDataProvider, build_provider
+from app.agent.llm_gateway import AgentLlm, get_agent_llm
 from app.config import get_settings
 from app.db import get_db
 from app.models.patient import Patient
@@ -19,9 +19,9 @@ def get_provider() -> PatientDataProvider:
     return build_provider(get_settings())
 
 
-@lru_cache
-def get_llm() -> LlmClient:
-    return build_llm_client(get_settings())
+def get_llm() -> AgentLlm:
+    """大模型能力的唯一出口（Agent 内核）。"""
+    return get_agent_llm()
 
 
 def get_current_patient(

@@ -10,7 +10,9 @@ from app.models.patient import Patient
 
 
 class _StubLlm:
-    def generate_plan(self, patient_context: dict) -> dict:
+    def generate_plan(
+        self, patient_context: dict, feedback=None, on_retry=None
+    ) -> dict:
         return plan_content(patient_context)
 
     def generate_tasks(self, plan: dict, patient_context: dict | None = None) -> dict:
@@ -183,53 +185,19 @@ async def test_decide_error_retries_then_recovers(db, patient):
 
 
 @pytest.mark.asyncio
-async def test_decide_error_degrades_after_threshold(db, patient):
-    """连续失败达上限：断点收尾，仍输出 token + done（degraded），不整轮丢弃。"""
+async def test_decide_error_terminates_after_threshold(db, patient):
+    """连续失败达上限：直接上报错误并终止，不用任何兜底回答收尾。"""
     loop = _loop(db, BrokenDecider(), max_steps=5)
 
     events = await loop.collect(patient.id)
 
-    assert _events(events).count("error") == MAX_DECIDE_RETRIES
-    assert any(e["event"] == "token" for e in events)
-    assert events[-1]["event"] == "done"
-    assert events[-1]["data"]["degraded"] is True
-
-
-class _FallbackLlm:
-    """chat 因大模型不可用回退 Mock：response 是 prompt 回显。"""
-
-    def chat(self, prompt: str, **opts) -> dict:
-        return {
-            "response": f"（离线示例回答）已收到您的问题：{prompt[:60]}",
-            "rag_meta": {"rag_used": False, "fallback_reason": "llm_unreachable"},
-        }
-
-
-def test_llm_decider_ignores_mock_fallback_echo():
-    """回退 Mock 时，绝不能把 prompt 回显当作回答。"""
-    from app.agent.loop import LlmDecider
-
-    decision = LlmDecider(_FallbackLlm()).decide(
-        [{"role": "user", "content": "帮我看看计划"}],
-        [{"function": {"name": "get_health_plan"}}],
-        [],
-    )
-
-    assert decision.tool is None
-    assert "无法连接大模型服务" in decision.answer
-
-
-def test_llm_decider_mock_fallback_surfaces_observations():
-    """有断点前工具结果时，回退回答应带出已采集的数据。"""
-    from app.agent.loop import LlmDecider
-
-    decision = LlmDecider(_FallbackLlm()).decide(
-        [{"role": "user", "content": "x"}],
-        [{"function": {"name": "get_health_plan"}}],
-        [{"tool": "get_health_plan", "result": {}}],
-    )
-
-    assert "get_health_plan" in decision.answer
+    assert _events(events) == ["error", "error", "done"]
+    assert events[0]["data"]["retryable"] is True
+    assert events[1]["data"]["attempt"] == MAX_DECIDE_RETRIES
+    # 收尾 done 为空截断，不含任何模型/兜底生成的回答
+    assert events[-1]["data"]["content"] == ""
+    assert events[-1]["data"]["truncated"] is True
+    assert "degraded" not in events[-1]["data"]
 
 
 class _SpyLlm:

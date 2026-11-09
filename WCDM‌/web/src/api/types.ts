@@ -261,5 +261,5 @@ export interface SseHandlers {
   onToolCall?: (data: { tool: string; args: Record<string, unknown> }) => void
   onToolResult?: (data: { tool: string; result: unknown }) => void
   onDone?: (data: DoneEvent) => void
-  onError?: (data: { message: string; fallback?: boolean; tool?: string }) => void
+  onError?: (data: { message: string; tool?: string }) => void
 }

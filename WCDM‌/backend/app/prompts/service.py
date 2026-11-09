@@ -4,13 +4,13 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
+from app.agent.llm_gateway import AgentLlm
 from app.models.prompt import PromptTemplate
 from app.prompts.defaults import DEFAULT_PROMPTS
 
 
 class PromptService:
-    def __init__(self, db: Session, llm: LlmClient | None = None):
+    def __init__(self, db: Session, llm: AgentLlm | None = None):
         self.db = db
         self.llm = llm
 
@@ -94,18 +94,18 @@ class PromptService:
     # ---------- 优化增强 ----------
     def optimize(self, scene: str, feedback: str) -> PromptTemplate:
         """基于反馈用元提示生成改进候选，保存为 draft（需人工确认后 activate）。"""
+        if self.llm is None:
+            raise RuntimeError("提示词优化需要大模型能力，但未注入 Agent 出口")
         current = self.get_content(scene)
         meta_prompt = (
             "你是提示词优化专家。请在保持原有约束与占位符不变的前提下，"
             "根据反馈改进以下提示词，使其更清晰、更可控。只输出改进后的提示词正文。\n\n"
             f"【原提示词】\n{current}\n\n【反馈】\n{feedback}"
         )
-        improved = current
-        if self.llm is not None:
-            result = self.llm.chat(meta_prompt, use_rag=False, retrieval_methods=[])
-            # 大模型不可用回退 Mock 时 response 是 prompt 回显，不能存成新版本
-            if not (result.get("rag_meta") or {}).get("fallback_reason"):
-                improved = (result.get("response") or result.get("reply") or current).strip() or current
+        result = self.llm.chat(meta_prompt, use_rag=False, retrieval_methods=[])
+        improved = (result.get("response") or result.get("reply") or "").strip()
+        if not improved:
+            raise RuntimeError("大模型未返回有效的提示词优化结果")
         return self.save_version(
             scene, improved, name=f"{scene}-optimized", status="draft", note=f"optimize: {feedback}"
         )

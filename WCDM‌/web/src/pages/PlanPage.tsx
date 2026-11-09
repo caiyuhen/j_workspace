@@ -42,7 +42,7 @@ function stageStatus(entry: StageEntry): 'finish' | 'error' {
 }
 
 function stageDescription(entry: StageEntry) {
-  const prefix = `第 ${entry.attempt} 次`
+  const prefix = `尝试 ${entry.attempt}`
   const issues = entry.issues?.length ? entry.issues.join('；') : '校验通过'
   return `${prefix}：${issues}`
 }

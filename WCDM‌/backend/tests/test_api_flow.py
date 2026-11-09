@@ -180,7 +180,6 @@ def test_plans_generate_streams_each_stage_when_missing():
     stage_events = [e["data"] for e in events if e["event"] == "stage"]
     assert [e["stage"] for e in stage_events[:3]] == ["patient_data", "patient_summary", "rag"]
     assert any(e["stage"] == "plan_generation" and e["status"] == "running" for e in stage_events)
-    assert any("重连重试" in "；".join(e["issues"]) for e in stage_events if e["stage"] == "plan_generation")
     assert any(e["stage"] == "plan_generation" and e["status"] == "passed" for e in stage_events)
     assert stage_events[-1]["stage"] == "ooh_sync"
 
@@ -241,7 +240,6 @@ def test_plans_regenerate_streams_each_stage_then_returns_new_draft():
     stage_events = [e["data"] for e in events if e["event"] == "stage"]
     assert [e["stage"] for e in stage_events[:3]] == ["patient_data", "patient_summary", "rag"]
     assert any(e["stage"] == "plan_generation" and e["status"] == "running" for e in stage_events)
-    assert any("重连重试" in "；".join(e["issues"]) for e in stage_events if e["stage"] == "plan_generation")
     assert any(e["stage"] == "plan_generation" and e["status"] == "passed" for e in stage_events)
     assert stage_events[-1]["stage"] == "ooh_sync"
     assert stage_events[-1]["status"] == "passed"

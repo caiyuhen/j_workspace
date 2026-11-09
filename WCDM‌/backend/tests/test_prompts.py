@@ -1,3 +1,5 @@
+import pytest
+
 from app.prompts.defaults import DEFAULT_PROMPTS
 from app.prompts.service import PromptService
 
@@ -41,9 +43,21 @@ def test_activate_archives_previous_active(db):
     assert db.get(type(first), first.id).is_active is False
 
 
+class _StubLlm:
+    def chat(self, prompt: str, **opts) -> dict:
+        return {"response": "优化后的提示词"}
+
+
 def test_optimize_creates_draft_version(db):
-    service = PromptService(db)  # 不传 llm，使用原文作为候选
+    service = PromptService(db, _StubLlm())
     draft = service.optimize("chat", "希望更简洁")
     assert draft.status == "draft"
     assert draft.version == 1
+    assert draft.content == "优化后的提示词"
     assert service.get_active("chat") is None
+
+
+def test_optimize_without_llm_raises(db):
+    """提示词优化必须经大模型出口完成，未注入时直接失败，不以原文兜底。"""
+    with pytest.raises(RuntimeError):
+        PromptService(db).optimize("chat", "希望更简洁")

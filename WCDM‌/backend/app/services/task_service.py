@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
+from app.agent.llm_gateway import AgentLlm
 from app.models.plan import HealthPlan
 from app.models.task import Task, TaskCompletion
 
@@ -19,7 +19,7 @@ _TERMINAL = ("DONE", "EXPIRED")
 
 
 class TaskService:
-    def __init__(self, db: Session, llm: LlmClient):
+    def __init__(self, db: Session, llm: AgentLlm):
         self.db = db
         self.llm = llm
 

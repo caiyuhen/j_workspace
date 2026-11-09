@@ -1,7 +1,9 @@
-"""大模型客户端：默认 use_rag=true + retrieval_methods=["milvus"]。
+"""大模型客户端（底层适配器）：默认 use_rag=true + retrieval_methods=["milvus"]。
 
-网络超时/断连时按指数退避**自动重连重试**；
-重试耗尽后：fallback_to_mock 为真则回退 Mock，否则抛 LlmUnavailableError（不静默降级）。
+网络超时/断连时按指数退避**自动重连重试**；重试耗尽一律抛 LlmUnavailableError，
+不静默降级、不回退 Mock。
+
+注意：本类只允许在 app/agent（Agent 大模型出口）内被调用，其他层一律不得直接使用。
 """
 from __future__ import annotations
 
@@ -13,7 +15,6 @@ from typing import Any, Callable
 
 import httpx
 
-from app.adapters.llm import mock
 from app.config import Settings
 from app.schemas.plan_content import HealthPlanContent, has_plan_content
 
@@ -76,6 +77,27 @@ def extract_json(text: str) -> dict | None:
                     return json.loads(candidate)
                 except json.JSONDecodeError:
                     return None
+    return None
+
+
+def extract_error_body(data: Any) -> str | None:
+    """从上游 200 响应体中提取错误信息。
+
+    网关在内部推理服务不可达时，会以 HTTP 200 返回错误：既可能是顶层 `error`，
+    也可能是包在 `response/reply/markdown_report` 字符串里的内层 `{"error": ...}`。
+    识别出即判为可重试失败（非兜底：仍会上报错误，只是多试几次以扛过上游抖动）。
+    """
+    if not isinstance(data, dict):
+        return None
+    if data.get("error"):
+        return str(data["error"])
+    for key in ("response", "reply", "markdown_report"):
+        inner = data.get(key)
+        if not isinstance(inner, str) or '"error"' not in inner:
+            continue  # 先做廉价子串判断，避免对超大正常载荷做二次 JSON 解析
+        parsed = extract_json(inner)
+        if isinstance(parsed, dict) and parsed.get("error"):
+            return str(parsed["error"])
     return None
 
 
@@ -206,7 +228,6 @@ class LlmClient:
         base_url: str,
         api_key: str = "",
         timeout: int = 60,
-        fallback_to_mock: bool = True,
         client: httpx.Client | None = None,
         max_retries: int = 0,
         retry_backoff: float = 2.0,
@@ -214,7 +235,6 @@ class LlmClient:
     ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self.fallback_to_mock = fallback_to_mock
         self._timeout = timeout
         self._client = client or httpx.Client(timeout=timeout)
         # 注入的 client 通常带 MockTransport（测试用），重连会丢失传输层，故复用不重建
@@ -285,15 +305,21 @@ class LlmClient:
 
     @staticmethod
     def _raise_on_error_body(path: str, resp: httpx.Response) -> None:
-        """服务端可能以 200 返回 {"error": ...}（内部分服务不可达）；视作可重试失败。"""
-        if "json" not in resp.headers.get("content-type", ""):
+        """服务端可能以 200 返回错误体（顶层 error，或包在 response 里的内层错误）；视作可重试失败。
+
+        网关对同一错误可能给出 application/json，也可能给 text/plain，故不只看 Content-Type：
+        只要响应体像 JSON 对象就尝试解析识别错误体。
+        """
+        content_type = resp.headers.get("content-type", "")
+        if "json" not in content_type and not resp.content.lstrip().startswith(b"{"):
             return
         try:
             data = resp.json()
         except Exception:  # noqa: BLE001  非 JSON 体交由上层解析
             return
-        if isinstance(data, dict) and data.get("error"):
-            raise LlmServerError(f"大模型返回错误 path={path}: {data.get('error')}")
+        err = extract_error_body(data)
+        if err:
+            raise LlmServerError(f"大模型返回错误 path={path}: {err}")
 
     def _post_json(
         self,
@@ -301,7 +327,8 @@ class LlmClient:
         payload: dict,
         *,
         on_retry: RetryCallback | None = None,
-    ) -> tuple[dict | None, Exception | None]:
+    ) -> dict:
+        """发起请求并返回 JSON；任何失败都按大模型不可用抛出，不做兜底。"""
         try:
             resp = self._with_retry(
                 path,
@@ -310,13 +337,9 @@ class LlmClient:
                 ),
                 on_retry=on_retry,
             )
-            return resp.json(), None
-        except Exception as exc:  # 网络/超时/解析异常统一处理
-            if not self.fallback_to_mock:
-                raise LlmUnavailableError(path, self.max_retries + 1, exc) from exc
-            logger.warning("大模型不可用（%s），已回退 Mock：%s", path, exc)
-            # 返回异常对象本身，供调用方区分「超时/断连」与「服务端错误体」后再决定是否兜底
-            return None, exc
+            return resp.json()
+        except Exception as exc:  # noqa: BLE001  网络/超时/解析异常统一按不可用抛出
+            raise LlmUnavailableError(path, self.max_retries + 1, exc) from exc
 
     # ---------- 通用对话 ----------
     def chat(
@@ -337,10 +360,7 @@ class LlmClient:
             "scene": scene,
             **opts,
         }
-        data, err = self._post_json("/chat", payload, on_retry=on_retry)
-        if err is not None:
-            return mock.chat_result(prompt)
-        return data
+        return self._post_json("/chat", payload, on_retry=on_retry)
 
     # ---------- 结构化：计划 ----------
     def generate_plan(
@@ -351,31 +371,24 @@ class LlmClient:
         on_retry: RetryCallback | None = None,
     ) -> dict:
         prompt = build_plan_prompt(patient_context, feedback)
-        data, err = self._post_json(
-            "/management_plan",
+        data = self._post_json(
+            "/chat",
             {"prompt": prompt, "use_rag": True, "retrieval_methods": list(DEFAULT_RETRIEVAL),
              "return_rag_info": True},
             on_retry=on_retry,
         )
-        if err is not None:
-            # 仅「超时/断连」这类网络级失败才回退 Mock 兜底；
-            # 服务端错误体（LlmServerError）等其余失败一律按不可用抛出，不放行假数据
-            if isinstance(err, httpx.TransportError):
-                logger.warning("大模型超时/断连，回退 Mock 计划：%s", err)
-                return mock.plan_content(patient_context)
-            raise LlmUnavailableError("/management_plan", self.max_retries + 1, err)
-
         # 上游可达但返回内容不是有效计划（错误体 / JSON 数组 / 无法解析文本 / schema 不符）：
-        # 一律视为大模型不可用，不放行、不静默换 Mock，避免假数据落库并同步到 OOH
-        if isinstance(data, dict):
-            text = data.get("response") or data.get("reply") or data.get("markdown_report") or ""
-        else:
-            text = ""
+        # 一律视为大模型不可用，不放行、不静默换数据，避免假数据落库并同步到 OOH
+        text = (
+            data.get("response") or data.get("reply") or data.get("markdown_report") or ""
+            if isinstance(data, dict)
+            else ""
+        )
         parsed = extract_json(text) if isinstance(text, str) else None
         if _is_plan_payload(parsed):
             return parsed
         raise LlmUnavailableError(
-            "/management_plan",
+            "/chat",
             1,
             RuntimeError(f"大模型未返回有效计划内容：{str(data)[:200]}"),
         )
@@ -389,24 +402,33 @@ class LlmClient:
         on_retry: RetryCallback | None = None,
     ) -> dict:
         prompt = build_tasks_prompt(plan, patient_context)
-        data, err = self._post_json(
-            "/management_plan",
+        data = self._post_json(
+            "/chat",
             {"prompt": prompt, "use_rag": True, "retrieval_methods": list(DEFAULT_RETRIEVAL),
              "return_rag_info": True},
             on_retry=on_retry,
         )
-        if err is None and data:
-            text = data.get("response") or data.get("reply") or data.get("markdown_report") or ""
-            parsed = extract_json(text)
-            if parsed and isinstance(parsed.get("tasks"), list):
-                return parsed
-        return mock.tasks_content(plan)
+        text = (
+            data.get("response") or data.get("reply") or data.get("markdown_report") or ""
+            if isinstance(data, dict)
+            else ""
+        )
+        parsed = extract_json(text) if isinstance(text, str) else None
+        if parsed and isinstance(parsed.get("tasks"), list):
+            return parsed
+        raise LlmUnavailableError(
+            "/chat",
+            1,
+            RuntimeError(f"大模型未返回有效任务清单：{str(data)[:200]}"),
+        )
 
     # ---------- 文档问答 ----------
     def doc_qa_ask(self, query: str, top_k: int = 3) -> dict:
-        data, err = self._post_json("/doc_qa/ask", {"query": query, "top_k": top_k})
-        if err is not None or not data:
-            return mock.doc_qa_answer(query)
+        data = self._post_json("/doc_qa/ask", {"query": query, "top_k": top_k})
+        if not isinstance(data, dict) or not data:
+            raise LlmUnavailableError(
+                "/doc_qa/ask", 1, RuntimeError(f"大模型未返回有效的文档问答结果：{str(data)[:200]}")
+            )
         return data
 
     # ---------- 附件上传（多模态） ----------
@@ -423,17 +445,8 @@ class LlmClient:
                 ),
             )
             return resp.json()
-        except Exception:
-            if not self.fallback_to_mock:
-                raise
-            return {
-                "file_paths": [f"/offline/{filename}"],
-                "files": [{"file_name": filename, "rag_ready": False}],
-                "rag_meta": {"fallback_reason": "llm_unreachable"},
-            }
-
-    def narrative(self, payload: dict) -> str:
-        return mock.narrative(payload)
+        except Exception as exc:  # noqa: BLE001  网络/超时异常统一按不可用抛出
+            raise LlmUnavailableError("/upload_material", self.max_retries + 1, exc) from exc
 
 
 def build_llm_client(settings: Settings) -> LlmClient:
@@ -441,7 +454,6 @@ def build_llm_client(settings: Settings) -> LlmClient:
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key,
         timeout=settings.llm_timeout,
-        fallback_to_mock=settings.llm_fallback_to_mock,
         max_retries=settings.llm_max_retries,
         retry_backoff=settings.llm_retry_backoff,
     )

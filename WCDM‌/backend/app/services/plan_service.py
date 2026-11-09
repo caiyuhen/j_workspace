@@ -4,13 +4,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-import inspect
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import DEFAULT_RETRIEVAL, LlmClient
+from app.adapters.llm.client import DEFAULT_RETRIEVAL
 from app.adapters.ooh.provider import PatientDataProvider
+from app.agent.llm_gateway import AgentLlm
 from app.config import get_settings
 from app.models.patient import Patient
 from app.models.plan import (
@@ -37,6 +38,16 @@ from app.services.plan_validator import validate_plan
 
 PLAN_VALID_DAYS = 90
 _METRIC_KEYS = ("fastingGlucose", "hbA1c", "bloodPressure", "bmi")
+_MAX_SCHEMA_ISSUES = 8
+
+
+def _schema_issues(exc: ValidationError) -> list[str]:
+    """把 Schema 校验错误整理为可回灌的问题清单（含字段定位，便于模型修正）。"""
+    issues = ["计划结构不符合 Schema"]
+    for err in exc.errors()[:_MAX_SCHEMA_ISSUES]:
+        loc = ".".join(str(part) for part in err.get("loc", ()))
+        issues.append(f"{loc}: {err.get('msg')}")
+    return issues
 
 
 class PlanCancelledError(RuntimeError):
@@ -174,7 +185,7 @@ class PlanService:
     def __init__(
         self,
         db: Session,
-        llm: LlmClient,
+        llm: AgentLlm | None,
         provider: PatientDataProvider | None = None,
         *,
         on_stage: Callable[[dict], None] | None = None,
@@ -296,7 +307,9 @@ class PlanService:
         *,
         attempt: int,
     ) -> dict:
-        """兼容不支持 on_retry 的桩对象；支持时实时透传重试进度。"""
+        """经 Agent 出口调用大模型生成计划，并实时透传重试进度。"""
+        if self.llm is None:
+            raise RuntimeError("计划生成需要大模型能力，但未注入 Agent 出口")
         self._emit_stage(
             "plan_generation",
             attempt,
@@ -309,8 +322,8 @@ class PlanService:
             attempt,
             "running",
             [
-                "大模型调用超时或断连，正在重连重试："
-                f"第 {info.get('attempt')}/{info.get('maxRetries')} 次，"
+                "大模型调用失败，正在重连（第 "
+                f"{info.get('attempt')}/{info.get('maxRetries')} 次重试）："
                 f"{info.get('errorType')} - {info.get('error')}"
             ],
             summary={
@@ -320,12 +333,9 @@ class PlanService:
             },
         )
 
-        params = inspect.signature(self.llm.generate_plan).parameters
-        if "on_retry" in params:
-            return self.llm.generate_plan(
-                context, feedback=pending_issues or None, on_retry=retry_handler
-            )
-        return self.llm.generate_plan(context, feedback=pending_issues or None)
+        return self.llm.generate_plan(
+            context, feedback=pending_issues or None, on_retry=retry_handler
+        )
 
     @staticmethod
     def _empty_external_context() -> dict:
@@ -469,28 +479,33 @@ class PlanService:
         revision_log: list[dict] = []
         stage_log: list[dict] = []
         pending_issues = list(feedback or [])
-        validated: dict = {}
 
         external = self._collect_external_context(patient, max_revisions, stage_log)
         context = self._build_patient_context(patient, patient_context, external, stage_log)
         context["ragContext"] = self._build_rag_context(context, stage_log)
 
-        # LOOP 验证：生成 → 校验 → 带问题清单回灌重生成，直至通过或触达上限
+        # LOOP 验证：生成 → 校验 → 带问题清单回灌重生成，直至通过或触达上限。
+        # 大模型调用失败直接向上抛出，不做任何断点续跑/空骨架兜底。
         for attempt in range(1, max_revisions + 1):
             # 每次调用大模型前检查取消信号：前台已断开则中止且不落库
             self._check_cancelled()
+            raw = self._generate_plan_with_progress(
+                context,
+                pending_issues,
+                attempt=attempt,
+            )
+            # 结构不符 Schema（如数值字段被填成文本）也算校验问题：
+            # 带问题清单回灌重生成，不崩溃、不放行畸形数据；达上限仍如实报错。
             try:
-                raw = self._generate_plan_with_progress(
-                    context,
-                    pending_issues,
-                    attempt=attempt,
-                )
-            except Exception as exc:  # noqa: BLE001  LLM 重连重试仍失败：记录断点后收尾
-                issues = [f"大模型调用失败（已重连重试）：{exc}"]
+                validated = HealthPlanContent.model_validate(raw).model_dump()
+            except ValidationError as exc:
+                issues = _schema_issues(exc)
                 revision_log.append({"attempt": attempt, "issues": issues})
-                self._append_stage(stage_log, "plan_generation", attempt, "failed", issues)
-                break
-            validated = HealthPlanContent.model_validate(raw).model_dump()
+                self._append_stage(
+                    stage_log, "plan_generation", attempt, "failed", issues
+                )
+                pending_issues = issues
+                continue
             issues = validate_plan(validated, diseases)
             revision_log.append({"attempt": attempt, "issues": issues})
             self._append_stage(
@@ -514,14 +529,15 @@ class PlanService:
             if not issues:
                 break
             pending_issues = issues
-
-        # 断点续跑：若中途失败但此前已得到可用计划，则沿用其成果落库，不整单丢弃；
-        # 但「区块壳全在、内容全空」的退化骨架不得落库、不得同步 OOH
-        if not validated or not has_plan_content(validated):
+        else:
             raise RuntimeError(
-                f"健康管理计划生成失败：大模型不可用或仅返回空骨架，"
-                f"已记录 {len(revision_log)} 次尝试断点，待服务恢复后可重试续跑"
+                f"健康管理计划生成失败：连续 {max_revisions} 次校验未通过，"
+                f"已记录 {len(revision_log)} 次校验断点，待修正提示词或患者数据后重试"
             )
+
+        # 「区块壳全在、内容全空」的退化骨架不得落库、不得同步 OOH
+        if not has_plan_content(validated):
+            raise RuntimeError("大模型返回的计划内容为空骨架，未落库、未同步 OOH")
 
         parsed = parse_content(validated)
 

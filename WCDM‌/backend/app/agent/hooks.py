@@ -1,7 +1,8 @@
-"""Agent 生命周期钩子：可插拔注册 + 内置实现（审计 / PII 脱敏 / 合规 / 埋点 / 错误回退）。
+"""Agent 生命周期钩子：可插拔注册 + 内置实现（审计 / PII 脱敏 / 合规 / 埋点）。
 
 钩子点：before_llm / after_llm / before_tool / after_tool / on_error。
 单个钩子异常默认不阻断主流程；`blocking=True` 的钩子异常会抛出 HookBlockedError 阻断。
+钩子仅做旁路观测与合规处理，不提供任何兜底/降级回答。
 """
 from __future__ import annotations
 
@@ -126,17 +127,6 @@ def metrics_hook(payload: Any, ctx: dict) -> Any:
     return None  # 不改写 payload
 
 
-def error_fallback_hook(payload: Any, ctx: dict) -> Any:
-    """on_error：标记降级并提供友好提示。"""
-    if isinstance(payload, dict):
-        payload = {
-            **payload,
-            "fallback": True,
-            "message": payload.get("message") or "服务暂时不可用，已切换离线模式。",
-        }
-    return payload
-
-
 def _keys(payload: Any) -> list[str]:
     if isinstance(payload, dict):
         return list(payload.keys())
@@ -172,11 +162,10 @@ def _safe_payload(payload: Any) -> dict | None:
 
 
 def build_default_registry(db=None) -> HookRegistry:
-    """装配默认钩子：before_llm 脱敏、after_llm 合规、on_error 回退、埋点。"""
+    """装配默认钩子：before_llm 脱敏、after_llm 合规、埋点。"""
     registry = HookRegistry()
     registry.register("before_llm", pii_mask_hook, priority=10)
     registry.register("after_llm", compliance_hook, priority=10)
-    registry.register("on_error", error_fallback_hook, priority=10)
     registry.register("before_tool", metrics_hook, priority=90)
     registry.register("after_tool", metrics_hook, priority=90)
     if db is not None:

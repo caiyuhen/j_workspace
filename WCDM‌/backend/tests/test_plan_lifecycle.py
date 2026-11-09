@@ -2,7 +2,7 @@
 
 覆盖：
 - validate_plan 确定性规则；
-- LOOP：带问题清单回灌重生成、触达上限落草稿；
+- LOOP：带问题清单回灌重生成、触达上限直接报错不落库；
 - confirm：确认生效 / 驳回归档并带意见重生成 / 重复处理与非法结论；
 - API：待确认列表、确认回调、未确认时任务与评估被阻塞、内部密钥鉴权。
 """
@@ -12,12 +12,14 @@ import copy
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.adapters.llm.mock import plan_content
 from app.adapters.ooh.provider import MockOohProvider
 from app.config import get_settings
 from app.main import app
 from app.models.patient import Patient
+from app.models.plan import HealthPlan
 from app.services.plan_service import PlanService
 from app.services.plan_validator import validate_plan
 
@@ -92,7 +94,9 @@ class _SequencedLlm:
         self.contents = contents
         self.calls: list[list[str] | None] = []
 
-    def generate_plan(self, patient_context: dict, feedback: list[str] | None = None) -> dict:
+    def generate_plan(
+        self, patient_context: dict, feedback: list[str] | None = None, on_retry=None
+    ) -> dict:
         self.calls.append(feedback)
         idx = min(len(self.calls) - 1, len(self.contents) - 1)
         return copy.deepcopy(self.contents[idx])
@@ -135,18 +139,23 @@ def test_loop_retries_with_feedback_until_valid(db):
     assert plan.version == "v1"
 
 
-def test_loop_falls_back_to_draft_after_max_revisions(db):
+def test_loop_raises_after_max_revisions_without_persisting(db):
+    """连续校验不通过达上限：直接报错且不落库，不做兜底落草稿。"""
     patient = _patient(db, 7002)
     llm = _SequencedLlm([_invalid_plan()])  # 始终不通过
-    plan = PlanService(db, llm, MockOohProvider()).generate(patient.id)
+    service = PlanService(db, llm, MockOohProvider())
 
     limit = get_settings().plan_max_revisions
+    with pytest.raises(RuntimeError, match="校验未通过"):
+        service.generate(patient.id)
+
     assert len(llm.calls) == limit
-    assert len(plan.validation_log) == limit
-    assert all(entry["issues"] for entry in plan.validation_log)
-    # 兜底：仍落草稿待确认，问题清单已写入追溯字段
-    assert plan.status == "DRAFT"
-    assert plan.confirmation == "PENDING"
+    rows = (
+        db.execute(select(HealthPlan).where(HealthPlan.patient_id == patient.id))
+        .scalars()
+        .all()
+    )
+    assert rows == []
 
 
 # ---------------- 人工确认 ----------------

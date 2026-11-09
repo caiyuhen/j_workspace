@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
+from app.agent.llm_gateway import AgentLlm
 from app.db import get_db
 from app.deps import get_current_patient, get_llm
 from app.models.attachment import Attachment
@@ -24,7 +24,7 @@ async def upload(
     conversationId: int | None = Form(default=None),
     patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> dict:
     content = await file.read()
     target_dir = _UPLOAD_DIR / str(patient.id)

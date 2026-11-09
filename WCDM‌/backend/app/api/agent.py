@@ -8,8 +8,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
 from app.adapters.ooh.provider import PatientDataProvider
+from app.agent.llm_gateway import AgentLlm
 from app.agent.loop import build_loop
 from app.db import get_db
 from app.deps import get_current_patient, get_llm, get_provider
@@ -48,7 +48,7 @@ async def chat(
     patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
     provider: PatientDataProvider = Depends(get_provider),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> StreamingResponse:
     conversation = _resolve_conversation(
         db, patient.id, payload.conversationId, payload.message

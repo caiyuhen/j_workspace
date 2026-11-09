@@ -1,4 +1,4 @@
-"""健康检查。"""
+"""健康检查：本服务存活。"""
 from __future__ import annotations
 
 from fastapi import APIRouter

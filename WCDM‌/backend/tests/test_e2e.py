@@ -14,7 +14,9 @@ from app.services.task_service import TaskService
 
 
 class _StubLlm:
-    def generate_plan(self, patient_context: dict, feedback: list[str] | None = None) -> dict:
+    def generate_plan(
+        self, patient_context: dict, feedback: list[str] | None = None, on_retry=None
+    ) -> dict:
         return plan_content(patient_context)
 
     def generate_tasks(self, plan: dict, patient_context: dict | None = None) -> dict:

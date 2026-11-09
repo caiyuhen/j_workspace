@@ -1,7 +1,8 @@
 """Loop（ReAct 多步循环）：decide → 执行工具 → observe，输出 SSE 事件流。
 
 事件：token / tool_call / tool_result / done / error。
-保护：max_steps、总超时、重复调用检测、Mock 回退。
+保护：max_steps、总超时、重复调用检测。
+大模型推理全部经决策器（Agent 内的 LlmDecider）流转；失败直接上报，不做兜底/降级。
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from app.agent.hooks import HookRegistry
 from app.agent.tools import ToolRegistry
 from app.config import get_settings
 
-# 决策连续失败达到该次数即断点收尾（保留已有观测，不做整轮丢弃）
+# 决策连续失败达到该次数即终止并上报错误（不做任何兜底/降级回答）
 MAX_DECIDE_RETRIES = 2
 
 
@@ -100,29 +101,21 @@ class AgentLoop:
 
         for step in range(max_steps):
             if time.monotonic() > deadline:
-                yield {"event": "error", "data": {"message": "超时", "fallback": True}}
-                fallback = _fallback_answer(observations)
-                yield {"event": "token", "data": {"content": fallback}}
-                yield {"event": "done", "data": {"content": fallback, "steps": step,
-                                                 "flags": ctx.flags, "degraded": True}}
-                return
+                # 超时直接上报并截断，不用任何兜底回答替代大模型输出
+                yield {"event": "error", "data": {"message": "超时"}}
+                break
 
             try:
                 decision = await self._decide(ctx.messages, observations)
                 decide_errors = 0
-            except Exception as exc:  # noqa: BLE001  决策失败：保留断点，重试本步
+            except Exception as exc:  # noqa: BLE001  决策失败：上报错误；达上限即终止
                 decide_errors += 1
                 yield {
                     "event": "error",
                     "data": {"message": str(exc), "retryable": True, "attempt": decide_errors},
                 }
                 if decide_errors >= MAX_DECIDE_RETRIES:
-                    # 断点收尾：不丢弃已完成步骤，用已有工具结果给出兜底回答
-                    fallback = _fallback_answer(observations)
-                    yield {"event": "token", "data": {"content": fallback}}
-                    yield {"event": "done", "data": {"content": fallback, "steps": step + 1,
-                                                     "flags": ctx.flags, "degraded": True}}
-                    return
+                    break
                 continue
 
             if not decision.is_tool:
@@ -222,19 +215,8 @@ def _to_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def _fallback_answer(observations: list[dict]) -> str:
-    """断点收尾回答：大模型不可用时，用已采集的工具结果给出可用信息。"""
-    if not observations:
-        return "抱歉，智能助手暂时无法连接大模型服务，请稍后重试。"
-    tools = "、".join(o.get("tool", "") for o in observations)
-    return (
-        "大模型服务当前不可用，已为您返回断点前查询到的数据（"
-        f"{tools}），详细解读请稍后重试。"
-    )
-
-
 class LlmDecider:
-    """基于 LlmClient 的决策器：要求模型输出 {"action":"tool"|"answer", ...} JSON。"""
+    """基于 Agent 大模型出口的决策器：要求模型输出 {"action":"tool"|"answer", ...} JSON。"""
 
     def __init__(self, llm, max_steps_hint: int = 6):
         self.llm = llm
@@ -256,9 +238,6 @@ class LlmDecider:
             "若信息已足够回答，请直接给 answer。"
         )
         result = self.llm.chat(prompt, use_rag=True)
-        if (result.get("rag_meta") or {}).get("fallback_reason"):
-            # 大模型不可用已回退 Mock：此时 response 是 prompt 回显，绝不能当回答用
-            return Decision(answer=_fallback_answer(observations))
         text = result.get("response") or result.get("reply") or ""
         parsed = _extract_json(text)
         if not parsed:

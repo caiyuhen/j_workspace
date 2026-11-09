@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
 from app.models.assessment import Assessment
 from app.models.patient import Patient
 from app.models.task import Task, TaskCompletion
@@ -56,9 +55,8 @@ def _period_start(period: str, now: datetime) -> datetime:
 
 
 class AssessService:
-    def __init__(self, db: Session, llm: LlmClient | None = None):
+    def __init__(self, db: Session):
         self.db = db
-        self.llm = llm
 
     # ---------- 评估 ----------
     def evaluate(

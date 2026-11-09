@@ -3,7 +3,7 @@
 ctx 约定（dict）：
 - db: Session
 - provider: PatientDataProvider
-- llm: LlmClient
+- llm: AgentLlm（大模型唯一出口，见 app.agent.llm_gateway）
 - patient_id: 本地患者主键
 - ooh_patient_id: OOH 患者 ID（调用第三方数据源时使用）
 """
@@ -96,7 +96,7 @@ def evaluate_tasks(args: dict, ctx: dict) -> dict:
     plan = PlanService(ctx["db"], ctx["llm"]).get_active_plan(pid)
     if plan is None:
         return {"blocked": True, "reason": "PLAN_PENDING_CONFIRMATION"}
-    service = AssessService(ctx["db"], ctx.get("llm"))
+    service = AssessService(ctx["db"])
     assessment = service.evaluate(pid, plan.id, period=args.get("period") or "weekly")
     return AssessService.to_dict(assessment)
 

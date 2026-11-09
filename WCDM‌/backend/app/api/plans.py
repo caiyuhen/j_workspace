@@ -11,8 +11,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import LlmClient
 from app.adapters.ooh.provider import PatientDataProvider
+from app.agent.llm_gateway import AgentLlm
 from app.db import SessionLocal, get_db
 from app.deps import get_current_patient, get_llm, get_provider, require_internal_key
 from app.models.patient import Patient
@@ -56,7 +56,7 @@ def _stream_plan_job(
     *,
     patient_id: int,
     ooh_patient_id: int | None,
-    llm: LlmClient,
+    llm: AgentLlm,
     provider: PatientDataProvider,
     action: str,
 ) -> StreamingResponse:
@@ -138,7 +138,7 @@ def generate_plan(
     patient: Patient = Depends(get_current_patient),
     db: Session = Depends(get_db),
     provider: PatientDataProvider = Depends(get_provider),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> dict:
     service = PlanService(db, llm, provider)
     plan = service.get_or_generate(patient.id, {"patientId": patient.ooh_patient_id})
@@ -149,7 +149,7 @@ def generate_plan(
 def generate_plan_stream(
     patient: Patient = Depends(get_current_patient),
     provider: PatientDataProvider = Depends(get_provider),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> StreamingResponse:
     """首次生成（SSE 流式）：无计划时逐步推送五个环节进度。"""
     return _stream_plan_job(
@@ -165,7 +165,7 @@ def generate_plan_stream(
 def regenerate_plan(
     patient: Patient = Depends(get_current_patient),
     provider: PatientDataProvider = Depends(get_provider),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> StreamingResponse:
     """重新生成（SSE 流式）：归档当前计划后重跑五个环节，逐步推送进度。"""
     return _stream_plan_job(
@@ -190,7 +190,7 @@ def confirm_plan(
     payload: ConfirmRequest,
     db: Session = Depends(get_db),
     provider: PatientDataProvider = Depends(get_provider),
-    llm: LlmClient = Depends(get_llm),
+    llm: AgentLlm = Depends(get_llm),
 ) -> dict:
     """人工确认回调：确认后计划生效；驳回则归档旧版并带意见重生成。
 

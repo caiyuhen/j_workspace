@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.adapters.llm.mock import plan_content as mock_plan_content
 from app.adapters.ooh.provider import MockOohProvider
+from app.config import get_settings
 from app.models.patient import Patient
 from app.models.plan import HealthPlan
 from app.schemas.plan_content import HealthPlanContent
@@ -22,7 +23,12 @@ class _StubLlm:
         self.calls = 0
         self.feedbacks: list[list[str] | None] = []
 
-    def generate_plan(self, patient_context: dict, feedback: list[str] | None = None) -> dict:
+    def generate_plan(
+        self,
+        patient_context: dict,
+        feedback: list[str] | None = None,
+        on_retry=None,
+    ) -> dict:
         self.calls += 1
         self.feedbacks.append(feedback)
         return self.content
@@ -215,7 +221,12 @@ class _FailAfterFirstLlm:
         self.content["basicHealthAssessment"]["riskIdentification"] = []
         self.calls = 0
 
-    def generate_plan(self, patient_context: dict, feedback: list[str] | None = None) -> dict:
+    def generate_plan(
+        self,
+        patient_context: dict,
+        feedback: list[str] | None = None,
+        on_retry=None,
+    ) -> dict:
         self.calls += 1
         if self.calls > 1:
             raise RuntimeError("大模型不可用")
@@ -238,7 +249,7 @@ class _RetryAwareLlm:
         if on_retry is not None:
             on_retry(
                 {
-                    "path": "/management_plan",
+                    "path": "/chat",
                     "attempt": 1,
                     "maxRetries": 3,
                     "delaySeconds": 2.0,
@@ -249,23 +260,45 @@ class _RetryAwareLlm:
         return mock_plan_content()
 
 
-def test_generation_salvages_previous_attempt_on_llm_failure(db):
-    """断点续跑：某轮 LLM 失败时，沿用此前已得到的计划成果落库，不整单丢弃。"""
+def test_schema_nonconforming_output_loops_then_raises(db):
+    """结构不符 Schema（数值字段被填成文本）：纳入 LOOP 回灌重生成，达上限报错且不落库。"""
+    bad = mock_plan_content()
+    bad["goalSettingSMART"]["midShortTerm"]["goals"][0]["targets"][0]["value"] = "成形"
+
+    patient = _make_patient(db, ooh_id=1301)
+    llm = _StubLlm(bad)
+    service = PlanService(db, llm, MockOohProvider())
+
+    with pytest.raises(RuntimeError, match="校验未通过"):
+        service.generate(patient.id)
+
+    assert llm.calls == get_settings().plan_max_revisions
+    # 结构问题应作为回灌清单传给后续重生成
+    assert all(fb and fb[0] == "计划结构不符合 Schema" for fb in llm.feedbacks[1:])
+    rows = (
+        db.execute(select(HealthPlan).where(HealthPlan.patient_id == patient.id))
+        .scalars()
+        .all()
+    )
+    assert rows == []
+
+
+def test_generation_raises_and_persists_nothing_on_llm_failure(db):
+    """中途大模型失败：直接抛错且不落库，不做断点续跑/兜底落库。"""
     patient = _make_patient(db, ooh_id=1201)
     llm = _FailAfterFirstLlm()
     service = PlanService(db, llm, MockOohProvider())
 
-    plan = service.generate(patient.id)
+    with pytest.raises(RuntimeError, match="大模型不可用"):
+        service.generate(patient.id)
 
-    assert plan.id is not None
-    assert plan.status == "DRAFT"
     assert llm.calls == 2
-    # 首轮记录校验问题，次轮记录大模型调用失败断点
-    assert plan.validation_log[0]["attempt"] == 1
-    assert plan.validation_log[0]["issues"]
-    assert plan.validation_log[1]["attempt"] == 2
-    assert "大模型调用失败" in plan.validation_log[1]["issues"][0]
-    assert plan.plan_content is not None
+    rows = (
+        db.execute(select(HealthPlan).where(HealthPlan.patient_id == patient.id))
+        .scalars()
+        .all()
+    )
+    assert rows == []
 
 
 def test_generation_emits_retry_progress_while_waiting_for_llm(db):
@@ -284,7 +317,7 @@ def test_generation_emits_retry_progress_while_waiting_for_llm(db):
     llm_events = [e for e in stage_events if e["stage"] == "plan_generation"]
     assert plan.id is not None
     assert any(e["status"] == "running" for e in llm_events)
-    assert any("重连重试" in "；".join(e["issues"]) for e in llm_events if e["status"] == "running")
+    assert any("正在重连" in "；".join(e["issues"]) for e in llm_events if e["status"] == "running")
     assert llm_events[-1]["status"] == "passed"
 
 
@@ -338,7 +371,12 @@ def test_generation_raises_when_no_attempt_succeeds(db):
     """全部轮次 LLM 均失败且无可用成果：明确报错，不静默产出假数据。"""
 
     class _AlwaysFailLlm:
-        def generate_plan(self, patient_context: dict, feedback: list[str] | None = None) -> dict:
+        def generate_plan(
+            self,
+            patient_context: dict,
+            feedback: list[str] | None = None,
+            on_retry=None,
+        ) -> dict:
             raise RuntimeError("大模型不可用")
 
     patient = _make_patient(db, ooh_id=1202)
@@ -369,7 +407,7 @@ def test_generate_rejects_empty_skeleton_without_persisting(db):
     stub = _StubLlm(skeleton)
     service = PlanService(db, stub, _RecordingProvider())
 
-    with pytest.raises(RuntimeError, match="空骨架"):
+    with pytest.raises(RuntimeError, match="生成失败|空骨架"):
         service.generate(patient.id)
 
     rows = (

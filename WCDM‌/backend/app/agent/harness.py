@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.llm.client import DEFAULT_RETRIEVAL, LlmClient
+from app.adapters.llm.client import DEFAULT_RETRIEVAL
 from app.adapters.ooh.provider import PatientDataProvider
+from app.agent.llm_gateway import AgentLlm
 from app.config import get_settings
 from app.models.attachment import Attachment
 from app.models.conversation import Message
@@ -36,7 +37,7 @@ class Harness:
         self,
         db: Session,
         provider: PatientDataProvider | None = None,
-        llm: LlmClient | None = None,
+        llm: AgentLlm | None = None,
     ):
         self.db = db
         self.provider = provider

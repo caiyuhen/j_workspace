@@ -1,4 +1,4 @@
-"""Agent Hooks：注册顺序 / 异常隔离 / 内置钩子（脱敏、合规、回退、审计）。"""
+"""Agent Hooks：注册顺序 / 异常隔离 / 内置钩子（脱敏、合规、审计）。"""
 from __future__ import annotations
 
 import pytest
@@ -9,7 +9,6 @@ from app.agent.hooks import (
     HookRegistry,
     build_default_registry,
     compliance_hook,
-    error_fallback_hook,
     make_audit_hook,
     pii_mask_hook,
 )
@@ -102,12 +101,6 @@ def test_compliance_hook_appends_disclaimer_idempotent():
 
     assert DISCLAIMER.strip() in once["content"]
     assert once["content"] == twice["content"]
-
-
-def test_error_fallback_hook_marks_fallback():
-    payload = error_fallback_hook({}, {})
-    assert payload["fallback"] is True
-    assert payload["message"]
 
 
 def test_audit_hook_writes_record(db):

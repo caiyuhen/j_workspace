@@ -2,13 +2,19 @@
 
 > **For agentic workers:** 按任务顺序执行，每步勾选。TDD：先写测试→跑失败→最小实现→跑通过。
 
-**Goal:** 交付可运行的后端 API：对话（SSE）+ 健康管理计划自动生成/查询/过期重生成 + 任务自动生成/查询/完成 + 七维评估与图表数据 + 附件多模态 + 提示词管理，全部离线可用 Mock 跑通，配置后切真实 OOH/LLM。
+**Goal:** 交付可运行的后端 API：对话（SSE）+ 健康管理计划自动生成/查询/过期重生成 + 任务自动生成/查询/完成 + 七维评估与图表数据 + 附件多模态 + 提示词管理；全流程可离线测试（OOH 支持 Mock、LLM 用测试替身），配置后切真实 OOH/LLM（LLM 一律经 Agent 出口，无兜底/降级）。
 
 **Architecture:** 分层 = API → 领域服务 → 适配器(OOH/LLM) → 数据层。Agent 内核 = Harness(上下文装配) + Hooks(生命周期) + Loop(ReAct 多步) + Tools(工具集)。
 
 **Tech Stack:** Python 3.10 / FastAPI / SQLAlchemy 2.0 + PostgreSQL(psycopg3) / Alembic / httpx / APScheduler / cryptography(RSA-SHA256) / PyJWT / pytest。
 
 **运行环境：** Windows + PowerShell；PG `127.0.0.1:5432`，user/pass=`postgres/postgres`，库名 `wcdm`。
+
+**架构约束（硬性，不可回退）：**
+
+- **大模型唯一出口**：所有大模型推理调用必须经 `app/agent/llm_gateway.py` 的 `AgentLlm` 流转；`deps.get_llm()` 只返回该实例，`LlmClient` / `build_llm_client` 仅允许出现在 `app/agent/` 包内及其定义模块（`app/adapters/llm/client.py`）。
+- **全程禁用兜底/降级**：LLM 调用链路中不得有任何 Mock 回退、异常降级、空骨架或默认值替代；网络超时/5xx/服务端错误体按指数退避重连重试，重试耗尽抛 `LlmUnavailableError` 并终止流程，绝不落库无效数据或同步 OOH。
+- **防回归护栏**：`backend/tests/test_architecture.py` 断言上述约束，一旦在 Agent 包外直连大模型或引用 Mock 回退即失败。
 
 ---
 
@@ -82,14 +88,14 @@ backend/
 - [ ] 测试：Mock provider 各方法返回结构正确；`RealOohProvider` 用 `httpx.MockTransport` 断言签名头存在
 - [ ] `get_settings().use_mock_provider` 决定注入哪个
 
-## Task 5: LlmClient（真实 + Mock 回退）
+## Task 5: LlmClient（真实；无兜底/降级）
 
 **Files:** Create `adapters/llm/client.py`, `adapters/llm/mock.py`, `tests/test_llm_client.py`
 
 - [ ] `LlmClient`：`chat(prompt, **opts)` 默认 `use_rag=true, retrieval_methods=["milvus"], return_rag_info=true`；`upload_material(files)`、`doc_qa_upload`、`doc_qa_ask`、`management_plan`、`clinical`、`triage`、`evaluate`
-- [ ] 连接失败/超时 → 自动回退 `MockLlm`，响应 `rag_meta.fallback_reason="llm_unreachable"`
-- [ ] `MockLlm`：`chat` 返回确定性文本；`chat_json(schema)` 返回符合计划/任务模板的合法 JSON（含中文枚举值）
-- [ ] 测试：MockTransport 正常路径；断网路径回退；JSON 输出可被 `schemas/plan_content.py` 校验
+- [ ] 连接失败/超时/5xx/错误体 → 按指数退避重连重试；重试耗尽抛 `LlmUnavailableError`，不静默降级、不回退 Mock
+- [ ] `MockLlm`（仅测试用，生产禁用）：`chat` 返回确定性文本；`chat_json(schema)` 返回符合计划/任务模板的合法 JSON（含中文枚举值）
+- [ ] 测试：MockTransport 正常路径；断网/5xx 路径按不可用抛错；JSON 输出可被 `schemas/plan_content.py` 校验
 - [ ] PASS
 
 ## Task 6: 提示词系统
@@ -106,7 +112,7 @@ backend/
 **Files:** Create `agent/hooks.py`, `tests/test_hooks.py`
 
 - [ ] `HookRegistry`：`register(point, fn, priority=0)`、`async run(point, payload, ctx)`；点：`before_llm/after_llm/before_tool/after_tool/on_error`
-- [ ] 内置：`audit_log_hook`(写 audit_log)、`pii_mask_hook`(手机号/身份证脱敏)、`compliance_hook`(追加医疗免责声明)、`metrics_hook`、`error_fallback_hook`
+- [ ] 内置：`audit_log_hook`(写 audit_log)、`pii_mask_hook`(手机号/身份证脱敏)、`compliance_hook`(追加医疗免责声明)、`metrics_hook`（钩子仅旁路观测，不提供兜底/降级回答）
 - [ ] 单钩子异常不阻断主流程；`blocking=True` 钩子异常可阻断
 - [ ] 测试：注册顺序、异常隔离、PII 脱敏生效
 - [ ] PASS
@@ -135,7 +141,7 @@ backend/
 
 - [ ] `AgentLoop.run(ctx)`：`decide → (tool? execute via hooks) → observe → 循环`，输出 SSE 事件流 `token/tool_call/tool_result/done/error`
 - [ ] 保护：`max_steps`、总超时、单工具超时、重复调用检测
-- [ ] 测试：Mock LLM 先决定调 `get_health_plan` 再回答 → 事件序列正确；超步数截断为 done
+- [ ] 测试：测试用决策器先决定调 `get_health_plan` 再回答 → 事件序列正确；超步数截断为 done
 - [ ] PASS
 
 ## Task 11: PlanService
@@ -181,7 +187,7 @@ backend/
 **Files:** Create `app/scheduler.py`, `tests/test_e2e.py`
 
 - [ ] APScheduler：每日（任务到期/全完成→重生成）、每周（评估汇总）；启动时挂载
-- [ ] 端到端：无计划患者 → 对话触发计划生成 → 任务生成 → 标记完成 → 评估 → 图表 option；全程 Mock 离线通过
+- [ ] 端到端：无计划患者 → 对话触发计划生成 → 任务生成 → 标记完成 → 评估 → 图表 option；全流程在测试替身下离线通过
 - [ ] `uvicorn app.main:app --reload` 启动，`/docs` 可访问，`GET /health` OK
 - [ ] PASS
 
@@ -189,4 +195,4 @@ backend/
 
 ## 验收标准
 
-1. `pytest -q` 全绿；2. `uvicorn` 启动无错，`/docs` 可见全部接口；3. 断网环境下（Mock）全流程可跑：对话→计划→任务→完成→按疾病维度评估→图表；4. 配置真实 OOH 凭据与 LLM 地址后，开关切真实实现无需改代码；5. 私钥/密钥仅来自环境变量，日志不出现明文。
+1. `pytest -q` 全绿；2. `uvicorn` 启动无错，`/docs` 可见全部接口；3. 断网环境下（OOH Mock + LLM 测试替身）全流程可跑：对话→计划→任务→完成→按疾病维度评估→图表；4. 配置真实 OOH 凭据与 LLM 地址后，开关切真实实现无需改代码；5. 私钥/密钥仅来自环境变量，日志不出现明文；6. 生产代码不出现 Mock 回退/兜底降级，`test_architecture.py` 护栏全绿。

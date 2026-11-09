@@ -28,7 +28,7 @@
 | POST | `/api/prompts/{prompt_id}/activate` | 激活草稿 |
 | GET | `/health` | 健康检查 |
 
-**SSE 事件：** `start{conversationId}` / `token{content}` / `tool_call{tool,args}` / `tool_result{tool,result}` / `done{content,steps,flags,truncated?}` / `error{message,fallback?,tool?}`。
+**SSE 事件：** `start{conversationId}` / `token{content}` / `tool_call{tool,args}` / `tool_result{tool,result}` / `done{content,steps,flags,truncated?}` / `error{message,retryable?,attempt?,tool?}`。
 
 ---
 

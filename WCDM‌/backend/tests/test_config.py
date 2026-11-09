@@ -7,10 +7,10 @@ def test_default_settings():
     assert s.max_agent_steps == 6
     assert s.use_mock_provider is True
     assert s.is_ooh_configured is False  # 默认无私钥
-    # 超时窗口：单次 600s、最多重试 1 次。
+    # 超时窗口：单次 90s、最多重试 3 次（扛上游抖动，同时压低卡死时最坏耗时）。
     # 用例环境会注入 LLM_TIMEOUT，故断言字段默认值本身。
-    assert Settings.model_fields["llm_timeout"].default == 600
-    assert Settings.model_fields["llm_max_retries"].default == 1
+    assert Settings.model_fields["llm_timeout"].default == 90
+    assert Settings.model_fields["llm_max_retries"].default == 3
 
 
 def test_ooh_configured_when_key_present():

@@ -4,7 +4,12 @@ import httpx
 import pytest
 
 from app.adapters.llm import mock
-from app.adapters.llm.client import LlmClient, LlmUnavailableError, extract_json
+from app.adapters.llm.client import (
+    LlmClient,
+    LlmUnavailableError,
+    extract_error_body,
+    extract_json,
+)
 from app.schemas.plan_content import HealthPlanContent
 
 
@@ -47,10 +52,7 @@ def test_generate_plan_rejects_parseable_error_body():
             },
         )
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
     with pytest.raises(LlmUnavailableError):
         client.generate_plan({"patientId": 80005489})
 
@@ -79,10 +81,7 @@ def test_generate_plan_rejects_empty_skeleton():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"response": json.dumps(skeleton)})
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
     with pytest.raises(LlmUnavailableError):
         client.generate_plan({"patientId": 80005489})
 
@@ -93,10 +92,7 @@ def test_generate_plan_rejects_json_array_body():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=[{"planMeta": {}}, {"other": 1}])
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
     with pytest.raises(LlmUnavailableError):
         client.generate_plan({"patientId": 80005489})
 
@@ -107,10 +103,7 @@ def test_generate_plan_rejects_unparseable_text():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"response": "`"})
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
     with pytest.raises(LlmUnavailableError):
         client.generate_plan({"patientId": 80005489})
 
@@ -123,50 +116,86 @@ def test_generate_plan_rejects_top_level_error_body():
 
     client = LlmClient(
         "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True, max_retries=1, sleep=lambda _s: None,
+        max_retries=1, sleep=lambda _s: None,
     )
     with pytest.raises(LlmUnavailableError):
         client.generate_plan({"patientId": 80005489})
 
 
-def test_generate_plan_falls_back_to_mock_when_unreachable():
+def test_extract_error_body_detects_top_level_and_nested():
+    """错误体识别：顶层 error 与 response 内层 {"error": ...} 均能识别；正常载荷不误判。"""
+    assert extract_error_body({"error": "boom"}) == "boom"
+    assert extract_error_body({"response": json.dumps({"error": "inner"})}) == "inner"
+    assert extract_error_body({"reply": json.dumps({"error": "inner2"})}) == "inner2"
+    assert extract_error_body({"response": json.dumps({"planMeta": {"title": "x"}})}) is None
+    assert extract_error_body({"response": "纯文本回答"}) is None
+    assert extract_error_body([1, 2]) is None
+    assert extract_error_body(None) is None
+
+
+def test_generate_plan_retries_nested_error_body_then_raises():
+    """网关以 200 返回「response 内层 {"error": ...}」（内部推理服务不可达）：
+    应判为可重试失败，重试耗尽后抛出——不兜底、不伪造计划。"""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "response": json.dumps(
+                    {
+                        "error": "Unable to connect to LLM service",
+                        "details": "Connection refused: llm_service:9013",
+                    }
+                ),
+                "session_id": "s-1",
+            },
+        )
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=2,
+        sleep=lambda _s: None,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 80005489})
+
+    assert calls["n"] == 3  # 首次 + 2 次重试
+
+
+def test_generate_plan_raises_when_unreachable():
+    """上游不可达：不再回退 Mock，直接抛 LlmUnavailableError。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom", request=request)
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
-    result = client.generate_plan({"patientId": 123})
-
-    HealthPlanContent.model_validate(result)
-    assert result["basicHealthAssessment"]["diagnoses"]
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(LlmUnavailableError):
+        client.generate_plan({"patientId": 123})
 
 
-def test_chat_falls_back_and_marks_reason():
+def test_chat_raises_when_unreachable():
+    """对话失败：不得回退 Mock 或标记兜底，直接抛 LlmUnavailableError。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom", request=request)
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
-    result = client.chat("你好")
-
-    assert result["rag_meta"]["fallback_reason"] == "llm_unreachable"
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(LlmUnavailableError):
+        client.chat("你好")
 
 
-def test_generate_tasks_falls_back_to_mock():
+def test_generate_tasks_raises_when_unreachable():
+    """任务生成失败：不得回退 Mock，直接抛 LlmUnavailableError。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom", request=request)
 
-    client = LlmClient(
-        "http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)),
-        fallback_to_mock=True,
-    )
-    result = client.generate_tasks({"planMeta": {}})
-
-    assert isinstance(result["tasks"], list) and len(result["tasks"]) > 0
+    client = LlmClient("http://llm.test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(LlmUnavailableError):
+        client.generate_tasks({"planMeta": {}})
 
 
 def test_retries_and_reconnects_until_success():
@@ -191,8 +220,8 @@ def test_retries_and_reconnects_until_success():
     assert result["response"] == "真实回答"
 
 
-def test_raises_when_retries_exhausted_and_fallback_off():
-    """重试耗尽且禁用 Mock 兜底：抛 LlmUnavailableError（不静默降级）。"""
+def test_raises_when_retries_exhausted():
+    """重试耗尽：抛 LlmUnavailableError（不静默降级）。"""
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -203,7 +232,6 @@ def test_raises_when_retries_exhausted_and_fallback_off():
         "http://llm.test",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
         max_retries=2,
-        fallback_to_mock=False,
         sleep=lambda _s: None,
     )
     with pytest.raises(LlmUnavailableError):
@@ -213,7 +241,7 @@ def test_raises_when_retries_exhausted_and_fallback_off():
 
 
 def test_non_retryable_status_not_retried():
-    """4xx 属不可重试错误：只请求一次，直接按失败处理。"""
+    """4xx 属不可重试错误：只请求一次，直接按失败抛出。"""
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -226,14 +254,14 @@ def test_non_retryable_status_not_retried():
         max_retries=3,
         sleep=lambda _s: None,
     )
-    result = client.chat("你好")
+    with pytest.raises(LlmUnavailableError):
+        client.chat("你好")
 
     assert calls["n"] == 1
-    assert result["rag_meta"]["fallback_reason"] == "llm_unreachable"
 
 
-def test_error_body_in_2xx_is_retried_then_falls_back():
-    """服务端以 200 返回 {"error": ...}：应视作可重试失败，重试耗尽后回退 Mock。"""
+def test_error_body_in_2xx_is_retried_then_raises():
+    """服务端以 200 返回 {"error": ...}：应视作可重试失败，重试耗尽后抛出。"""
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -246,10 +274,30 @@ def test_error_body_in_2xx_is_retried_then_falls_back():
         max_retries=2,
         sleep=lambda _s: None,
     )
-    result = client.chat("你好")
+    with pytest.raises(LlmUnavailableError):
+        client.chat("你好")
 
     assert calls["n"] == 3  # 首次 + 2 次重试
-    assert result["rag_meta"]["fallback_reason"] == "llm_unreachable"
+
+
+def test_error_body_with_non_json_content_type_is_retried():
+    """错误体即使带非 JSON 的 Content-Type（如 text/plain），也应被识别并重试。"""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, text='{"error": "Unable to connect to LLM service"}')
+
+    client = LlmClient(
+        "http://llm.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=2,
+        sleep=lambda _s: None,
+    )
+    with pytest.raises(LlmUnavailableError):
+        client.chat("你好")
+
+    assert calls["n"] == 3  # 首次 + 2 次重试
 
 
 def test_retry_callback_reports_attempt_and_error():
