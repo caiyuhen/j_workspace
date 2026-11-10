@@ -19,7 +19,7 @@ from app.config import Settings
 from app.schemas.plan_content import HealthPlanContent, has_plan_content
 
 DEFAULT_RETRIEVAL = ["milvus"]
-RETRY_MAX_BACKOFF = 30.0
+RETRY_MAX_BACKOFF = 60.0
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,21 @@ def extract_json(text: str) -> dict | None:
     return None
 
 
+_MAX_DETAIL_CHARS = 300
+
+
+def _error_message(data: dict) -> str:
+    """错误信息带上上游 details，便于直接看到根因（如 llm_service:9013 Connection refused）。"""
+    message = str(data["error"])
+    details = data.get("details")
+    if details:
+        text = details if isinstance(details, str) else json.dumps(details, ensure_ascii=False)
+        if len(text) > _MAX_DETAIL_CHARS:
+            text = f"{text[:_MAX_DETAIL_CHARS]}…"
+        message = f"{message}（{text}）"
+    return message
+
+
 def extract_error_body(data: Any) -> str | None:
     """从上游 200 响应体中提取错误信息。
 
@@ -90,14 +105,14 @@ def extract_error_body(data: Any) -> str | None:
     if not isinstance(data, dict):
         return None
     if data.get("error"):
-        return str(data["error"])
+        return _error_message(data)
     for key in ("response", "reply", "markdown_report"):
         inner = data.get(key)
         if not isinstance(inner, str) or '"error"' not in inner:
             continue  # 先做廉价子串判断，避免对超大正常载荷做二次 JSON 解析
         parsed = extract_json(inner)
         if isinstance(parsed, dict) and parsed.get("error"):
-            return str(parsed["error"])
+            return _error_message(parsed)
     return None
 
 

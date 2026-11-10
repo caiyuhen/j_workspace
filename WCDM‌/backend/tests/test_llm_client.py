@@ -127,6 +127,11 @@ def test_extract_error_body_detects_top_level_and_nested():
     assert extract_error_body({"error": "boom"}) == "boom"
     assert extract_error_body({"response": json.dumps({"error": "inner"})}) == "inner"
     assert extract_error_body({"reply": json.dumps({"error": "inner2"})}) == "inner2"
+    # 上游 details（根因）需一并带出，便于直接定位
+    assert extract_error_body(
+        {"error": "Unable to connect to LLM service", "details": "Connection refused: llm_service:9013"}
+    ) == "Unable to connect to LLM service（Connection refused: llm_service:9013）"
+    assert extract_error_body({"response": json.dumps({"error": "x", "details": "y"})}) == "x（y）"
     assert extract_error_body({"response": json.dumps({"planMeta": {"title": "x"}})}) is None
     assert extract_error_body({"response": "纯文本回答"}) is None
     assert extract_error_body([1, 2]) is None
