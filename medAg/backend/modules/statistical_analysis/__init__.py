@@ -1,0 +1,38 @@
+"""统计分析执行模块：依 SAP 与设计基线对研究数据执行统计分析"""
+from backend.modules.statistical_analysis.service import (
+    StatisticalAnalysisService,
+    is_available,
+    load_dataframe,
+    detect_group_column,
+    detect_endpoint_column,
+    detect_correlation_columns,
+    detect_exposure_column,
+    resolve_planned_method,
+    align_groups,
+    group_mask_list,
+    analyze_binary,
+    analyze_continuous,
+    analyze_survival,
+    analyze_count,
+    analyze_correlation,
+    analyze_multi_group,
+)
+
+__all__ = [
+    "StatisticalAnalysisService",
+    "is_available",
+    "load_dataframe",
+    "detect_group_column",
+    "detect_endpoint_column",
+    "detect_correlation_columns",
+    "detect_exposure_column",
+    "resolve_planned_method",
+    "align_groups",
+    "group_mask_list",
+    "analyze_binary",
+    "analyze_continuous",
+    "analyze_survival",
+    "analyze_count",
+    "analyze_correlation",
+    "analyze_multi_group",
+]

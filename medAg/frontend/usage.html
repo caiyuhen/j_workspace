@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>使用说明 - 科研AI助手</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232563eb'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg-main: #f4f7fc;
+      --bg-panel: #ffffff;
+      --bg-card: #f8fafd;
+      --bg-hover: #eef4fe;
+      --bg-active: #e2ecfd;
+      --color-primary: #2563eb;
+      --color-primary-dark: #1d4ed8;
+      --color-primary-soft: #dbeafe;
+      --color-success: #0f9d70;
+      --color-warning: #d97706;
+      --color-error: #dc2626;
+      --border-color: #e3e9f4;
+      --border-light: #ccdaee;
+      --text-primary: #16233a;
+      --text-secondary: #5b6b85;
+      --text-disabled: #98a4b7;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg-main);
+      color: var(--text-primary);
+      font-family: "PingFang SC", "Microsoft YaHei", "微软雅黑", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ---------- 顶栏 ---------- */
+    .doc-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      height: 60px;
+      padding: 0 28px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .doc-topbar__brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .doc-topbar__brand svg {
+      width: 20px;
+      height: 20px;
+      color: var(--color-primary);
+    }
+
+    .doc-topbar__brand span { color: var(--text-secondary); font-weight: 400; }
+
+    .doc-topbar__back {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      font-size: 13px;
+      color: var(--color-primary);
+      text-decoration: none;
+      background: var(--bg-hover);
+      border: 1px solid var(--color-primary-soft);
+      border-radius: var(--radius-sm);
+      transition: background .15s, color .15s;
+    }
+
+    .doc-topbar__back:hover { background: var(--bg-active); color: var(--color-primary-dark); }
+
+    /* ---------- 布局 ---------- */
+    .doc-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 28px;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px 28px 72px;
+    }
+
+    .doc-toc {
+      position: sticky;
+      top: 88px;
+      flex: 0 0 212px;
+      padding: 18px 16px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+    }
+
+    .doc-toc__title {
+      margin-bottom: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: .06em;
+      color: var(--text-disabled);
+    }
+
+    .doc-toc a {
+      display: block;
+      padding: 6px 10px;
+      margin-bottom: 2px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      border-radius: var(--radius-sm);
+      transition: background .15s, color .15s;
+    }
+
+    .doc-toc a:hover { background: var(--bg-hover); color: var(--color-primary); }
+
+    .doc-body { flex: 1 1 auto; min-width: 0; }
+
+    /* ---------- 首屏 ---------- */
+    .doc-hero {
+      padding: 26px 28px;
+      margin-bottom: 22px;
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      border-radius: var(--radius-lg);
+      color: #fff;
+    }
+
+    .doc-hero h1 { margin: 0 0 8px; font-size: 26px; font-weight: 600; }
+
+    .doc-hero p { margin: 0; font-size: 13.5px; color: #dbeafe; }
+
+    /* ---------- 区块 ---------- */
+    .doc-section {
+      padding: 22px 26px;
+      margin-bottom: 18px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      scroll-margin-top: 84px;
+    }
+
+    .doc-section h2 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 14px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .doc-section h2::before {
+      content: "";
+      width: 4px;
+      height: 17px;
+      background: var(--color-primary);
+      border-radius: 2px;
+    }
+
+    .doc-section h3 {
+      margin: 20px 0 8px;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--color-primary-dark);
+    }
+
+    .doc-section h3:first-of-type { margin-top: 6px; }
+
+    .doc-section p { margin: 8px 0; color: var(--text-primary); }
+
+    .doc-section ul, .doc-section ol { margin: 8px 0; padding-left: 22px; }
+
+    .doc-section li { margin: 5px 0; }
+
+    .doc-section code {
+      padding: 2px 6px;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 12.5px;
+      color: var(--color-primary-dark);
+      background: var(--bg-hover);
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+    }
+
+    .muted { color: var(--text-secondary); font-size: 13px; }
+
+    /* ---------- 表格 ---------- */
+    .doc-table {
+      width: 100%;
+      margin: 12px 0;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 13px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .doc-table th {
+      padding: 10px 12px;
+      font-weight: 600;
+      text-align: left;
+      color: var(--color-primary-dark);
+      background: var(--bg-hover);
+      border-bottom: 1px solid var(--border-color);
+      white-space: nowrap;
+    }
+
+    .doc-table td {
+      padding: 10px 12px;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .doc-table tr:last-child td { border-bottom: none; }
+
+    .doc-table tbody tr:nth-child(even) td { background: var(--bg-card); }
+
+    /* ---------- 提示条 ---------- */
+    .doc-callout {
+      display: flex;
+      gap: 10px;
+      padding: 12px 14px;
+      margin: 12px 0;
+      font-size: 13px;
+      background: var(--bg-hover);
+      border-left: 3px solid var(--color-primary);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    }
+
+    .doc-callout--warn { background: #fef7ec; border-left-color: var(--color-warning); }
+    .doc-callout--ok { background: #eefaf5; border-left-color: var(--color-success); }
+    .doc-callout strong { flex: 0 0 auto; }
+
+    /* ---------- 步骤卡片 ---------- */
+    .doc-steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+
+    .doc-step {
+      padding: 14px 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+    }
+
+    .doc-step__no {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      background: var(--color-primary);
+      border-radius: 50%;
+    }
+
+    .doc-step__title { font-weight: 600; margin-bottom: 4px; }
+    .doc-step__desc { font-size: 12.5px; color: var(--text-secondary); }
+
+    /* ---------- 界面图示（真实界面截图） ---------- */
+    .doc-figure { margin: 14px 0 18px; }
+
+    .doc-figure__frame {
+      padding: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+    }
+
+    .doc-figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-color);
+    }
+
+    .doc-figure__cap {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .doc-figure__cap b { color: var(--color-primary); font-weight: 600; }
+
+    .doc-footer {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 28px 40px;
+      font-size: 12.5px;
+      color: var(--text-disabled);
+      text-align: center;
+    }
+
+    @media (max-width: 900px) {
+      .doc-wrap { flex-direction: column; padding: 18px 16px 48px; }
+      .doc-toc { position: static; width: 100%; flex: none; }
+      .doc-topbar { padding: 0 16px; }
+      .doc-hero { padding: 20px; }
+      .doc-hero h1 { font-size: 21px; }
+      .doc-section { padding: 18px; }
+      .doc-table { display: block; overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="doc-topbar">
+    <div class="doc-topbar__brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+        <path d="M2 17l10 5 10-5"></path>
+        <path d="M2 12l10 5 10-5"></path>
+      </svg>
+      科研AI助手 <span>/ 使用说明</span>
+    </div>
+    <a class="doc-topbar__back" href="/">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+      </svg>
+      返回系统
+    </a>
+  </header>
+
+  <div class="doc-wrap">
+    <nav class="doc-toc">
+      <div class="doc-toc__title">目录</div>
+      <a href="#quick-start">1. 快速开始</a>
+      <a href="#ui-guide">2. 界面导航</a>
+      <a href="#modules">3. 功能模块总览</a>
+      <a href="#chat-triggers">4. 对话触发示例</a>
+      <a href="#project">5. 科研项目与上下文</a>
+      <a href="#deliverables">6. 交付物与质量检查</a>
+      <a href="#auto-complete">7. 一键自动完成</a>
+      <a href="#library">8. 我的文献库</a>
+      <a href="#extensions">9. 扩展管理（Skill / MCP）</a>
+      <a href="#feedback">10. 问题反馈与处理</a>
+      <a href="#account">11. 账户、会员与机构授权</a>
+      <a href="#data-isolation">12. 数据隔离与安全</a>
+      <a href="#faq">13. 常见问题</a>
+    </nav>
+
+    <main class="doc-body">
+      <div class="doc-hero">
+        <h1>使用说明</h1>
+        <p>覆盖从文献检索到论文发表的全流程科研活动，所有功能通过对话触发，无需在功能页面之间来回切换。</p>
+      </div>
+
+      <!-- 1 -->
+      <section class="doc-section" id="quick-start">
+        <h2>1. 快速开始</h2>
+        <div class="doc-steps">
+          <div class="doc-step">
+            <div class="doc-step__no">1</div>
+            <div class="doc-step__title">登录 / 注册</div>
+            <div class="doc-step__desc">使用账号登录。未登录时系统只展示登录页，不会发起任何业务请求。</div>
+          </div>
+          <div class="doc-step">
+            <div class="doc-step__no">2</div>
+            <div class="doc-step__title">创建科研项目</div>
+            <div class="doc-step__desc">在对话中输入「创建项目，名称 xxx，专科 内分泌」，或使用侧边栏的新建项目入口。</div>
+          </div>
+          <div class="doc-step">
+            <div class="doc-step__no">3</div>
+            <div class="doc-step__title">用对话下达任务</div>
+            <div class="doc-step__desc">直接用自然语言描述需求，例如「帮我生成研究方案」，系统自动路由到对应模块。</div>
+          </div>
+          <div class="doc-step">
+            <div class="doc-step__no">4</div>
+            <div class="doc-step__title">取用交付物</div>
+            <div class="doc-step__desc">生成结果以 Markdown / 表格 / 图表呈现，可复制、导出或在项目中归档查看。</div>
+          </div>
+        </div>
+        <div class="doc-callout">
+          <strong>提示：</strong>
+          <span>先建项目再生成交付物。项目上下文（名称、专科、研究类型、描述）会自动注入提示词，让输出内容贴合当前课题。</span>
+        </div>
+      </section>
+
+      <!-- 2 -->
+      <section class="doc-section" id="ui-guide">
+        <h2>2. 界面导航</h2>
+        <table class="doc-table">
+          <thead>
+            <tr><th>区域</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>左侧导航栏</td>
+              <td>按分组列出全部功能模块，点击即切换到对应视图；同一套对话能力对不同模块复用。</td>
+            </tr>
+            <tr>
+              <td>顶部栏</td>
+              <td>显示当前模块名称、服务在线状态，以及 <strong>使用说明</strong>、<strong>问题反馈</strong>（登录后显示）、<strong>下载客户端</strong> 三个入口；右侧为用户菜单（个人中心、会员与订阅、退出登录等）。</td>
+            </tr>
+            <tr>
+              <td>对话区</td>
+              <td>主要操作区。支持 Markdown 渲染、KaTeX 数学公式、SVG 图表卡片；长文生成过程中可随时取消。</td>
+            </tr>
+            <tr>
+              <td>用户菜单</td>
+              <td>按身份分流：个人用户可见「会员与订阅」，医院管理员可见「医院管理」，系统管理员可见「系统后台管理」与「反馈管理」。</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="doc-figure">
+          <div class="doc-figure__frame">
+            <img src="/assets/usage-main-ui.png" alt="主界面截图：顶栏问题反馈入口与左侧反馈管理导航" loading="lazy" />
+          </div>
+          <div class="doc-figure__cap">图 1　主界面（系统管理员视角，真实界面截图）：顶栏右上角为「问题反馈」入口（登录后显示）；左侧「账户中心」分组内含「系统后台」与「反馈管理」</div>
+        </div>
+      </section>
+
+      <!-- 3 -->
+      <section class="doc-section" id="modules">
+        <h2>3. 功能模块总览</h2>
+
+        <h3>文献与论文</h3>
+        <table class="doc-table">
+          <thead><tr><th>模块</th><th>功能说明</th></tr></thead>
+          <tbody>
+            <tr><td>文献检索与智能去重</td><td>PICO 提取、多库并行检索、向量去重，输出 PRISMA 流程图。</td></tr>
+            <tr><td>论文阅读理解</td><td>PDF / DOI 解析 + RAG 检索，生成结构化摘要。</td></tr>
+            <tr><td>多论文对比分析</td><td>标准化字段提取、对比表格与综合结论。</td></tr>
+            <tr><td>论文质量诊断与期刊推荐</td><td>评估稿件质量并给出目标期刊建议。</td></tr>
+            <tr><td>我的文献库</td><td>文献归档、文件夹管理、批量移动与多格式导出（Markdown / CSV / BibTeX / EndNote）。</td></tr>
+          </tbody>
+        </table>
+
+        <h3>科研设计与实施</h3>
+        <table class="doc-table">
+          <thead><tr><th>模块</th><th>功能说明</th></tr></thead>
+          <tbody>
+            <tr><td>研究方案设计</td><td>按研究类型分流（观察性统一大纲 / RCT 统一大纲），套用学科模板并引用文献。</td></tr>
+            <tr><td>样本量计算</td><td>支持均值、率、生存、相关、ANOVA 五类设计，结果与 G*Power 一致。</td></tr>
+            <tr><td>课题标书撰写</td><td>国自然 / 省部级 / 校级模板，附格式自动检查。</td></tr>
+            <tr><td>eCRF 设计工具</td><td>自动生成表单、JSON Schema，支持 CDISC CDASH 合规导出。</td></tr>
+            <tr><td>临床数据管理</td><td>数据录入、质控规则、审计追踪与数据锁定。</td></tr>
+            <tr><td>数据管理 / 治理计划</td><td>干预性研究出 DMP，真实世界研究出 DGP。</td></tr>
+            <tr><td>数据源适用性评估</td><td>回顾性 RWE 数据源的相关性与可靠性评估（依 CDE 指导原则）。</td></tr>
+            <tr><td>研究数据上传解析</td><td>CSV / Excel 上传、结构探查、变量映射，供统计分析取用。</td></tr>
+          </tbody>
+        </table>
+
+        <h3>统计与报告</h3>
+        <table class="doc-table">
+          <thead><tr><th>模块</th><th>功能说明</th></tr></thead>
+          <tbody>
+            <tr><td>SAP 统计计划生成</td><td>依 ICH E9 标准与 CDISC 模板生成统计分析计划。</td></tr>
+            <tr><td>统计分析引擎</td><td>13 个统计方法族，按 SAP 声明的方法对上传数据实算并出图。</td></tr>
+            <tr><td>Meta 分析</td><td>OR / RR / SMD 效应量、异质性检验、发表偏倚评估，输出森林图与漏斗图。</td></tr>
+            <tr><td>GRADE 证据评价</td><td>5 大降级因素 + 3 大升级因素，生成证据概要表。</td></tr>
+            <tr><td>CSR 报告生成</td><td>依 ICH E3 标准生成临床研究报告，含图表与真实世界研究报告变体。</td></tr>
+          </tbody>
+        </table>
+
+        <h3>系统与扩展</h3>
+        <table class="doc-table">
+          <thead><tr><th>模块</th><th>功能说明</th></tr></thead>
+          <tbody>
+            <tr><td>项目管理</td><td>创建 / 切换 / 归档项目，项目上下文自动注入，支持一键自动完成。</td></tr>
+            <tr><td>研究仪表盘</td><td>项目进度可视化、资源统计、工作流阶段追踪与最近活动时间线。</td></tr>
+            <tr><td>附件与知识库</td><td>文件、截图、网页附件入库，笔记与知识库检索引用。</td></tr>
+            <tr><td>扩展管理</td><td>Skill 安装 / 卸载、MCP Server 配置 / 启停 / 测试，通过对话管理扩展。</td></tr>
+            <tr><td>认证与会员</td><td>注册 / 登录 / 会话、用户数据隔离、会员订单与支付、管理员后台。</td></tr>
+            <tr><td>问题反馈（用户端）</td><td>顶栏右上角入口，登录后提交功能异常 / 建议 / 内容不准确，自动附带账号与浏览器环境信息。</td></tr>
+            <tr><td>反馈管理（管理员端）</td><td>仅系统管理员可见，列表 + 筛选 + 关键词搜索 + 详情查看，并流转处理状态。</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 4 -->
+      <section class="doc-section" id="chat-triggers">
+        <h2>4. 对话触发示例</h2>
+        <p class="muted">系统按关键词智能路由到对应模块。以下为常用说法，实际表达可以更自然。</p>
+        <table class="doc-table">
+          <thead><tr><th>你可以这样说</th><th>触发的模块</th></tr></thead>
+          <tbody>
+            <tr><td>「帮我检索司美格鲁肽的文献」</td><td>文献检索与智能去重</td></tr>
+            <tr><td>「帮我计算样本量，两组均值比较」</td><td>样本量计算</td></tr>
+            <tr><td>「帮我生成研究方案」</td><td>研究方案设计</td></tr>
+            <tr><td>「帮我设计 eCRF」</td><td>eCRF 设计工具</td></tr>
+            <tr><td>「帮我生成数据管理计划」</td><td>数据管理 / 治理计划</td></tr>
+            <tr><td>「帮我生成 SAP」</td><td>SAP 统计计划生成</td></tr>
+            <tr><td>「上传研究数据」「解析这个 Excel」</td><td>研究数据上传解析</td></tr>
+            <tr><td>「按 SAP 的方法统计这批数据」</td><td>统计分析引擎</td></tr>
+            <tr><td>「帮我做 meta 分析，效应量用 OR」</td><td>Meta 分析</td></tr>
+            <tr><td>「帮我做 GRADE 证据评价」</td><td>GRADE 证据评价</td></tr>
+            <tr><td>「帮我生成 CSR 报告」</td><td>CSR 报告生成</td></tr>
+            <tr><td>「创建项目，名称 xxx，专科 内分泌」</td><td>项目管理</td></tr>
+            <tr><td>「自动完成项目」</td><td>项目自动完成</td></tr>
+            <tr><td>「查看研究仪表盘」</td><td>研究仪表盘</td></tr>
+            <tr><td>「安装技能 xxx」</td><td>扩展管理</td></tr>
+          </tbody>
+        </table>
+        <div class="doc-callout">
+          <strong>注意：</strong>
+          <span>登录注册、会员购买、管理员后台等属于界面操作，不走对话触发，请从登录页 / 会员中心 / 系统后台进入。</span>
+        </div>
+      </section>
+
+      <!-- 5 -->
+      <section class="doc-section" id="project">
+        <h2>5. 科研项目与上下文</h2>
+        <ul>
+          <li><strong>创建</strong>：对话输入「创建项目，名称 xxx，专科 xxx」或使用新建项目入口，填写项目名称、专科、研究类型与描述。</li>
+          <li><strong>切换</strong>：项目列表中选择项目即可切换，后续生成内容自动使用当前项目上下文。</li>
+          <li><strong>归档</strong>：已结束的项目可归档，归档后不再出现在当前项目列表，历史交付物仍可查阅。</li>
+          <li><strong>上下文自动注入</strong>：项目名称、专科、研究类型、描述会自动注入到大模型的提示词中，确保输出与课题一致（例如专科决定了推荐的研究设计与参考文献方向）。</li>
+        </ul>
+        <div class="doc-callout doc-callout--ok">
+          <strong>建议：</strong>
+          <span>研究类型（干预性 / 观察性 / 真实世界研究）会影响自动完成流水线的阶段构成，创建项目时请如实选择。</span>
+        </div>
+      </section>
+
+      <!-- 6 -->
+      <section class="doc-section" id="deliverables">
+        <h2>6. 交付物与质量检查</h2>
+        <p>系统内置 Loop 交付物质量检查引擎，每个交付物生成后自动执行多维质检，未通过时会在回复末尾附带质量检查报告。</p>
+        <table class="doc-table">
+          <thead><tr><th>检查维度</th><th>检查内容</th></tr></thead>
+          <tbody>
+            <tr><td>格式检查</td><td>Markdown 标题层级、表格分隔行、代码块闭合、列表格式。</td></tr>
+            <tr><td>显示形式</td><td>未转义 HTML 标签、零宽字符、数学公式闭合、中英文引号混用。</td></tr>
+            <tr><td>交付逻辑</td><td>项目名称相关性、专科匹配、研究类型一致性、无训练截止日期引用。</td></tr>
+            <tr><td>交付数量</td><td>内容长度是否达标、必需章节是否完整、表格 / 列表结构是否合理。</td></tr>
+            <tr><td>方法 + 结果</td><td>方法描述之后必须有具体数值结果（p 值 / 效应量 / 置信区间）。</td></tr>
+            <tr><td>无 mock 数据</td><td>不含模拟回复标记、编造数据标记与占位符内容。</td></tr>
+            <tr><td>幻觉检查</td><td>识别编造的事实与不存在的数据。</td></tr>
+            <tr><td>引用检查</td><td>核对文献引用与参考文献信息。</td></tr>
+            <tr><td>LLM 补充检查</td><td>专业性、逻辑连贯性、数据准确性、可操作性（模型可用时执行）。</td></tr>
+          </tbody>
+        </table>
+        <div class="doc-callout doc-callout--warn">
+          <strong>关于「未执行」：</strong>
+          <span>当模型不可用、预算不足或返回格式异常时，部分检查项会被标记为「未执行」。该项<strong>不计入总分</strong>，也不代表「已通过」——质检卡片与摘要会单独列出未执行项与原因。</span>
+        </div>
+      </section>
+
+      <!-- 7 -->
+      <section class="doc-section" id="auto-complete">
+        <h2>7. 一键自动完成</h2>
+        <p>在对话中输入「自动完成项目」「一键完成」「全流程生成」等关键词，系统按顺序生成全部交付物，每个阶段自动执行质量检查。</p>
+        <table class="doc-table">
+          <thead><tr><th>顺序</th><th>阶段</th><th>必需</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>文献检索</td><td>是</td><td>检索项目相关文献</td></tr>
+            <tr><td>2</td><td>样本量计算</td><td>是</td><td>按 α=0.05、把握度 0.8、失访率 0.15 估算</td></tr>
+            <tr><td>3</td><td>研究方案</td><td>是</td><td>生成完整研究方案</td></tr>
+            <tr><td>4</td><td>eCRF 设计</td><td>是</td><td>回顾性 RWE 项目改为数据源适用性评估</td></tr>
+            <tr><td>5</td><td>数据管理计划</td><td>是</td><td>真实世界研究改为数据治理计划（DGP）</td></tr>
+            <tr><td>6</td><td>SAP 统计计划</td><td>是</td><td>默认流程到此停止</td></tr>
+            <tr><td>7</td><td>CSR 研究报告</td><td>否</td><td>需真实入组数据支撑，数据齐备后单独触发</td></tr>
+            <tr><td>8</td><td>课题标书</td><td>否</td><td>属基金申报环节，可单独触发</td></tr>
+          </tbody>
+        </table>
+        <div class="doc-callout">
+          <strong>为什么默认只跑到第 6 步：</strong>
+          <span>CSR 报告需要真实入组数据与统计结果支撑，无数据时只会产出空壳文档；课题标书属于基金申报环节。两步并未删除，数据齐备后可单独触发。</span>
+        </div>
+      </section>
+
+      <!-- 8 -->
+      <section class="doc-section" id="library">
+        <h2>8. 我的文献库</h2>
+        <ul>
+          <li>文献检索结果、论文阅读记录可一键归档到文献库。</li>
+          <li>支持自定义文件夹、批量移动、批量删除。</li>
+          <li>支持多格式导出：Markdown、CSV、BibTeX、EndNote。</li>
+          <li>导出 CSV 会自动带 UTF-8 BOM 头，直接双击用 Excel 打开不会乱码；BibTeX 导出会自动处理 Key 去重。</li>
+        </ul>
+      </section>
+
+      <!-- 9 -->
+      <section class="doc-section" id="extensions">
+        <h2>9. 扩展管理（Skill / MCP）</h2>
+        <table class="doc-table">
+          <thead><tr><th>类型</th><th>能力</th></tr></thead>
+          <tbody>
+            <tr><td>Skill（技能）</td><td>通过 SkillHub CLI 安装、卸载、搜索、重新装载技能；安装后用自然语言直接调用。</td></tr>
+            <tr><td>MCP Server</td><td>添加、删除、启停、测试 MCP Server，把外部工具与数据源接入对话。</td></tr>
+          </tbody>
+        </table>
+        <p>两种方式都可以在对话中完成，例如输入「安装技能 xxx」。若技能或 MCP Server 需要凭据，请在扩展页面按提示填写。</p>
+      </section>
+
+      <!-- 10 -->
+      <section class="doc-section" id="feedback">
+        <h2>10. 问题反馈与处理</h2>
+        <p>使用过程中遇到功能异常、希望增加某项能力、发现生成内容不准确，都可以通过页面<strong>右上角</strong>的「问题反馈」入口直接提交，无需邮件或工单系统。</p>
+
+        <h3>提交反馈（所有登录用户）</h3>
+        <ol>
+          <li>点击顶栏右上角的<strong>问题反馈</strong>按钮（<strong>登录后</strong>才显示，与账号绑定）。</li>
+          <li>选择反馈类型：功能异常 / 功能建议 / 内容不准确 / 其他。</li>
+          <li>填写<strong>问题描述</strong>（必填，最多 4000 字）；标题、联系方式选填，留联系方式便于我们回访。</li>
+          <li>点击「提交反馈」，出现「反馈已提交」提示即表示成功，无需重复提交。</li>
+        </ol>
+        <p class="muted">提交时系统会自动附带当前账号与浏览器 / 操作系统信息（User-Agent），用于定位问题，无需手动填写环境。</p>
+        <div class="doc-figure">
+          <div class="doc-figure__frame">
+            <img src="/assets/usage-feedback-modal.png" alt="问题反馈弹窗截图" loading="lazy" />
+          </div>
+          <div class="doc-figure__cap">图 2　「问题反馈」弹窗（真实界面截图）：类型 / 标题 / 描述 / 联系方式，描述为必填（最多 4000 字）</div>
+        </div>
+
+        <h3>处理反馈（系统管理员）</h3>
+        <p>系统管理员在左侧导航 <strong>账户中心 → 反馈管理</strong> 中查看全部反馈。该入口与「系统后台」一样<strong>仅系统管理员可见</strong>，个人用户与医院管理员均无法访问（服务端接口同样按管理员身份拦截）。</p>
+        <table class="doc-table">
+          <thead><tr><th>区域</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>状态统计</td><td>全部 / 待处理 / 处理中 / 已关闭 四项计数，统计不受筛选条件影响。</td></tr>
+            <tr><td>筛选栏</td><td>按状态、类型下拉筛选，或在标题 / 描述 / 联系方式中做关键词搜索（输入后回车即搜）。</td></tr>
+            <tr><td>反馈列表</td><td>列出提交人、类型、标题与描述摘要、联系方式、状态、提交时间。</td></tr>
+            <tr><td>详情弹窗</td><td>查看完整描述与客户端上下文，并可就地流转处理状态。</td></tr>
+          </tbody>
+        </table>
+        <div class="doc-figure">
+          <div class="doc-figure__frame">
+            <img src="/assets/usage-feedback-admin.png" alt="反馈管理页面截图" loading="lazy" />
+          </div>
+          <div class="doc-figure__cap">图 3　「反馈管理」页面（真实界面截图）：状态统计卡 → 筛选 / 搜索 → 反馈列表，图中联系方式已脱敏</div>
+        </div>
+
+        <div class="doc-figure">
+          <div class="doc-figure__frame">
+            <img src="/assets/usage-feedback-detail.png" alt="反馈详情弹窗截图" loading="lazy" />
+          </div>
+          <div class="doc-figure__cap">图 4　「反馈详情」弹窗（真实界面截图）：完整描述、客户端上下文，并可就地流转处理状态</div>
+        </div>
+
+        <div class="doc-callout doc-callout--ok">
+          <strong>状态流转：</strong>
+          <span>待处理 → 处理中 → 已关闭。状态可反复调整，例如关闭后发现问题仍在，可重新置为「处理中」。</span>
+        </div>
+        <div class="doc-callout">
+          <strong>反馈归属：</strong>
+          <span>反馈会记录提交人；即使该账号后续被删除，反馈内容仍会保留，提交人显示为「已注销用户」。</span>
+        </div>
+      </section>
+
+      <!-- 11 -->
+      <section class="doc-section" id="account">
+        <h2>11. 账户、会员与机构授权</h2>
+
+        <h3>个人用户</h3>
+        <ul>
+          <li>公开注册即获得个人账号，数据按账号隔离。</li>
+          <li>会员套餐：月度会员 168 元 / 30 天；连续包月 158 元 / 30 天（自动续费）；包年会员 1280 元 / 365 天。</li>
+          <li>会员有效期内可新建项目、调用 AI 生成类功能；到期后仍可登录查看历史项目与交付物。</li>
+        </ul>
+
+        <h3>机构用户（医院 / 科室）</h3>
+        <ul>
+          <li>机构账号由系统管理员创建，机构内用户不走个人下单支付。</li>
+          <li>资质由机构授权决定：授权启用且未到期即可正常使用；机构被停用或授权到期后仍可登录查看历史，但不能新建项目、不能调用 AI 生成类功能，续期后自动恢复。</li>
+          <li>医院管理员可管理本院科室与本院用户（含批量导入）。</li>
+        </ul>
+
+        <h3>系统管理员</h3>
+        <ul>
+          <li>拥有全部权限，可管理用户、订单、项目与医院授权。</li>
+          <li>可在「反馈管理」中查看用户提交的问题与建议，并流转处理状态（待处理 → 处理中 → 已关闭）。</li>
+          <li>部署后请立即修改默认管理员密码。</li>
+        </ul>
+
+        <div class="doc-callout">
+          <strong>提示：</strong>
+          <span>机构账号无法进行个人会员下单与支付，界面不展示购买入口，服务端同样会拦截。</span>
+        </div>
+      </section>
+
+      <!-- 12 -->
+      <section class="doc-section" id="data-isolation">
+        <h2>12. 数据隔离与安全</h2>
+        <ul>
+          <li><strong>按用户隔离</strong>：项目、对话、交付物、附件均按账号归属隔离，用户之间互不可见。</li>
+          <li><strong>院内不共享</strong>：机构版中，医院管理员只管理科室与账号，不查看院内成员的科研内容。</li>
+          <li><strong>登录凭证</strong>：密码加盐哈希存储（PBKDF2-HMAC-SHA256），登录令牌默认 7 天有效，退出登录即清除本地令牌。</li>
+          <li><strong>长任务可靠性</strong>：长文生成过程中如遇链路中断，系统会自动重连并断点续跑，不重复输出已交付内容。</li>
+        </ul>
+      </section>
+
+      <!-- 13 -->
+      <section class="doc-section" id="faq">
+        <h2>13. 常见问题</h2>
+
+        <h3>回答生成到一半停住了怎么办？</h3>
+        <p>长文生成可能因上游链路波动中断，系统会自动重连并续写（不会重复已输出内容）。若长时间无响应，可点击取消后重新发起；已生成部分仍在对话记录中。</p>
+
+        <h3>为什么提示「质量检查未通过」？</h3>
+        <p>交付物未达到质量阈值时会附上检查报告，逐条列出问题维度与修改建议。常见原因是缺少具体数值结果（p 值 / 效应量 / 置信区间）或章节不完整，按建议补充数据后重新生成即可。</p>
+
+        <h3>质检显示「未执行」是什么意思？</h3>
+        <p>表示该检查项因模型不可用、预算不足或返回格式异常而没有被真实执行。它不计入总分，也不等于通过，报告里会给出具体原因。</p>
+
+        <h3>换电脑 / 换浏览器后数据还在吗？</h3>
+        <p>在与同一账号登录时数据仍在，业务数据保存在服务端并按账号归属。登录态本身依赖浏览器本地存储，换浏览器需要重新登录。</p>
+
+        <h3>会员到期后数据会被删除吗？</h3>
+        <p>不会。到期后账号仍可登录并查看历史项目与交付物，只是不能新建项目或调用 AI 生成类功能，续费后自动恢复。</p>
+
+        <h3>为什么机构账号看不到「会员与订阅」？</h3>
+        <p>机构账号的使用资质由机构授权决定，不走个人会员体系，因此不展示购买入口。</p>
+
+        <h3>我提交的问题反馈在哪里能看到？</h3>
+        <p>反馈提交后由系统管理员在「账户中心 → 反馈管理」中统一查看与流转。该入口仅系统管理员可见，普通用户提交后无法自行查看列表；如需了解处理进度，请在反馈中留下联系方式，我们会主动回访。</p>
+      </section>
+    </main>
+  </div>
+
+  <div class="doc-footer">
+    科研全流程 AI-Agent（medAg）· 使用说明
+  </div>
+
+</body>
+</html>

@@ -1,0 +1,9 @@
+[
+  {
+    "file": "SKILL.md",
+    "expect": 1,
+    "why": "两处修复：(1) TRAE 规范要求 frontmatter description 少于 200 字符，上游为 694 字符，删除描述性冗句与内部阶段说明、完整保留全部触发短语后压至 181 字符；(2) 上游该行是未加引号的 YAML 纯标量却含 'to: ' 冒号+空格片段，yaml.safe_load 报 ScannerError，导致 TRAE 无法加载此 skill，故用双引号包裹整个值。",
+    "find": "description: Systematic writing framework for philosophy and interdisciplinary academic papers from optimized outline to submission-ready manuscript. Use when users want to: (1) write a paper from a detailed outline, (2) ensure quality control during writing, (3) maintain consistency across chapters, (4) prepare a submission-ready manuscript, or (5) systematically execute a planned paper. Triggered by phrases like 'write the paper from this outline,' 'compose the full manuscript,' 'execute the outline,' or when users have completed strategic planning (academic-paper-strategist skill) and are ready to write. Takes optimized outline as input; outputs complete manuscript with iterative quality checks.",
+    "replace": "description: \"Outline to submission-ready manuscript, with chapter- and paper-level quality checks. Use: 'write the paper from this outline', 'compose the full manuscript', 'execute the outline'.\""
+  }
+]

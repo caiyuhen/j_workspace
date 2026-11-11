@@ -1,0 +1,102 @@
+name: Build Desktop App
+
+# 打 tag（如 v1.0.0）或在 Actions 页手动触发时，
+# 同时构建 Windows 与 macOS 可执行文件并发布到 Artifacts / Release。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: MedAg-windows
+            path: dist/MedAg-windows-x64.exe
+          - os: macos-latest
+            artifact_name: MedAg-macos
+            path: dist/MedAg-macos-universal.dmg
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: 安装 macOS GUI 依赖（PyObjC）
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install pyobjc-core pyobjc-framework-Cocoa pyobjc-framework-WebKit
+
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m PyInstaller MedAg.spec --noconfirm --clean
+          # 重命名为清单（downloads/manifest.json）里声明的文件名，
+          # 运维只需把产物直接丢进 downloads/ 即可生效，无需再改名。
+          Copy-Item dist/MedAg.exe dist/MedAg-windows-x64.exe -Force
+
+      - name: 打包（macOS）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # PyInstaller 在指定 .spec 文件时禁止再传 makespec 选项，
+          # --windowed / --target-arch 会直接报错中断构建：
+          #   ERROR: option(s) not allowed ... makespec options not valid
+          # 窗口模式由 spec 的 console=False 固定，目标架构改由环境变量传入。
+          if python -c "import sysconfig,sys; sys.exit(0 if 'universal2' in sysconfig.get_platform() else 1)"; then
+            echo "MEDAG_TARGET_ARCH=universal2" >> "$GITHUB_ENV"
+            echo "::notice::检测到 universal2 Python，构建 Intel + Apple Silicon 通用包"
+          else
+            echo "::warning::当前 Python 非 universal2，退化为 $(python -c 'import platform;print(platform.machine())') 原生包"
+          fi
+          python -m PyInstaller MedAg.spec --noconfirm --clean
+
+      - name: 生成 DMG（macOS）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="dist/MedAg.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "未找到 $APP_PATH，无法生成 DMG"; exit 1
+          fi
+          # 用临时目录做 dmg 源：放入 app + 指向 /Applications 的软链，
+          # 用户挂载后可直接拖拽安装。
+          STAGE="$(mktemp -d)"
+          cp -R "$APP_PATH" "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "MedAg" -srcfolder "$STAGE" \
+            -ov -format UDZO dist/MedAg-macos-universal.dmg
+          rm -rf "$STAGE"
+          ls -lh dist/MedAg-macos-universal.dmg
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+
+      - name: 发布到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.path }}

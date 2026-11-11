@@ -1,0 +1,7 @@
+# macOS / Linux shell 脚本必须使用 LF，否则在类 Unix 上无法执行
+*.sh text eol=lf
+build_macos.sh text eol=lf
+
+# Windows 批处理保持 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>科研AI助手 - 临床科研全流程智能平台</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232563eb'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="app">
+    <!-- ============================================================
+         侧边栏
+         ============================================================ -->
+    <aside class="sidebar">
+      <!-- Logo 区 -->
+      <div class="sidebar__logo">
+        <div class="sidebar__logo-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 17l10 5 10-5"></path>
+            <path d="M2 12l10 5 10-5"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="sidebar__logo-text">科研AI助手</div>
+          <div class="sidebar__logo-subtitle">临床科研全流程</div>
+        </div>
+      </div>
+
+      <!-- W1 Medical Mode 徽章+开关（JS 初始化） -->
+      <div id="medModeBadge" style="margin:0 14px 10px 14px;"></div>
+
+      <!-- 导航菜单 -->
+      <nav class="sidebar__nav" id="navMenu">
+        <div class="sidebar__nav-section">
+          <div class="sidebar__nav-label">智能助手</div>
+          <div class="nav-item active" data-module="chat" data-title="AI 对话助手">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">对话助手</span>
+          </div>
+        </div>
+
+        <div class="sidebar__nav-section">
+          <div class="sidebar__nav-label">科研模块</div>
+          <div class="nav-item" data-module="literature" data-title="文献检索与智能去重">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+            </span>
+            <span class="nav-item__label">文献检索</span>
+          </div>
+          <div class="nav-item" data-module="paper-read" data-title="论文阅读理解">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">论文阅读</span>
+          </div>
+          <div class="nav-item" data-module="paper-compare" data-title="多论文对比分析">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7m0-18H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m0-18v18"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">论文对比</span>
+          </div>
+          <div class="nav-item" data-module="paper-diagnosis" data-title="论文质量诊断与期刊推荐">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+              </svg>
+            </span>
+            <span class="nav-item__label">论文诊断</span>
+          </div>
+          <div class="nav-item" data-module="library" data-title="我的文献库">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </span>
+            <span class="nav-item__label">我的文献库</span>
+          </div>
+          <div class="nav-item" data-module="protocol" data-title="研究方案设计">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+              </svg>
+            </span>
+            <span class="nav-item__label">研究方案</span>
+          </div>
+          <div class="nav-item" data-module="sample-size" data-title="样本量计算">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="19" y1="5" x2="5" y2="19"></line><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle>
+              </svg>
+            </span>
+            <span class="nav-item__label">样本量计算</span>
+          </div>
+          <div class="nav-item" data-module="proposal" data-title="课题标书撰写">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">课题标书</span>
+          </div>
+          <div class="nav-item" data-module="ecrf" data-title="eCRF 自动生成">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">eCRF 设计</span>
+          </div>
+          <!-- 数据管理入口按需求隐藏：保留节点以免 app.js 的 ModuleRenderers("data-manage") 与 switchView 失去对应关系，需要时删掉 style 即可恢复 -->
+          <div class="nav-item" data-module="data-manage" data-title="临床数据管理" style="display: none;">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">数据管理</span>
+          </div>
+          <div class="nav-item" data-module="sap" data-title="SAP 统计分析计划">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line>
+              </svg>
+            </span>
+            <span class="nav-item__label">SAP 统计计划</span>
+          </div>
+          <div class="nav-item" data-module="csr" data-title="CSR 临床研究报告">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>
+              </svg>
+            </span>
+            <span class="nav-item__label">CSR 报告</span>
+          </div>
+          <div class="nav-item" data-module="task-orchestration" data-title="任务编排">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">任务编排</span>
+          </div>
+        </div>
+
+        <!-- 账户中心。各身份可见项由 app.js 登录后按 user_kind/role 显隐 -->
+        <div class="sidebar__nav-section">
+          <div class="sidebar__nav-label"><span>账户中心</span></div>
+          <div class="nav-item" data-module="membership" data-title="会员与订阅" id="navMembership">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </span>
+            <span class="nav-item__label">会员与订阅</span>
+          </div>
+          <div class="nav-item" data-module="account" data-title="个人中心">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </span>
+            <span class="nav-item__label">个人中心</span>
+          </div>
+          <div class="nav-item" data-module="admin" data-title="系统后台管理" id="navAdmin" style="display: none;">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">系统后台</span>
+          </div>
+          <div class="nav-item" data-module="feedback-admin" data-title="反馈管理" id="navFeedbackAdmin" style="display: none;">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">反馈管理</span>
+          </div>
+          <div class="nav-item" data-module="hospital" data-title="医院管理" id="navHospital" style="display: none;">
+            <span class="nav-item__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 21h18"></path><path d="M5 21V7l8-4v18"></path><path d="M19 21V11l-6-4"></path><path d="M9 9v.01"></path><path d="M9 12v.01"></path><path d="M9 15v.01"></path><path d="M9 18v.01"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label">医院管理</span>
+          </div>
+        </div>
+
+        <div class="sidebar__nav-section">
+          <div class="sidebar__nav-label">
+            <span>科研项目</span>
+            <button class="sidebar__new-chat-btn" id="btnNewProject" title="新建项目">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+          </div>
+          <div class="sidebar__projects" id="projectList">
+            <div class="sidebar__proj-loading">加载中...
+              <span class="loading-elapsed sidebar-elapsed" data-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar__nav-section">
+          <div class="sidebar__nav-label">
+            <span>对话历史</span>
+            <button class="sidebar__new-chat-btn" id="btnNewConversation" title="新建对话">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+          </div>
+          <div class="sidebar__conversations" id="conversationList">
+            <div class="sidebar__conv-loading">加载中...
+              <span class="loading-elapsed sidebar-elapsed" data-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar__nav-section">
+          <div class="sidebar__nav-label">能力概览</div>
+          <div class="nav-capabilities">
+            <div class="nav-capability">文献检索与去重</div>
+            <div class="nav-capability">论文阅读理解</div>
+            <div class="nav-capability">多论文对比分析</div>
+            <div class="nav-capability">研究方案设计</div>
+            <div class="nav-capability">样本量计算</div>
+            <div class="nav-capability">课题标书撰写</div>
+            <div class="nav-capability">eCRF 自动生成</div>
+            <div class="nav-capability">临床数据管理</div>
+            <div class="nav-capability">SAP 统计分析计划</div>
+            <div class="nav-capability">CSR 临床研究报告</div>
+            <!-- 「项目管理」按用户要求隐藏：整条移除而非 display:none，避免留下不可见但仍可被
+                 querySelectorAll(".nav-capability") 命中的空位。如需恢复，取消下一行注释即可。
+                 对应引导词仍保留在 app.js 的 CAPABILITY_PROMPTS 中（对话里手动提问仍可用）。 -->
+            <!-- <div class="nav-capability">项目管理</div> -->
+            <div class="nav-capability">Skill 与 MCP 管理</div>
+          </div>
+        </div>
+      </nav>
+
+      <!-- 侧边栏底部 -->
+      <div class="sidebar__footer">
+        <div class="sidebar__settings" id="settingsBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>设置</span>
+        </div>
+        <div class="sidebar__version">v1.2.1 · Powered by MedAg AI</div>
+      </div>
+    </aside>
+
+    <!-- ============================================================
+         主内容区
+         ============================================================ -->
+    <main class="main">
+      <!-- 顶部栏 -->
+      <header class="topbar">
+        <div class="topbar__left">
+          <div class="topbar__title" id="topbarTitle">AI 对话助手</div>
+        </div>
+        <div class="topbar__right">
+          <!-- 使用说明入口：仅登录后显示，显隐由 app.js 的 refreshUserUI() 控制 -->
+          <a class="topbar__help" id="topbarHelp" href="/usage.html" title="查看使用说明" style="display: none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span>使用说明</span>
+          </a>
+          <!-- 问题反馈入口：仅登录后显示，显隐由 app.js 的 refreshUserUI() 控制 -->
+          <button class="topbar__feedback-btn" id="topbarFeedback" type="button" title="反馈问题或建议" style="display: none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+            </svg>
+            <span>问题反馈</span>
+          </button>
+          <!-- 下载客户端入口：仅登录后显示，显隐由 app.js 的 refreshUserUI() 控制 -->
+          <div class="topbar__download" id="topbarDownload" style="display: none;">
+            <button class="topbar__download-btn" id="downloadToggle" type="button" title="下载桌面客户端">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>下载客户端</span>
+            </button>
+            <div class="download-menu" id="downloadMenu" style="display: none;">
+              <div class="download-menu__head">
+                <div class="download-menu__title">下载桌面客户端</div>
+                <div class="download-menu__meta" id="downloadMeta"></div>
+              </div>
+              <div class="download-menu__list" id="downloadList">
+                <div class="download-menu__empty">正在获取版本信息…</div>
+              </div>
+            </div>
+          </div>
+          <div class="status-indicator">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">服务在线</span>
+          </div>
+          <!-- 用户菜单：头像点击展开下拉。内容由 app.js 的 refreshUserUI() 填充 -->
+          <div class="user-menu" id="userMenuWrap">
+            <div class="user-avatar" id="userAvatar" title="未登录">客</div>
+            <div class="user-menu__dropdown" id="userMenu" style="display: none;">
+              <div class="user-menu__head">
+                <div class="user-menu__name" id="userMenuName">未登录</div>
+                <div class="user-menu__meta" id="userMenuMeta">点击登录以启用数据隔离</div>
+              </div>
+              <div class="user-menu__list" id="userMenuList"></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- 内容区 (视图容器) -->
+      <div class="content" id="contentArea">
+        <!-- 视图由 app.js 动态渲染 -->
+      </div>
+    </main>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- 脚本 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUbKaY+Wt2kTvGFasHpSy3SV" crossorigin="anonymous"></script>
+  <script src="/js/performance/wait-timer.js"></script>
+  <script src="/js/markdown.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

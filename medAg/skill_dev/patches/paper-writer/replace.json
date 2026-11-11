@@ -1,0 +1,9 @@
+[
+  {
+    "file": "SKILL.md",
+    "expect": 1,
+    "why": "TRAE 规范要求 frontmatter description 少于 200 字符，上游为 439 字符。删除描述性冗句与内部阶段说明，完整保留全部触发短语与平台关键词，压至 183 字符。",
+    "find": "description: \"Medical/scientific paper writing workflow skill. Manages the full pipeline from literature search to submission-ready manuscript. Creates and manages a project directory with IMRAD-format section files, literature matrix, reference management, and quality checklists. Supports both English and Japanese papers. Triggers: 'write paper', 'paper-write', 'start manuscript', '論文を書く', '論文執筆', '論文プロジェクト', 'manuscript', 'research paper', '原稿作成'.\"",
+    "replace": "description: \"Medical/scientific paper pipeline: literature search to submission-ready IMRAD manuscript (EN/JA). Triggers: 'write paper', 'paper-write', 'start manuscript', '論文を書く', '論文執筆', '原稿作成'.\""
+  }
+]

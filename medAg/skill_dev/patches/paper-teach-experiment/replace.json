@@ -1,0 +1,9 @@
+[
+  {
+    "file": "SKILL.md",
+    "expect": 1,
+    "why": "TRAE 规范要求 frontmatter description 少于 200 字符，上游为 207 字符。压缩措辞，保留「做什么 + 何时触发」两要素。",
+    "find": "description: Teach how to design and write the Experiments section of a research paper. Applies to empirical and mixed papers across all academic majors. Use when user wants to learn Experiments structure before writing.",
+    "replace": "description: Teach how to design and write the Experiments section of a research paper. For empirical and mixed papers in any major. Use when the user wants to learn Experiments structure before writing."
+  }
+]

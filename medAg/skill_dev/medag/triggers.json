@@ -1,0 +1,270 @@
+{
+  "_readme": [
+    "medAg 侧 skill 触发词与标题映射（数据，不是代码）。",
+    "用途：skill_dev/skills 下的 21 个 skill 采用 TRAE 语义匹配（靠 description），",
+    "而 medAg 的 SkillManager 靠 frontmatter 的 trigger 字段做小写子串匹配，",
+    "两者不兼容。本文件为每个 skill 补上 medAg 需要的 trigger / title / description，",
+    "由 tools/build-medag-skills.py 生成 medAg 侧副本到 data/skills/。",
+    "重新执行 derive-from-upstream.ps1 不会影响本文件（它只重建 skills/ 目录）。",
+    "keywords 约定：全部小写；避免使用「论文」「摘要」这类过宽的裸词，",
+    "以免一条消息同时命中多个 skill 导致系统提示词膨胀。"
+  ],
+  "body_limit": 12000,
+  "skills": {
+    "academic-paper-strategist": {
+      "title": "论文选题策划与原创性评估",
+      "description": "面向哲学与跨学科预印本（PhilArchive、arXiv）的选题策划：研究空白识别、原创性评估、论证结构大纲设计",
+      "keywords": [
+        "选题策划", "论文选题", "研究空白", "研究缺口", "原创性评估", "是否原创",
+        "plan a paper on", "identify research gaps", "is this idea original",
+        "预印本策划", "philarchive", "论证结构大纲"
+      ]
+    },
+    "academic-paper-composer": {
+      "title": "按大纲撰写论文全文",
+      "description": "从既有大纲推进到可投稿全文，逐章质量检查与全文级一致性检查",
+      "keywords": [
+        "按大纲", "论文成稿", "全文撰写", "全文成稿", "逐章撰写", "把全文写出来",
+        "compose the full manuscript", "write the paper from this outline",
+        "execute the outline", "成稿质量检查", "全文一致性检查"
+      ]
+    },
+    "paper-explore": {
+      "title": "研究方向探索与研究问题形成",
+      "description": "面向初次做研究者：从兴趣领域收敛到具体研究方向，识别可做的研究空白，形成可回答的研究问题",
+      "keywords": [
+        "研究方向探索", "找研究方向", "找个研究方向", "怎么找选题", "如何找选题",
+        "不知道研究什么", "新手选题", "探索选题", "研究问题形成", "形成研究问题",
+        "research question", "find a research gap", "explore a topic"
+      ]
+    },
+    "paper-plan": {
+      "title": "论文整体结构规划",
+      "description": "为已确定的题目规划论文整体结构、生成章节大纲并写出 paper/context.yaml 供后续各章节写作复用",
+      "keywords": [
+        "论文规划", "规划论文", "规划一篇论文", "规划一下论文", "论文大纲",
+        "论文结构规划", "章节大纲", "写作计划", "搭论文结构", "定论文框架",
+        "paper outline", "plan my paper", "plan the paper", "context.yaml"
+      ]
+    },
+    "paper-review": {
+      "title": "论文章节评审与审稿意见",
+      "description": "以审稿人视角评审论文任意章节，给出结构化可执行的修改意见，可选直接落地修订",
+      "keywords": [
+        "论文评审", "评审我的", "审稿意见", "审稿人视角", "同行评审模拟",
+        "章节评审", "peer review 模拟", "reviewer feedback", "review my section"
+      ]
+    },
+    "paper-cite": {
+      "title": "引文插入与参考文献管理",
+      "description": "结合 Zotero 与写作格式（LaTeX / Word / Markdown）自动插入引文并统一参考文献样式",
+      "keywords": [
+        "插入引文", "插入参考文献", "参考文献管理", "参考文献样式", "引文格式",
+        "zotero", "bibtex", "citation style", "csl 样式", "文献自动引用"
+      ]
+    },
+    "paper-teach-intro": {
+      "title": "引言写作方法讲解",
+      "description": "讲解论文引言的结构与写法：研究背景漏斗、问题陈述、贡献声明的组织方式",
+      "keywords": [
+        "引言怎么写", "怎么写引言", "如何写引言", "引言写作方法", "引言结构",
+        "教我写引言", "introduction 结构", "how to write the introduction"
+      ]
+    },
+    "paper-teach-related": {
+      "title": "相关工作写作方法讲解",
+      "description": "讲解相关工作 / 文献综述章节的组织方式：按主题聚类、批判性对比、定位自身工作",
+      "keywords": [
+        "相关工作怎么写", "怎么写相关工作", "相关工作结构", "教我写相关工作",
+        "综述章节怎么写", "related work 结构", "how to write related work"
+      ]
+    },
+    "paper-teach-method": {
+      "title": "方法学章节写作方法讲解",
+      "description": "讲解方法学章节的结构与可复现性要求：设计、对象、变量、流程、统计方法的表述顺序",
+      "keywords": [
+        "方法章节怎么写", "怎么写方法章节", "方法学章节怎么写", "方法章节结构",
+        "教我写方法", "methodology 结构", "how to write the methodology"
+      ]
+    },
+    "paper-teach-experiment": {
+      "title": "实验章节设计与写作方法讲解",
+      "description": "讲解实证类论文实验章节的设计与写法：基线设置、消融、评价指标与可复现细节",
+      "keywords": [
+        "实验章节怎么写", "怎么写实验章节", "实验部分怎么写", "实验章节结构",
+        "教我写实验", "experiments 结构", "消融实验怎么写",
+        "how to write the experiments"
+      ]
+    },
+    "paper-teach-results": {
+      "title": "结果章节写作方法讲解",
+      "description": "讲解结果章节的呈现顺序与图表分工：主结果、亚组、敏感性分析的表述边界",
+      "keywords": [
+        "结果章节怎么写", "怎么写结果章节", "结果部分怎么写", "结果章节结构",
+        "教我写结果", "results 结构", "how to write the results"
+      ]
+    },
+    "paper-teach-conclusion": {
+      "title": "结论写作方法讲解",
+      "description": "讲解结论章节的写法：回答研究问题、界定推广范围、区分结论与讨论",
+      "keywords": [
+        "结论怎么写", "怎么写结论", "结论写作方法", "结论结构", "教我写结论",
+        "conclusion 结构", "how to write the conclusion"
+      ]
+    },
+    "paper-teach-abstract": {
+      "title": "摘要写作方法讲解",
+      "description": "讲解摘要的写法与写作时机（应最后写）：背景、方法、结果、结论的字数分配",
+      "keywords": [
+        "摘要怎么写", "怎么写摘要", "摘要写作方法", "摘要结构", "教我写摘要",
+        "abstract 结构", "how to write the abstract"
+      ]
+    },
+    "paper-write-intro": {
+      "title": "起草引言",
+      "description": "通过引导式问答产出引言初稿",
+      "keywords": [
+        "起草引言", "写一段引言", "生成引言", "帮我写引言", "引言初稿",
+        "draft the introduction", "draft introduction"
+      ]
+    },
+    "paper-write-related": {
+      "title": "起草相关工作",
+      "description": "通过引导式问答产出相关工作 / 文献综述章节初稿",
+      "keywords": [
+        "起草相关工作", "写相关工作部分", "生成相关工作", "相关工作初稿",
+        "起草综述章节", "draft related work"
+      ]
+    },
+    "paper-write-method": {
+      "title": "起草方法章节",
+      "description": "通过引导式问答产出方法学章节初稿",
+      "keywords": [
+        "起草方法章节", "写方法部分", "写方法学部分", "生成方法章节",
+        "方法章节初稿", "draft the methodology", "draft methodology"
+      ]
+    },
+    "paper-write-experiment": {
+      "title": "起草实验章节",
+      "description": "通过引导式问答产出实验章节初稿（实证与混合研究适用）",
+      "keywords": [
+        "起草实验章节", "写实验部分", "生成实验章节", "实验章节初稿",
+        "draft the experiments", "draft experiments"
+      ]
+    },
+    "paper-write-results": {
+      "title": "起草结果章节",
+      "description": "通过引导式问答产出结果章节初稿",
+      "keywords": [
+        "起草结果章节", "写结果部分", "生成结果章节", "结果章节初稿",
+        "draft the results", "draft results"
+      ]
+    },
+    "paper-write-conclusion": {
+      "title": "起草结论",
+      "description": "通过引导式问答产出结论初稿",
+      "keywords": [
+        "起草结论", "写一段结论", "生成结论", "帮我写结论", "结论初稿",
+        "draft the conclusion", "draft conclusion"
+      ]
+    },
+    "paper-write-abstract": {
+      "title": "起草摘要",
+      "description": "综合已完成章节产出摘要初稿（应在其他章节完成后使用）",
+      "keywords": [
+        "起草摘要", "写一段摘要", "生成摘要", "帮我写摘要", "摘要初稿",
+        "draft the abstract", "draft abstract"
+      ]
+    },
+    "paper-writer": {
+      "title": "医学论文全流程写作与投稿",
+      "description": "医学与科学论文全流程：文献检索、IMRAD 结构撰写、报告规范核对、期刊选择与投稿材料准备",
+      "keywords": [
+        "医学论文写作", "写医学论文", "写论文", "论文全流程", "write paper",
+        "start manuscript", "論文を書く", "論文執筆", "原稿作成"
+      ]
+    }
+  },
+  "shards": {
+    "paper-writer-discovery": {
+      "parent": "paper-writer",
+      "title": "医学论文选题与研究设计",
+      "description": "论文项目启动：研究选题发现、预注册锁定、期刊要求采集、报告规范选择",
+      "include": [
+        "L3:Phase −1", "L3lead:Phase 0",
+        "L4:Phase 0>Step 0.1", "L4:Phase 0>Step 0.2"
+      ],
+      "keywords": ["研究选题", "预注册", "报告规范"]
+    },
+    "paper-writer-setup": {
+      "parent": "paper-writer",
+      "title": "论文项目目录与数据分析准备",
+      "description": "项目目录创建、研究数据整理归档、数据分析与统计产出的组织方式",
+      "include": [
+        "L4:Phase 0>Step 0.3", "L4:Phase 0>Step 0.4", "L4:Phase 0>Step 0.5"
+      ],
+      "keywords": ["论文项目目录", "数据整理归档"]
+    },
+    "paper-writer-lit": {
+      "parent": "paper-writer",
+      "title": "文献检索与大纲图表规划",
+      "description": "检索策略制定、文献矩阵搭建、系统评价筛选执行、写作大纲与表图清单规划",
+      "include": [
+        "L3:Phase 1:", "L3:Phase 1.5", "L3:Phase 2:", "L3:Phase 2.5"
+      ],
+      "keywords": ["文献检索矩阵", "文献筛选", "图表清单"]
+    },
+    "paper-writer-draft": {
+      "parent": "paper-writer",
+      "title": "各类稿件正文起草",
+      "description": "原著、病例报告、综述、系统评价、短篇来信五类稿件的分型起草流程",
+      "include": ["L3:Phase 3"],
+      "keywords": ["imrad", "起草正文", "病例报告写作"]
+    },
+    "paper-writer-polish": {
+      "parent": "paper-writer",
+      "title": "去 ai 痕迹与投稿准备",
+      "description": "ai 痕迹扫描与改写、参考文献整理、质量评审与对抗性评审、投稿前材料准备与选刊",
+      "include": [
+        "L3:Phase 4", "L3:Phase 5", "L3:Phase 6:", "L3:Phase 6.5", "L3:Phase 7"
+      ],
+      "keywords": [
+        "投稿准备", "投稿流程", "期刊选择", "选刊", "cover letter",
+        "投稿信", "去ai味"
+      ]
+    },
+    "paper-writer-revise": {
+      "parent": "paper-writer",
+      "title": "审稿回复与拒稿改投",
+      "description": "审稿意见整理、回复信撰写、修订落地核对、录用后校样流程与拒稿改投策略",
+      "include": ["L3:Phase 8", "L3:Phase 9:", "L3:Phase 10"],
+      "keywords": ["回复审稿", "response to reviewers", "拒稿改投"]
+    },
+    "paper-writer-team": {
+      "parent": "paper-writer",
+      "title": "论文协作团队模式",
+      "description": "多角色分工、各阶段并行执行编排、自律阶段质量门控与升级协议",
+      "include": ["L2:Team Mode"],
+      "keywords": ["论文协作分工"]
+    },
+    "paper-writer-ref": {
+      "parent": "paper-writer",
+      "title": "论文参考资产清单",
+      "description": "技能包内参考文件与模板资产的分层清单、各自用途与取用位置说明",
+      "include": ["L2:Reference Files"],
+      "keywords": ["论文模板清单"]
+    },
+    "paper-writer-guardrails": {
+      "parent": "paper-writer",
+      "title": "科研诚信边界与项目状态管理",
+      "description": "人类主权闸与数据不可编造红线、ai 可做与不可做清单、稿件类型总览、进度状态跟踪、中断恢复与中英日语言支持",
+      "include": [
+        "L2:Overview", "L2:Section-Specific AI Guidelines",
+        "L2:Status Tracking", "L2:Resuming a Project", "L2:Language Support"
+      ],
+      "keywords": [
+        "科研诚信边界", "ai 使用边界", "论文进度状态", "中断续做", "英日双语稿件"
+      ]
+    }
+  }
+}

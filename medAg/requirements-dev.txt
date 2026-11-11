@@ -1,0 +1,14 @@
+# 科研全流程 AI-Agent 桌面应用：开发与测试依赖
+#
+# 用途：仅供本地开发、回归测试与 CI 使用，生产/交付环境无需安装。
+# 运行时依赖请用 requirements.txt；本文件已通过下面一行将其整体包含，
+# 因此只需执行 `pip install -r requirements-dev.txt` 即可备齐全部依赖。
+#
+# 说明：tests/ 下 13 个 analyze_* 函数的 166 个回归用例全部为同步纯函数测试，
+#       只构造 DataFrame 直接调用 service，不涉及数据库、网络与 LLM，
+#       故无需 pytest-asyncio、httpx mock 之类的异步/接口测试插件。
+
+-r requirements.txt
+
+# 测试框架
+pytest==9.1.1

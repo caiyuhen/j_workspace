@@ -1,0 +1,66 @@
+# 科研全流程 AI-Agent 桌面应用依赖
+#
+# 钉版基准：本清单于 2026-09-03 按开发机实装版本重新冻结（Python 3.10.11 / Windows）。
+# 每一条版本号均取自 importlib.metadata 实测读数，非目标值或估算值。
+# 开发与测试依赖请另见 requirements-dev.txt（已包含本文件）。
+
+# Web 框架
+fastapi==0.138.2
+uvicorn[standard]==0.49.0
+pydantic==2.13.4
+
+# 桌面客户端
+# 必须 >=4.0：3.4 的 WinForms 后端按 pythonnet 2.x 编写，与 pythonnet 3.x
+# 不兼容，会在 webview.start() 触发 CLR 未处理异常（0xE0434352，窗口直接崩溃）。
+# 5.4 支持 pythonnet 3；run.py 用到的 create_window(title/url/width/height/
+# min_size/text_select) 与 start(debug=) 在 5.4 均保持兼容。
+pywebview==5.4
+
+# 数据库
+sqlalchemy==2.0.49
+aiosqlite==0.22.1
+# psycopg2-binary==2.9.9  # PostgreSQL (生产环境)
+
+# LLM 集成
+openai==2.44.0
+httpx==0.28.1
+
+# 文献检索
+aiohttp==3.14.1
+requests==2.33.1
+
+# PDF 解析
+pdfplumber==0.11.9
+# PyPDF2==3.0.1  # 开发机未安装；attachments/service.py :105 与
+#                # paper_reading/service.py :157 仅将其用作 pdfplumber 之后的
+#                # try/except 兜底，缺失时前者告警、后者置空文本，不中断功能。
+#                # 为使本清单与洁净环境一致，此处不再声明；若要启用该兜底分支，
+#                # 取消注释并按当时实测版本钉版。
+
+# 向量与 NLP（当前版本源码未引用，保留以备语义检索启用）
+# sentence-transformers==2.7.0
+# rank-bm25==0.2.2
+
+# 数据处理与统计计算
+pandas==2.3.3
+numpy==2.2.6
+scipy==1.15.3
+statsmodels==0.14.6
+matplotlib==3.10.8
+
+# 生存分析（statistical_analysis/service.py :898 优先使用；
+# 缺失时 :905-908 回退 statsmodels survdiff，故列为可选。）
+# lifelines==0.30.0
+
+# 表格数据读写（study_data / attachments / statistical_analysis 的 Excel 支持）
+openpyxl==3.1.5
+
+# 文档生成
+jinja2==3.1.6
+python-docx==1.1.2
+# weasyprint==62.1  # 当前版本源码未引用，PDF 输出改由前端/系统能力承担
+
+# 工具库
+python-multipart==0.0.32
+python-dotenv==1.2.2
+PyYAML==6.0.3

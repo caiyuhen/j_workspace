@@ -1,0 +1,13 @@
+{
+  "_comment": [
+    "路径配置：工具层脚本的唯一路径配置源，Python 与 PowerShell 共用。",
+    "两个字段留空即表示自动推导，正常情况下无需填写、换机器也不用改：",
+    "  repo_root       留空 -> 由脚本自身位置推导（skill_dev/tools 的上两级）",
+    "  trae_skills_dir 留空 -> %USERPROFILE%\\.trae-cn\\skills",
+    "只有当目录布局与默认约定不同时才填绝对路径。",
+    "优先级：环境变量 > 本文件非空值 > 自动推导。",
+    "对应环境变量：MEDAG_ROOT、MEDAG_TRAE_SKILLS。"
+  ],
+  "repo_root": "",
+  "trae_skills_dir": ""
+}
