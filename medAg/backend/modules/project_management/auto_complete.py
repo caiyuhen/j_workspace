@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.core.engine import HookLoopEngine
-from backend.core.loop_checker import LoopChecker
+from backend.core.loop_checker import LoopChecker, LLM_SUPPLEMENT_DIM_THRESHOLD
 from backend.core.deliverable_storage import save_deliverable, get_project_output_dir
 
 # ---- 等待计时（Fail-Safe：导入失败时使用 dummy ctx，绝不对 AutoComplete 流程产生副作用）----
@@ -100,6 +100,10 @@ LONG_DOC_MODULES = {
 # 目标分只驱动「补充」这一额外动作，不改变既有通过口径。
 DELIVERABLE_TARGET_SCORE = 96.0
 DELIVERABLE_IMPROVE_MAX_ROUNDS = 3
+# 必须收敛到满分的质检维度：这些维度即便不阻断「通过」（其最低达标分低于 100），
+# 也要求补充到 100 分才算达标。目前仅「LLM补充」——它给出的是可执行的
+# 「待补充内容」清单（suggestions），逐条落实即可满分。
+DELIVERABLE_PERFECT_CHECKS = ("llm_supplement_check",)
 
 
 def gen_timeout_for(module: str) -> int:
@@ -114,6 +118,105 @@ def gen_timeout_for(module: str) -> int:
 def check_timeout_for(content_len: int) -> float:
     """质检超时阀值：长文档的 LLM 增强检查耗时随正文长度增长。"""
     return 60.0 if content_len < 4000 else 180.0
+
+
+def perfect_check_scores(loop_result: Optional[Dict[str, Any]]) -> Dict[str, float]:
+    """返回「要求满分」维度（DELIVERABLE_PERFECT_CHECKS）的当前得分。
+
+    未真实执行（skipped，如 LLM 不可用/调用失败的回填分支）的维度不计入，
+    避免把它们回填的占位分当成真实得分、造成「已达满分」的误判。
+    """
+    scores: Dict[str, float] = {}
+    for chk in (loop_result or {}).get("checks", []) or []:
+        name = chk.get("name", "")
+        if name in DELIVERABLE_PERFECT_CHECKS and not chk.get("skipped"):
+            scores[name] = float(chk.get("score", 0.0) or 0.0)
+    return scores
+
+
+def unmet_target_count(loop_result: Optional[Dict[str, Any]], composite: float) -> int:
+    """统计「尚未达标的目标项」数量，为 0 表示全部达标。
+
+    综合分未达目标分（DELIVERABLE_TARGET_SCORE）记 1 项，
+    每个未达 100% 的「要求满分」子维度各记 1 项。
+    """
+    unmet = 0 if composite >= DELIVERABLE_TARGET_SCORE else 1
+    unmet += len(llm_supplement_dim_gaps(loop_result))
+    return unmet
+
+
+def llm_supplement_dim_status(
+    loop_result: Optional[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """返回「LLM补充」各子维度的循环校验明细（含通过状态）。
+
+    子维度明细由 LoopChecker._check_llm_supplement 写入 checks[i].dimensions，
+    形如 {"factuality": {"label","score","weight","threshold","passed"}, ...}。
+    这是「多维度校验」的核心数据源：调用方据 passed 判定每个维度是否达 100%。
+
+    兼容旧结构（无 dimensions 字段）：退化为用聚合分合成一个「综合」项，
+    保证历史结果/外部传入的 loop_result 仍能被正确判定。
+    返回项：{"dim","label","score","threshold","passed"}。
+    """
+    items: List[Dict[str, Any]] = []
+    for chk in (loop_result or {}).get("checks", []) or []:
+        if chk.get("name") not in DELIVERABLE_PERFECT_CHECKS or chk.get("skipped"):
+            continue
+        dims = chk.get("dimensions") or {}
+        if not dims:
+            score = float(chk.get("score", 0.0) or 0.0)
+            items.append({
+                "dim": chk.get("name", ""),
+                "label": chk.get("label") or chk.get("name") or "综合",
+                "score": score,
+                "threshold": LLM_SUPPLEMENT_DIM_THRESHOLD,
+                "passed": score >= LLM_SUPPLEMENT_DIM_THRESHOLD,
+            })
+            continue
+        for dim, info in dims.items():
+            score = float(info.get("score", 0.0) or 0.0)
+            threshold = float(
+                info.get("threshold", LLM_SUPPLEMENT_DIM_THRESHOLD)
+                or LLM_SUPPLEMENT_DIM_THRESHOLD
+            )
+            items.append({
+                "dim": dim,
+                "label": info.get("label") or dim,
+                "score": score,
+                "threshold": threshold,
+                "passed": score >= threshold,
+            })
+    return items
+
+
+def llm_supplement_dim_gaps(
+    loop_result: Optional[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """返回「LLM补充」中未达通过线（默认 100%）的子维度明细。"""
+    return [d for d in llm_supplement_dim_status(loop_result) if not d["passed"]]
+
+
+def llm_supplement_dim_status_text(loop_result: Optional[Dict[str, Any]]) -> str:
+    """把「LLM补充」各子维度的校验结果渲染成简短状态串。
+
+    形如「专业性 100%✓，事实真实性 80%✗」，用于每轮验证日志。
+    """
+    parts = []
+    for d in llm_supplement_dim_status(loop_result):
+        mark = "✓" if d["passed"] else "✗"
+        parts.append(f"{d['label']} {d['score']:.0f}%{mark}")
+    return "，".join(parts)
+
+
+def perfect_check_status_text(loop_result: Optional[Dict[str, Any]]) -> str:
+    """把「要求满分」维度的当前得分渲染成简短状态串，如「LLM补充 84%」。"""
+    parts = []
+    for chk in (loop_result or {}).get("checks", []) or []:
+        name = chk.get("name", "")
+        if name in DELIVERABLE_PERFECT_CHECKS and not chk.get("skipped"):
+            label = chk.get("label") or name
+            parts.append(f"{label} {float(chk.get('score', 0.0) or 0.0):.0f}%")
+    return "，".join(parts)
 
 
 # ============================================================
@@ -721,28 +824,32 @@ class ProjectAutoComplete:
 
                     # ---- 目标分驱动的自动补充闭环 ----
                     # LoopChecker 的首次检查只回答「是否通过」（总分 ≥ PASS_THRESHOLD）。
-                    # 需求要求交付物持续补充到「优秀」：只要综合评分低于目标分且 LLM 可用，
-                    # 就依据质检 issues 继续重新生成/补充，并始终保留历次最优结果，
-                    # 直到达到目标分或耗尽补充轮次上限（_retry_ceiling）。
+                    # 需求要求交付物持续补充到「优秀」：只要综合评分低于目标分、
+                    # 或「要求满分」的维度（如 LLM补充）任一子维度未达 100%，且 LLM 可用，
+                    # 就依据质检的 issues/suggestions 继续重新生成/补充，
+                    # 并始终保留历次最优结果，直到全部维度达标或耗尽补充轮次上限。
                     # 「是否通过」仍以 overall_passed 为准，目标分不改变既有通过口径。
                     _best_score = (
                         float(loop_result.get("total_score", 0) or 0)
                         if loop_result else 0.0
                     )
+                    _best_unmet = unmet_target_count(loop_result, _best_score)
                     if (_retry_ceiling > 0
-                            and _best_score < DELIVERABLE_TARGET_SCORE
+                            and _best_unmet > 0
                             and self.engine.llm_service.is_available()):
                         # 用首次生成的真实耗时估算单轮补充开销（下限 30s）；
                         # 剩余时间不足以完成一轮时不再开始，避免把整流程拖入全局墙钟超时。
                         _round_cost = max(30.0, _first_round_elapsed * 1.2)
                         logger.info(
-                            "阶段「%s」首次综合评分 %.1f 低于目标 %.1f，开始自动补充（上限 %d 轮）",
-                            stage_name, _best_score,
-                            DELIVERABLE_TARGET_SCORE, _retry_ceiling,
+                            "阶段「%s」首次校验未通过（综合 %.1f/目标 %.0f 分，"
+                            "待达标 %d 项；LLM补充维度：%s），开始循环补充验证（上限 %d 轮）",
+                            stage_name, _best_score, DELIVERABLE_TARGET_SCORE, _best_unmet,
+                            llm_supplement_dim_status_text(loop_result)
+                            or perfect_check_status_text(loop_result) or "无",
+                            _retry_ceiling,
                         )
                         _rounds_done = 0
-                        while (_rounds_done < _retry_ceiling
-                               and _best_score < DELIVERABLE_TARGET_SCORE):
+                        while (_rounds_done < _retry_ceiling and _best_unmet > 0):
                             if _deadline is not None:
                                 _time_left = _deadline - time.monotonic()
                                 if _time_left < _round_cost:
@@ -752,10 +859,13 @@ class ProjectAutoComplete:
                                     )
                                     break
                             _rounds_done += 1
+                            _perfect_txt = perfect_check_status_text(loop_result)
                             _report_progress(
                                 stage_name, "generating", stages_detail, total_target,
                                 f"「{stage_name}」正在补充（第 {_rounds_done}/{_retry_ceiling} 轮，"
-                                f"当前 {_best_score:.1f} 分，目标 {DELIVERABLE_TARGET_SCORE:.0f} 分）...",
+                                f"综合 {_best_score:.1f} 分/目标 {DELIVERABLE_TARGET_SCORE:.0f} 分"
+                                + (f"，{_perfect_txt}" if _perfect_txt else "")
+                                + "）...",
                             )
                             retry_content, retry_result = await self._generate_and_check(
                                 message=self._build_retry_message(message, loop_result),
@@ -764,25 +874,52 @@ class ProjectAutoComplete:
                                 prior_results=prior_results,
                             )
                             if not (retry_content and retry_content.strip() and retry_result):
+                                logger.warning(
+                                    "阶段「%s」第 %d/%d 轮补充未产出有效内容，继续重试",
+                                    stage_name, _rounds_done, _retry_ceiling,
+                                )
                                 continue
                             retry_score = float(retry_result.get("total_score", 0) or 0)
-                            # 采用历次最优：补充结果不劣于当前最佳时予以采纳
-                            if retry_score >= _best_score:
+                            retry_unmet = unmet_target_count(retry_result, retry_score)
+                            # 逐维度记录本轮校验结果（含 LLM补充 各子维度的通过状态）
+                            logger.info(
+                                "阶段「%s」第 %d/%d 轮补充验证结果：综合 %.1f 分，"
+                                "待达标 %d 项；LLM补充维度：%s",
+                                stage_name, _rounds_done, _retry_ceiling,
+                                retry_score, retry_unmet,
+                                llm_supplement_dim_status_text(retry_result)
+                                or perfect_check_status_text(retry_result) or "无",
+                            )
+                            # 采用历次最优：先比「未达标项」多少（越少越好），相同时再比综合分。
+                            # 否则会被综合分略降但 LLM补充 已达 100% 的更优结果误拒。
+                            if (retry_unmet, -retry_score) <= (_best_unmet, -_best_score):
                                 content = retry_content
                                 loop_result = retry_result
                                 _best_score = retry_score
-                            logger.info(
-                                "阶段「%s」第 %d/%d 轮补充后综合评分 %.1f（目标 %.1f）",
-                                stage_name, _rounds_done, _retry_ceiling,
-                                _best_score, DELIVERABLE_TARGET_SCORE,
-                            )
+                                _best_unmet = retry_unmet
                         if _rounds_done > 0 and loop_result is not None:
-                            # 记录补充轨迹，便于回看「补了几轮、是否达标」
+                            # 记录补充轨迹与逐维度校验结果，便于回看「补了几轮、各维度是否达标」
                             loop_result["improve_rounds"] = _rounds_done
                             loop_result["target_score"] = DELIVERABLE_TARGET_SCORE
-                            loop_result["target_reached"] = (
-                                _best_score >= DELIVERABLE_TARGET_SCORE
+                            loop_result["perfect_check_scores"] = perfect_check_scores(
+                                loop_result
                             )
+                            loop_result["llm_supplement_dimensions"] = (
+                                llm_supplement_dim_status(loop_result)
+                            )
+                            loop_result["target_reached"] = _best_unmet == 0
+                            if _best_unmet == 0:
+                                logger.info(
+                                    "阶段「%s」循环补充验证通过：全部维度达 100%%，共补充 %d 轮",
+                                    stage_name, _rounds_done,
+                                )
+                            else:
+                                logger.warning(
+                                    "阶段「%s」循环补充验证未完全通过：已补满 %d 轮，"
+                                    "仍有 %d 项未达 100%%（%s），保留历次最优结果",
+                                    stage_name, _rounds_done, _best_unmet,
+                                    llm_supplement_dim_status_text(loop_result) or "无",
+                                )
 
                     # ---- 判定状态（以最终采纳的结果为准）----
                     status = "completed" if (
@@ -2220,24 +2357,64 @@ class ProjectAutoComplete:
         loop_result: Dict[str, Any],
     ) -> str:
         """
-        根据质量检查结果构建重新生成的消息，提示 LLM 改进具体问题。
+        根据质量检查结果构建重新生成的消息，提示 LLM 改进问题并补齐缺失内容。
+
+        与「只看未通过维度的 issues」的旧实现不同，这里同时回收各维度的
+        `suggestions`（尤其是「LLM补充」给出的「待补充内容」清单）：
+        这些维度即使已「通过」（分数 ≥ 其最低达标分）也仍有改进空间，
+        若不回灌，补充闭环就无法把它们收敛到满分。
+        另按「LLM补充」的子维度逐条列出未达 100% 的项，让 LLM 明确知道
+        是哪一维没到满分、该针对性补强什么。
         """
-        issues_summary = []
-        for check in loop_result.get("checks", []):
+        issue_lines: List[str] = []
+        supplement_lines: List[str] = []
+        dim_lines: List[str] = []
+        for check in loop_result.get("checks", []) or []:
+            label = check.get("label") or check.get("name", "")
+            score = float(check.get("score", 0.0) or 0.0)
+            issues = list(check.get("issues", []) or [])
+            suggestions = list(check.get("suggestions", []) or [])
+
+            # 未通过：列出具体问题（原有行为）
             if not check.get("passed", False):
-                check_issues = check.get("issues", [])
-                if check_issues:
-                    issues_summary.append(
-                        f"- {check.get('name', '')}: {'; '.join(check_issues[:2])}"
-                    )
+                for item in issues[:3]:
+                    issue_lines.append(f"- 【{label}】{item}")
+
+            # 未满分且给出了可执行的改进/补充条目：作为「待补充内容」回灌，
+            # 推动该维度在下一轮补全（含已通过但未满分的「LLM补充」）。
+            if score < 100.0:
+                for item in (suggestions or issues)[:6]:
+                    supplement_lines.append(f"- 【{label}】{item}")
+
+        # 逐子维度列出「LLM补充」未达通过线的项（如「事实真实性 80%」）。
+        for gap in llm_supplement_dim_gaps(loop_result):
+            dim_lines.append(
+                f"- 【{gap['label']}】当前 {gap['score']:.0f}%，"
+                f"须提升至 {gap['threshold']:.0f}%"
+            )
 
         retry_hint = ""
-        if issues_summary:
+        if issue_lines or supplement_lines or dim_lines:
             retry_hint = (
-                "\n\n上一次生成的内容存在以下质量问题，请改进：\n"
-                + "\n".join(issues_summary[:5])
-                + "\n请确保内容完整、专业，包含具体数据和方法描述。"
+                "\n\n上一次生成的内容仍有改进空间。请在不删减已有有效内容的前提下"
+                "重写并补全，使其达到满分：\n"
             )
+            if issue_lines:
+                retry_hint += "【需修正的问题】\n" + "\n".join(issue_lines[:6]) + "\n"
+            if dim_lines:
+                retry_hint += (
+                    "【待达标维度】以下子维度尚未达到 100%，请针对性补强对应内容：\n"
+                    + "\n".join(dim_lines[:8])
+                    + "\n"
+                )
+            if supplement_lines:
+                retry_hint += (
+                    "【需补充的内容】以下条目必须逐条落实到正文中（尤其「LLM补充」"
+                    "建议的专业性、逻辑性、数据准确性内容），补充后不应再有缺失：\n"
+                    + "\n".join(supplement_lines[:10])
+                    + "\n"
+                )
+            retry_hint += "请确保内容完整、专业，包含具体数据和方法描述。"
 
         return original_message + retry_hint
 

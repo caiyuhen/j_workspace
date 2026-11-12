@@ -3428,6 +3428,23 @@ async def loop_check(req: LoopCheckRequest):
     return result
 
 
+@app.get("/api/v1/deliverables/supplement-progress")
+async def get_deliverable_supplement_progress(
+    task_key: str,
+    user=Depends(get_optional_user),
+):
+    """获取「对话单篇交付物补到满分」后台任务的实时进度（前端轮询用）。
+
+    对话链路生成单篇交付物后，若首次质检未达满分，会在后台起一个
+    asyncio 任务继续补充迭代；本端点按 task_key 返回该任务的当前状态。
+    """
+    from backend.core.agents.research_agent import ResearchAgent
+    task = ResearchAgent._deliverable_supplement_tasks.get(str(task_key))
+    if not task:
+        return {"status": "idle", "task_key": task_key}
+    return task
+
+
 class AutoCompleteRequest(BaseModel):
     project_id: str
     stages: Optional[List[str]] = None

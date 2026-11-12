@@ -3935,6 +3935,14 @@
     // 否则用户只能看到质检卡，看不到真正交付物内容。
     if (msg.role === "ai" && msg.data && msg.data.render_type === "deliverable_with_loop" && msg.data.loop_check) {
       dashboardHtml = renderLoopCheckCard(msg.data.loop_check);
+      // 对话单篇交付物「补到满分」后台任务：首次质检未达满分时后端会在后台继续补充。
+      // 给卡片打上 task_key，并启动轮询，完成后用最新质检结果刷新本卡片。
+      if (msg.data.supplement_loop && msg.data.supplement_loop.task_key && dashboardHtml
+          && dashboardHtml.nodeType) {
+        var _dspKey = msg.data.supplement_loop.task_key;
+        dashboardHtml.setAttribute("data-dsp-key", _dspKey);
+        startDeliverableSupplementPolling(dashboardHtml, _dspKey);
+      }
     }
 
     // 检查 dashboardHtml 是否为 DOM 元素（部分渲染函数返回 DOM 节点而非字符串）
@@ -7227,6 +7235,145 @@
     card.innerHTML = html;
     return card;
   }
+
+  /* ------------------------------------------------------------
+     对话单篇交付物「补到满分」后台任务轮询
+     ------------------------------------------------------------
+     对话里生成单篇交付物后，若首次质检未达满分，后端会在后台继续补充迭代
+     （最多 DELIVERABLE_IMPROVE_MAX_ROUNDS 轮）。本逻辑按 task_key 轮询进度，
+     运行中显示提示，完成后用最新 loop_check 刷新质检卡片。 */
+  var _dspPollTimers = {};
+  var _DSP_POLL_INTERVAL = 4000;
+  var _DSP_POLL_MAX = 300; // ≈ 20 分钟
+
+  function _stopDspPolling(taskKey) {
+    if (_dspPollTimers[taskKey]) {
+      clearTimeout(_dspPollTimers[taskKey]);
+      _dspPollTimers[taskKey] = null;
+    }
+  }
+
+  function _renderDspCard(cardEl, taskKey, loopCheck, footerText, footerColor, info) {
+    // 卡片可能因消息重渲染被替换，优先用 task_key 从 DOM 重新定位活动节点
+    var el = (cardEl && cardEl.isConnected)
+      ? cardEl
+      : document.querySelector('[data-dsp-key="' + taskKey + '"]');
+    if (!el) return;
+    // loopCheck 为空时不会重建 innerHTML，需先清掉上次追加的节点，避免叠加
+    var stale = el.querySelectorAll(".lc-card__dsp-note, .lc-card__dsp-extra");
+    for (var i = 0; i < stale.length; i++) { stale[i].remove(); }
+    if (loopCheck) {
+      var fresh = renderLoopCheckCard(loopCheck);
+      el.className = fresh.className;
+      el.innerHTML = fresh.innerHTML;
+    }
+    if (footerText) {
+      var note = document.createElement("div");
+      note.className = "lc-card__dsp-note";
+      note.style.cssText =
+        "margin-top:8px;font-size:12px;line-height:1.5;color:" + (footerColor || "#888");
+      note.textContent = footerText;
+      el.appendChild(note);
+    }
+    // 结构化展示「未补充内容」与逐轮「补充记录」（补充了什么 / 综合得分）
+    if (info) {
+      var remaining = (info.remaining || []).slice();
+      var logs = info.supplementLog || [];
+      if (remaining.length || logs.length) {
+        var box = document.createElement("div");
+        box.className = "lc-card__dsp-extra";
+        box.style.cssText =
+          "margin-top:8px;padding-top:6px;border-top:1px dashed #ddd;" +
+          "font-size:12px;line-height:1.5;color:#666";
+        var hR = document.createElement("div");
+        hR.style.cssText = "font-weight:600;color:" + (remaining.length ? "#c62828" : "#4caf50");
+        hR.textContent = "未补充内容（" + remaining.length + " 项）";
+        box.appendChild(hR);
+        if (remaining.length) {
+          var ulR = document.createElement("ul");
+          ulR.style.cssText = "margin:4px 0 0 16px;padding:0";
+          remaining.slice(0, 10).forEach(function (t) {
+            var li = document.createElement("li");
+            li.textContent = String(t);
+            ulR.appendChild(li);
+          });
+          if (remaining.length > 10) {
+            var liMore = document.createElement("li");
+            liMore.textContent = "…另有 " + (remaining.length - 10) + " 项";
+            ulR.appendChild(liMore);
+          }
+          box.appendChild(ulR);
+        }
+        if (logs.length) {
+          var hL = document.createElement("div");
+          hL.style.cssText = "font-weight:600;margin-top:6px";
+          hL.textContent = "补充记录";
+          box.appendChild(hL);
+          var ulL = document.createElement("ul");
+          ulL.style.cssText = "margin:4px 0 0 16px;padding:0";
+          logs.forEach(function (r) {
+            var parts = ["第 " + r.round + " 轮：" + (r.supplemented || "")];
+            if (r.score != null) {
+              parts.push("质量检查综合得分 " + Number(r.score).toFixed(1) + "/100");
+            }
+            var rr = r.remaining || [];
+            parts.push(rr.length ? ("未补充 " + rr.length + " 项") : "未补充 0 项");
+            var li = document.createElement("li");
+            li.textContent = parts.join("；");
+            ulL.appendChild(li);
+          });
+          box.appendChild(ulL);
+        }
+        el.appendChild(box);
+      }
+    }
+  }
+
+  function startDeliverableSupplementPolling(cardEl, taskKey) {
+    if (!cardEl || !taskKey) return;
+    if (_dspPollTimers[taskKey]) return; // 同一任务只保留一个轮询
+    var count = 0;
+    function _tick() {
+      count++;
+      if (count > _DSP_POLL_MAX) {
+        _stopDspPolling(taskKey);
+        _renderDspCard(cardEl, taskKey, null,
+          "后台补充仍在进行，请稍后刷新页面查看最新结果。", "#fbbc05");
+        return;
+      }
+      ApiClient.getDeliverableSupplementProgress(taskKey).then(function (resp) {
+        if (!resp) { _dspPollTimers[taskKey] = setTimeout(_tick, _DSP_POLL_INTERVAL); return; }
+        var status = resp.status;
+        // 进度卡片除文字外，还需结构化展示「未补充内容」与逐轮「补充记录」
+        var info = { remaining: resp.remaining, supplementLog: resp.supplement_log };
+        if (status === "running") {
+          _renderDspCard(
+            cardEl, taskKey, resp.loop_check || null,
+            (resp.message || "正在后台补充交付物…") +
+              (resp.rounds != null && resp.max_rounds != null
+                ? "（第 " + resp.rounds + "/" + resp.max_rounds + " 轮）" : ""),
+            "#1a73e8", info
+          );
+          _dspPollTimers[taskKey] = setTimeout(_tick, _DSP_POLL_INTERVAL);
+        } else {
+          var txt = resp.message || (status === "done" ? "后台补充已完成" : "后台补充已结束");
+          var color = (status === "done" && resp.target_reached !== false) ? "#4caf50" : "#ff9800";
+          if (status === "idle") {
+            txt = "未找到后台补充任务（服务可能已重启），请重新生成以触发补充。";
+            color = "#fbbc05";
+          } else if (status === "failed") {
+            color = "#f44336";
+          }
+          _renderDspCard(cardEl, taskKey, resp.loop_check || null, txt, color, info);
+          _stopDspPolling(taskKey);
+        }
+      }).catch(function () {
+        _dspPollTimers[taskKey] = setTimeout(_tick, _DSP_POLL_INTERVAL);
+      });
+    }
+    _dspPollTimers[taskKey] = setTimeout(_tick, _DSP_POLL_INTERVAL);
+  }
+
 
   /* ------------------------------------------------------------
      自动完成进度自动轮询：无需手动输入"查看进度"

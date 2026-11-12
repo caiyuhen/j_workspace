@@ -97,6 +97,24 @@ class ResearchAgent(BaseAgent):
     # 后台自动完成任务存储: { project_id: {"status": "running"|"done"|"failed", "result": {...}, "progress": {...}} }
     _auto_complete_tasks: Dict[str, Dict[str, Any]] = {}
 
+    # 对话「单篇交付物补到满分」后台任务存储:
+    # { task_key: {"status": "running"|"done"|"failed", "rounds": int,
+    #              "loop_check": {...}, "file_path": str, ...} }
+    # 与 _auto_complete_tasks 一样放在类属性上：ResearchAgent 按请求实例化，
+    # 后台任务的结果必须跨请求存活，供前端轮询读取。
+    _deliverable_supplement_tasks: Dict[str, Dict[str, Any]] = {}
+
+    # 后台「补充到满分」循环：单次「补充修订」的 LLM 预算（秒）与 token 上限。
+    # 每轮产出的是「逐条理解待补充项 → 定点编辑指令（replace/insert/append）」，
+    # 由本地应用到正文，而**不是**让模型重吐整篇正文——交付物可达 10 万+字，
+    # 整篇重吐会超出 max_tokens 触发无限续写，导致正文虚增、待补充项越补越多。
+    SUPPLEMENT_LLM_BUDGET = 300.0
+    SUPPLEMENT_LLM_MAX_TOKENS = 8192
+    # 传给模型用于生成「编辑指令」的正文上限（字符）。质量检查只看正文前
+    # 12000 字，故定位片段必然落在该范围内；此处给足冗余即可，避免把 10 万+
+    # 字整篇塞进上下文（既慢又贵，且与给出的 max_tokens 不匹配）。
+    SUPPLEMENT_REVISION_INPUT_LIMIT = 24000
+
     # ============================================================
     # 模块知识库
     # 每个模块包含：系统提示词、推荐建议、识别关键词
@@ -7350,11 +7368,15 @@ class ResearchAgent(BaseAgent):
                 data["render_type"] = data.get("render_type") or "deliverable_with_loop"
 
                 # ---- 保存交付物到文件 ----
+                # 预置项目归属变量：保存 try 之外（补充循环）也要用到，
+                # 若保存分支抛错，此处保证变量已绑定，不会 NameError。
+                _proj_name = ""
+                _proj_id = None
+                _file_path = None
+                _stage_name = None
                 try:
                     from backend.core.deliverable_storage import save_deliverable, MODULE_CN_MAP
                     # 获取项目信息（优先本次请求上下文，避免落到别的项目目录）
-                    _proj_name = ""
-                    _proj_id = None
                     _svc = None
                     try:
                         _proj_name = self._resolve_project_facts(
@@ -7397,6 +7419,85 @@ class ResearchAgent(BaseAgent):
                 except Exception as _save_exc:
                     import logging
                     logging.getLogger(__name__).warning("交付物文件保存失败: %s", _save_exc)
+
+                # ---- 对话单篇交付物「补到满分」后台循环 ----
+                # 背景：对话里生成单篇交付物时，此前只跑一次 LoopChecker 就返回，
+                # 「LLM补充」拿到 85% 左右便结束（用户反馈「为什么还是在85%就退出了」）。
+                # 「补到 100%」的循环此前只存在于自动完成链路（auto_complete.py）。
+                # 这里把它接到对话链路上：只要综合分低于目标分、或 LLM补充子维度未达 100%，
+                # 就交给后台 asyncio 任务继续补充迭代，避免阻塞本次对话请求。
+                try:
+                    from datetime import datetime as _sup_dt
+                    from backend.modules.project_management.auto_complete import (
+                        unmet_target_count, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                    )
+                    _init_score = float(loop_check_result.get("total_score", 0) or 0)
+                    _init_unmet = unmet_target_count(loop_check_result, _init_score)
+                    if _init_unmet > 0 and self.llm_service.is_available():
+                        _task_key = f"dsp_{module}_{int(time.time() * 1000)}"
+                        # 有界保留：任务键含时间戳，若不清理会随使用无限增长。
+                        # 只保留最近 50 条；超出时优先丢弃已结束（非 running）的最旧条目，
+                        # 避免误删仍在轮询中的任务。
+                        _store = self._deliverable_supplement_tasks
+                        _MAX_DSP_TASKS = 50
+                        while len(_store) >= _MAX_DSP_TASKS:
+                            _cand = [
+                                (k, v) for k, v in _store.items()
+                                if v.get("status") != "running"
+                            ]
+                            if not _cand:
+                                break
+                            _oldest = min(
+                                _cand, key=lambda kv: kv[1].get("updated_at", ""),
+                            )[0]
+                            _store.pop(_oldest, None)
+                        self._deliverable_supplement_tasks[_task_key] = {
+                            "status": "running",
+                            "module": module,
+                            "stage_name": _stage_name or module,
+                            "project_name": _proj_name or "独立对话",
+                            "rounds": 0,
+                            "max_rounds": DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                            "unmet": _init_unmet,
+                            "score": _init_score,
+                            "message": (
+                                f"「{_stage_name or module}」首次校验未达满分"
+                                f"（综合 {_init_score:.1f} 分，待达标 {_init_unmet} 项），"
+                                "正在后台补充…"
+                            ),
+                            "updated_at": _sup_dt.now().isoformat(),
+                        }
+                        asyncio.create_task(
+                            self._run_deliverable_supplement_loop(
+                                task_key=_task_key,
+                                module=module,
+                                original_message=(
+                                    (self._perceived or {}).get("message") or ""
+                                ),
+                                project_context=self._reasoning.get("project_context", ""),
+                                project_name=_proj_name or "独立对话",
+                                project_id=_proj_id,
+                                stage_name=_stage_name or module,
+                                initial_content=reply,
+                                initial_loop=loop_check_result,
+                                file_path=_file_path,
+                            )
+                        )
+                        data["supplement_loop"] = {
+                            "task_key": _task_key,
+                            "status": "running",
+                            "unmet": _init_unmet,
+                            "max_rounds": DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                        }
+                        logger.info(
+                            "对话交付物「%s」启动后台补充循环：综合 %.1f 分，待达标 %d 项，上限 %d 轮",
+                            _stage_name or module, _init_score, _init_unmet,
+                            DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                        )
+                except Exception as _sup_exc:
+                    logging.getLogger(__name__).warning(
+                        "启动对话交付物补充循环失败: %s", _sup_exc,
+                    )
 
                 # 如果检查未通过，在回复末尾追加质量报告
                 if not loop_check_result.get("overall_passed", False):
@@ -7496,6 +7597,389 @@ class ResearchAgent(BaseAgent):
             "data": data,
             "module": module,
         }
+
+    # ============================================================
+    # 对话单篇交付物「补到满分」后台循环
+    # ============================================================
+    @staticmethod
+    def _supplement_pending_items(loop_result: Optional[Dict[str, Any]]) -> List[str]:
+        """从 llm_supplement_check 结果中取出「待补充内容」（issues + suggestions）。
+
+        这两者合起来就是「需要补充的内容」清单：issues 是缺陷点，suggestions 是
+        可执行的补充建议。二者皆空即表示无待补充项（LoopChecker 记 100%）。
+        """
+        for chk in (loop_result or {}).get("checks", []) or []:
+            if chk.get("name") != "llm_supplement_check" or chk.get("skipped"):
+                continue
+            items: List[str] = []
+            for raw in (chk.get("issues") or []):
+                s = str(raw).strip()
+                if s and s not in items:
+                    items.append(s)
+            for raw in (chk.get("suggestions") or []):
+                s = str(raw).strip()
+                if s and s not in items:
+                    items.append(s)
+            return items
+        return []
+
+    @staticmethod
+    def _parse_supplement_edits(text: str) -> List[Dict[str, Any]]:
+        """从 LLM 返回中解析「定点编辑指令」列表（兼容 ```json 包裹 / 裸数组）。"""
+        t = (text or "").strip()
+        if not t:
+            return []
+        obj: Any = None
+        try:
+            obj = json.loads(t)
+        except (json.JSONDecodeError, ValueError):
+            pass
+        if obj is None:
+            m = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", t, re.DOTALL)
+            if m:
+                try:
+                    obj = json.loads(m.group(1).strip())
+                except (json.JSONDecodeError, ValueError):
+                    obj = None
+        if obj is None:
+            m = re.search(r"[\[{].*[\]}]", t, re.DOTALL)
+            if m:
+                try:
+                    obj = json.loads(m.group(0))
+                except (json.JSONDecodeError, ValueError):
+                    obj = None
+        if obj is None:
+            return []
+        edits = obj.get("edits") if isinstance(obj, dict) else obj
+        if not isinstance(edits, list):
+            return []
+        return [e for e in edits if isinstance(e, dict)]
+
+    @staticmethod
+    def _apply_supplement_edits(body: str, edits: List[Dict[str, Any]]) -> tuple:
+        """把「定点编辑指令」应用到正文，返回 (新正文, 成功应用条数)。
+
+        支持三种指令：
+          - replace：find 命中原文片段则替换为 replace；
+          - insert：after 命中原文片段则在其后插入 content；
+          - append：在文末追加 content。
+        find/after 与原文不逐字一致时不应用该条，避免破坏正文。
+        """
+        b = body or ""
+        applied = 0
+        for e in edits:
+            op = str(e.get("op") or "").strip().lower()
+            if op == "replace":
+                find = str(e.get("find") or "")
+                repl = str(e.get("replace") or "")
+                if find and find in b:
+                    b = b.replace(find, repl, 1)
+                    applied += 1
+            elif op == "insert":
+                anchor = str(e.get("after") or e.get("find") or "")
+                content = str(e.get("content") or "").strip()
+                idx = b.find(anchor) if anchor else -1
+                if anchor and idx >= 0 and content:
+                    pos = idx + len(anchor)
+                    b = b[:pos] + "\n\n" + content + "\n" + b[pos:]
+                    applied += 1
+            elif op == "append":
+                content = str(e.get("content") or "").strip()
+                if content:
+                    b = b.rstrip() + "\n\n" + content + "\n"
+                    applied += 1
+        return b, applied
+
+    async def _generate_supplement_edits(
+        self,
+        *,
+        content: str,
+        pending: List[str],
+        original_message: str,
+        stage_name: str,
+        module: str,
+        project_context: str,
+    ) -> str:
+        """逐条理解「待补充项」，产出**定点编辑指令**（JSON 文本）。
+
+        交付物体量可达 10 万+字，让模型重吐整篇正文既不现实（超出 max_tokens 触发
+        续写、正文虚增），也无法保证「原文改写」被落实。故改为让模型只输出对原文的
+        定点编辑（替换问题片段 / 在相应位置插入 / 文末追加），由调用方本地应用，
+        既保证能改写原文，又把输出稳定控制在小体量。
+        """
+        if not pending:
+            return ""
+        item_lines = "\n".join(
+            f"{i}. {str(x).strip()}" for i, x in enumerate(pending, start=1)
+        )
+        view = content or ""
+        if len(view) > self.SUPPLEMENT_REVISION_INPUT_LIMIT:
+            view = view[: self.SUPPLEMENT_REVISION_INPUT_LIMIT] + (
+                "\n\n［提示：以上为交付物开头部分（因长度上限截断）；编辑指令的 "
+                "find/after 定位片段请取自以上可见内容。］"
+            )
+        system_prompt = (
+            "你是一名严谨的临床科研交付物修订专家。请针对给定的「待补充项」逐条产出"
+            "**定点编辑指令**，用于修改交付物原文：需要改写的替换原文对应片段，需要"
+            "补充的在相应位置插入或于文末追加。不要输出整篇正文，只输出 JSON。"
+        )
+        user_prompt = (
+            f"【交付物】{stage_name}（module={module}）\n"
+            f"【原始需求】{original_message or '（无）'}\n\n"
+            f"【项目背景】\n{project_context or '（无）'}\n\n"
+            f"【待补充项（共 {len(pending)} 条，请逐条给出编辑指令）】\n{item_lines}\n\n"
+            f"【交付物正文】\n---\n{view}\n---\n\n"
+            "请只输出如下 JSON（不要输出其它文字）：\n"
+            '{"edits": [\n'
+            '  {"op": "replace", "find": "原文中一处连续片段（必须与原文逐字一致）", "replace": "改写后的片段"},\n'
+            '  {"op": "insert", "after": "原文中一处连续片段（必须与原文逐字一致）", "content": "紧随其后插入的新内容"},\n'
+            '  {"op": "append", "content": "在文档末尾新增的章节内容"}\n'
+            "]}\n"
+            "要求：每条待补充项至少对应一条指令；find/after 必须与原文完全一致（含标点），"
+            "否则该条无法应用；针对「表述/数据/引用等问题」必须用 replace/insert 定点改写"
+            "原文，不要用 append 追加新章节来回避；append 仅用于待补充项明确要求新增章节时；"
+            "不得编造数据、参考文献或绝对化表述。"
+        )
+        try:
+            return await asyncio.wait_for(
+                self.llm_service.chat_completion(
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=0.2,
+                    max_tokens=self.SUPPLEMENT_LLM_MAX_TOKENS,
+                    budget=self.SUPPLEMENT_LLM_BUDGET,
+                ),
+                timeout=self.SUPPLEMENT_LLM_BUDGET,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("补充编辑指令生成超时（%.0fs）", self.SUPPLEMENT_LLM_BUDGET)
+            return ""
+
+    async def _run_deliverable_supplement_loop(
+        self,
+        *,
+        task_key: str,
+        module: str,
+        original_message: str,
+        project_context: str,
+        project_name: str,
+        project_id: Optional[str],
+        stage_name: str,
+        initial_content: str,
+        initial_loop: Dict[str, Any],
+        file_path: Optional[str] = None,
+    ) -> None:
+        """后台把对话生成的单篇交付物「按待补充项」逐轮补全。
+
+        每轮：
+          1. 取出当前文档的「待补充内容」（llm_supplement_check 的 issues+suggestions）；
+          2. 让 LLM **逐条理解**这些项后产出「定点编辑指令」（改写原文片段 / 相应位置
+             插入 / 文末追加），由本地应用到正文——交付物可达 10 万+字，让模型重吐整篇
+             会超出 max_tokens 触发自动续写，导致正文虚增、待补充项越补越多；
+          3. 应用编辑指令后重新质检；若待补充项不减反增（说明本轮改动引入了新问题）
+             则回退本轮改动，保留上一版正文，避免「越补越多」；
+          4. **覆盖更新同一份交付文件**（.md/.docx），并把「本轮补充了什么 / 未补充
+             内容 / 质量检查综合得分」写入交付文档附录。
+        补满 DELIVERABLE_IMPROVE_MAX_ROUNDS 轮或待补充项清零即停止；每轮日志与状态
+        写入 _deliverable_supplement_tasks，供前端轮询展示。
+        """
+        from datetime import datetime as _dt
+        from backend.core.loop_checker import LoopChecker
+        from backend.core.deliverable_storage import save_deliverable
+        from backend.modules.project_management.auto_complete import (
+            llm_supplement_dim_status_text,
+            check_timeout_for,
+            DELIVERABLE_IMPROVE_MAX_ROUNDS,
+        )
+
+        task = self._deliverable_supplement_tasks.get(task_key)
+        if task is None:
+            task = {}
+            self._deliverable_supplement_tasks[task_key] = task
+
+        def _update(**kw: Any) -> None:
+            task.update(kw)
+            task["updated_at"] = _dt.now().isoformat()
+
+        try:
+            body = initial_content or ""
+            cur_loop = initial_loop
+            cur_score = float((cur_loop or {}).get("total_score", 0) or 0)
+            pending = self._supplement_pending_items(cur_loop)
+            supplement_log: List[Dict[str, Any]] = []
+            target_path = file_path  # 覆盖更新同一份交付文件
+
+            if not pending:
+                _update(status="done", unmet=0, score=cur_score, rounds=0,
+                        target_reached=True, loop_check=cur_loop, remaining=[],
+                        message=f"「{stage_name}」首次校验未发现待补充项，无需补充")
+                return
+
+            loop_checker = LoopChecker(llm_service=self.llm_service)
+            rounds = 0
+            while rounds < DELIVERABLE_IMPROVE_MAX_ROUNDS and pending:
+                rounds += 1
+                pending_before = list(pending)
+                _update(
+                    status="running", rounds=rounds, unmet=len(pending),
+                    score=cur_score, remaining=list(pending), loop_check=cur_loop,
+                    message=(
+                        f"正在补充「{stage_name}」（第 {rounds}/"
+                        f"{DELIVERABLE_IMPROVE_MAX_ROUNDS} 轮）\n"
+                        f"- 未补充内容：{len(pending)} 项\n"
+                        f"- 质量检查综合得分：{cur_score:.1f}/100"
+                    ),
+                )
+
+                # 1) 逐条理解待补充项，产出「定点编辑指令」（只输出 JSON，
+                #    不重吐整篇正文，避免 10 万+字场景触发续写、正文虚增）
+                raw = await self._generate_supplement_edits(
+                    content=body, pending=pending,
+                    original_message=original_message, stage_name=stage_name,
+                    module=module, project_context=project_context,
+                )
+                edits = self._parse_supplement_edits(raw)
+                if not edits:
+                    logger.warning(
+                        "对话交付物「%s」第 %d/%d 轮未产出可用编辑指令，本轮跳过",
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                    )
+                    supplement_log.append({
+                        "round": rounds,
+                        "supplemented": "本轮未产出可用编辑指令",
+                        "remaining": list(pending), "score": cur_score,
+                    })
+                    continue
+
+                # 2) 本地应用编辑指令（定点改写原文 / 插入 / 文末追加）
+                new_body, applied = self._apply_supplement_edits(body, edits)
+                if applied == 0 or new_body.strip() == body.strip():
+                    logger.warning(
+                        "对话交付物「%s」第 %d/%d 轮编辑指令均未能定位原文，本轮跳过",
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                    )
+                    supplement_log.append({
+                        "round": rounds,
+                        "supplemented": (
+                            f"生成 {len(edits)} 条编辑指令，但均未能定位原文，本轮跳过"
+                        ),
+                        "remaining": list(pending), "score": cur_score,
+                    })
+                    continue
+
+                # 3) 重新质检
+                _ct = check_timeout_for(len(new_body))
+                try:
+                    new_loop = await asyncio.wait_for(
+                        loop_checker.check(
+                            content=new_body, module=module,
+                            project_context=project_context, budget=_ct - 10.0,
+                        ),
+                        timeout=_ct,
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning(
+                        "对话交付物「%s」第 %d/%d 轮质检超时，保留上一版正文",
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                    )
+                    supplement_log.append({
+                        "round": rounds,
+                        "supplemented": (
+                            f"已应用 {applied} 条编辑指令（质检超时未采纳）"
+                        ),
+                        "remaining": list(pending), "score": cur_score,
+                    })
+                    continue
+
+                new_score = float(new_loop.get("total_score", 0) or 0)
+                new_pending = self._supplement_pending_items(new_loop)
+
+                # 4) 待补充项不减反增，说明本轮改动引入了新问题：回退，保留上一版
+                #    正文。只在不劣化时采纳，避免「越补越多」。
+                if len(new_pending) > len(pending):
+                    logger.warning(
+                        "对话交付物「%s」第 %d/%d 轮待补充项由 %d 增至 %d，回退本轮改动",
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                        len(pending), len(new_pending),
+                    )
+                    supplement_log.append({
+                        "round": rounds,
+                        "supplemented": (
+                            f"已应用 {applied} 条编辑指令，但待补充项由 "
+                            f"{len(pending)} 增至 {len(new_pending)} 项，已回退"
+                        ),
+                        "remaining": list(pending), "score": cur_score,
+                    })
+                    continue
+
+                # 5) 采纳本轮改动（含原文改写，正文以编辑后为准）
+                body, cur_loop, cur_score, pending = (
+                    new_body, new_loop, new_score, new_pending
+                )
+                supplement_log.append({
+                    "round": rounds,
+                    "supplemented": (
+                        f"已按 {len(pending_before)} 项待补充内容生成 {len(edits)} 条"
+                        f"编辑指令并应用 {applied} 条（正文 {len(new_body)} 字）"
+                    ),
+                    "remaining": list(pending),
+                    "score": new_score,
+                })
+                logger.info(
+                    "对话交付物「%s」第 %d/%d 轮补充完成：综合 %.1f 分，"
+                    "未补充 %d 项；LLM补充维度：%s",
+                    stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                    new_score, len(new_pending),
+                    llm_supplement_dim_status_text(new_loop) or "无",
+                )
+
+                # 5) 覆盖更新同一份交付文件（含 .docx）
+                try:
+                    target_path = save_deliverable(
+                        project_name=project_name, stage_name=stage_name,
+                        module=module, content=body, loop_check=cur_loop,
+                        project_id=project_id, target_path=target_path,
+                        supplement_log=supplement_log,
+                    ) or target_path
+                except Exception as save_exc:
+                    logger.warning(
+                        "对话交付物「%s」第 %d 轮落盘失败: %s",
+                        stage_name, rounds, save_exc,
+                    )
+                _update(loop_check=cur_loop, score=cur_score,
+                        unmet=len(pending), remaining=list(pending))
+
+            if not pending:
+                logger.info(
+                    "对话交付物「%s」后台补充完成：待补充内容已清零，共 %d 轮",
+                    stage_name, rounds,
+                )
+                msg = (f"「{stage_name}」已在 {rounds} 轮内完成全部待补充内容"
+                       f"（综合得分 {cur_score:.1f}/100）")
+            else:
+                _dim_txt = llm_supplement_dim_status_text(cur_loop) or "无"
+                logger.warning(
+                    "对话交付物「%s」后台补充结束：已补满 %d 轮，仍有 %d 项待补充"
+                    "（LLM补充维度：%s）",
+                    stage_name, rounds, len(pending), _dim_txt,
+                )
+                msg = (f"「{stage_name}」已补充 {rounds} 轮，仍有 {len(pending)} 项待补充"
+                       f"（{_dim_txt}）；综合得分 {cur_score:.1f}/100")
+            _update(
+                status="done", rounds=rounds, unmet=len(pending), score=cur_score,
+                target_reached=not pending, loop_check=cur_loop,
+                remaining=list(pending), file_path=target_path,
+                supplement_log=supplement_log, message=msg,
+            )
+        except Exception as exc:
+            logger.exception("对话交付物「%s」后台补充循环异常: %s", stage_name, exc)
+            _update(
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}",
+                message=f"「{stage_name}」后台补充失败：{exc}",
+            )
 
     # ============================================================
     # 完整流程编排（实现抽象方法）

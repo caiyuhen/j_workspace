@@ -25,7 +25,7 @@ import re
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from backend.config import settings
 
@@ -119,6 +119,8 @@ def save_deliverable(
     loop_check: Optional[Dict[str, Any]] = None,
     project_id: Optional[str] = None,
     also_docx: bool = True,
+    target_path: Optional[str] = None,
+    supplement_log: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[str]:
     """
     将交付物内容保存为 Markdown 文件，并同步生成 Word (.docx) 版本。
@@ -130,6 +132,10 @@ def save_deliverable(
     :param loop_check: Loop 质量检查结果（可选，追加到文件末尾）
     :param project_id: 项目 ID（可选，用于目录名消歧）
     :param also_docx: 是否同时生成 .docx（默认 True）
+    :param target_path: 指定目标文件路径。给定时**覆盖**该文件（同名 .docx 一并覆盖），
+        用于后台「补充到满分」循环逐轮更新同一份交付物；为空时新落一份带时间戳的文件。
+    :param supplement_log: 「补充到满分」逐轮记录（每轮：补充了什么 / 未补充内容 / 综合得分），
+        可选，追加到质检附录中的「## 补充记录」小节。
     :return: 保存的 Markdown 文件绝对路径，失败时返回 None
              （.docx 路径可由同名替换扩展名得到，亦记录于日志）
     """
@@ -148,11 +154,16 @@ def save_deliverable(
         output_dir.mkdir(parents=True, exist_ok=True)
 
         # ---- 构建文件名 ----
-        # 格式：{阶段名}_{时间戳}.md
-        safe_stage = _sanitize_filename(stage_name) or _sanitize_filename(module) or "交付物"
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{safe_stage}_{timestamp}.md"
-        filepath = output_dir / filename
+        # 指定 target_path 时覆盖原文件（后台补充循环逐轮更新同一份交付物）；
+        # 否则新建 {阶段名}_{时间戳}.md。
+        if target_path:
+            filepath = Path(target_path)
+            filepath.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            safe_stage = _sanitize_filename(stage_name) or _sanitize_filename(module) or "交付物"
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"{safe_stage}_{timestamp}.md"
+            filepath = output_dir / filename
 
         # ---- 构建文件内容 ----
         header_lines = [
@@ -186,24 +197,46 @@ def save_deliverable(
         # 一致性校验）能够可靠剥离这段附录。
         # 否则质检报告文字会被当作正文，出现「质检扫到上一轮自己的报告」
         # 这类自我污染（例如把报告里的『假设数据』误判为 mock 痕迹）。
-        if loop_check and loop_check.get("checks"):
+        if (loop_check and loop_check.get("checks")) or supplement_log:
             footer_lines = [
                 "", "", QC_APPENDIX_MARKER, "",
                 "> 以下内容为系统质量检查记录，不属于交付物正文。", "",
-                "## 质量检查详情", "",
             ]
-            for check in loop_check.get("checks", []):
-                check_name = check.get("name", "")
-                check_passed = check.get("passed", False)
-                check_score = check.get("score", 0)
-                icon = "✅" if check_passed else "❌"
-                footer_lines.append(f"### {icon} {check_name}（{check_score:.0f}分）")
-                issues = check.get("issues", [])
-                if issues:
-                    footer_lines.append("")
-                    for issue in issues:
-                        footer_lines.append(f"- {issue}")
+            # 「补充到满分」逐轮记录：本轮补充了什么 / 未补充内容 / 质量检查综合得分
+            if supplement_log:
+                footer_lines += ["## 补充记录", ""]
+                for rec in supplement_log:
+                    footer_lines.append(
+                        f"- 第 {rec.get('round')} 轮：{rec.get('supplemented', '')}"
+                    )
+                    _rec_score = rec.get("score")
+                    if _rec_score is not None:
+                        footer_lines.append(
+                            f"  - 质量检查综合得分：{float(_rec_score):.1f}/100"
+                        )
+                    _rec_rem = rec.get("remaining") or []
+                    if _rec_rem:
+                        _rec_shown = "；".join(str(x) for x in _rec_rem[:10])
+                        footer_lines.append(
+                            f"  - 未补充内容（{len(_rec_rem)} 项）：{_rec_shown}"
+                        )
+                    else:
+                        footer_lines.append("  - 未补充内容：无")
                 footer_lines.append("")
+            if loop_check and loop_check.get("checks"):
+                footer_lines += ["## 质量检查详情", ""]
+                for check in loop_check.get("checks", []):
+                    check_name = check.get("name", "")
+                    check_passed = check.get("passed", False)
+                    check_score = check.get("score", 0)
+                    icon = "✅" if check_passed else "❌"
+                    footer_lines.append(f"### {icon} {check_name}（{check_score:.0f}分）")
+                    issues = check.get("issues", [])
+                    if issues:
+                        footer_lines.append("")
+                        for issue in issues:
+                            footer_lines.append(f"- {issue}")
+                    footer_lines.append("")
             file_content += "\n".join(footer_lines)
 
         # ---- 写入 Markdown 文件 ----

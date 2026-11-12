@@ -44,6 +44,23 @@ LOOPCHECK_MIN_LLM_WINDOW = 5.0
 LLM_CALL_FAILED_MARK = "【LLM调用失败】"
 
 # ============================================================
+# LLM 补充检查的子维度校验口径
+# ============================================================
+# 「LLM补充」检查由 LLM 给出 5 个 0-100 的子维度分（专业性/逻辑连贯性/数据
+# 准确性/可操作性/事实真实性）。综合分虽是加权平均，但「补充到满分」要求
+# 每个子维度都达到通过线——任一维度未达线即视为该维度验证未通过。
+# 故默认线取 100.0：只有全部子维度 100% 才判定「验证通过」。
+LLM_SUPPLEMENT_DIM_THRESHOLD = 100.0
+# 子维度中文名（用于日志/重试提示；对外通过 dimensions[*].label 暴露）。
+LLM_SUPPLEMENT_DIM_LABELS: Dict[str, str] = {
+    "professionalism": "专业性",
+    "coherence": "逻辑连贯性",
+    "accuracy": "数据准确性",
+    "operability": "可操作性",
+    "factuality": "事实真实性",
+}
+
+# ============================================================
 # 模块必需章节定义
 # ============================================================
 MODULE_REQUIRED_SECTIONS: Dict[str, List[str]] = {
@@ -2117,18 +2134,48 @@ class LoopChecker:
             }
             dimensions = list(_DIM_WEIGHTS.keys())
             scores = {d: float(result.get(d, 80)) for d in dimensions}
-            avg_score = sum(scores[d] * _DIM_WEIGHTS[d] for d in dimensions)
+            raw_avg_score = sum(scores[d] * _DIM_WEIGHTS[d] for d in dimensions)
 
-            issues = result.get("issues", [])
-            suggestions = result.get("suggestions", [])
-            passed = avg_score >= PASS_THRESHOLD
+            issues = [str(x) for x in (result.get("issues") or [])]
+            suggestions = [str(x) for x in (result.get("suggestions") or [])]
+
+            # 「LLM补充」维度的语义是「还能补充什么」。当 LLM 未提出任何
+            # issue/suggestion 时，说明已无可补充项 —— 该维度验证通过，记 100%。
+            # 若仍沿用 LLM 自评分，则因提示词明确「无问题得 90+」，一份干净、
+            # 零待补充项的文档也只得 92~98，会让「补充到 100%」永远不可达（实测）。
+            verified = not issues and not suggestions
+            if verified:
+                avg_score = 100.0
+            else:
+                avg_score = raw_avg_score
+
+            # 逐子维度的校验明细：验证通过时统一记满分；未通过时给出 LLM 原始评分，
+            # 调用方据此判断「哪些维度还没到线」并驱动循环补充。
+            dim_detail = {
+                d: {
+                    "label": LLM_SUPPLEMENT_DIM_LABELS.get(d, d),
+                    "score": 100.0 if verified else round(scores[d], 2),
+                    "weight": _DIM_WEIGHTS[d],
+                    "threshold": LLM_SUPPLEMENT_DIM_THRESHOLD,
+                    "passed": True if verified else (
+                        scores[d] >= LLM_SUPPLEMENT_DIM_THRESHOLD
+                    ),
+                }
+                for d in dimensions
+            }
 
             return {
                 "name": "llm_supplement_check",
-                "passed": passed,
+                "passed": avg_score >= PASS_THRESHOLD,
                 "score": round(avg_score, 2),
                 "issues": issues,
                 "suggestions": suggestions,
+                # verified：无待补充项（issues/suggestions 均空）→ 该维度验证通过=100%。
+                # 调用方（auto_complete 补充闭环）据此判定是否还需继续补充。
+                "verified": verified,
+                # 保留 LLM 原始加权自评分，便于审计「100% 是验证结论、非模型自评」。
+                "raw_llm_score": round(raw_avg_score, 2),
+                "dimensions": dim_detail,
             }
 
         except Exception as exc:

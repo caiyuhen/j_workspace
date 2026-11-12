@@ -1317,6 +1317,19 @@ const ApiClient = (function () {
   }
 
   /**
+   * 查询「对话单篇交付物补到满分」后台任务的进度。
+   * 对话生成单篇交付物后，若首次质检未达满分，后端会在后台继续补充迭代，
+   * 前端据此轮询并刷新质检卡片。
+   * GET /api/v1/deliverables/supplement-progress
+   * @param {string} taskKey
+   */
+  async function getDeliverableSupplementProgress(taskKey) {
+    return request(
+      "/api/v1/deliverables/supplement-progress?task_key=" + encodeURIComponent(taskKey)
+    );
+  }
+
+  /**
    * 上传研究数据（CSV / Excel），服务端落盘后立即执行数据核查。
    * CSR 阶段依赖本接口上传的数据执行统计分析。
    * POST /api/v1/projects/{id}/study-data/upload
@@ -1953,6 +1966,7 @@ const ApiClient = (function () {
     autoCompleteProject: autoCompleteProject,
     getAutoCompleteStages: getAutoCompleteStages,
     getAutoCompleteProgress: getAutoCompleteProgress,
+    getDeliverableSupplementProgress: getDeliverableSupplementProgress,
     // 研究数据上传 + 统计分析（CSR 前置）
     uploadStudyData: uploadStudyData,
     getStudyDataStatus: getStudyDataStatus,
