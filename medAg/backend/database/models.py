@@ -710,6 +710,45 @@ class TaskItem(Base, TimestampMixin):
     flow = relationship("TaskFlow", back_populates="tasks")
 
 
+class TaskConfirmation(Base, TimestampMixin):
+    """「待确认事项 / 请确认事项」的结构化条目及其用户决策记录。
+
+    设计要点：
+    - 事项正文由交付物实时解析得到，本表**只落库用户对某一事项的决策**，
+      因此用 (task_id, item_key) 唯一约束保证幂等：同一事项重复提交只更新原行。
+    - item_key 由「来源 + 序号 + 内容指纹」构成。交付物被重新生成后内容指纹
+      发生变化，旧决策行不再被解析结果命中，于是自动表现为「待重新确认」，
+      既不丢审计痕迹，也避免把过期决策误当成当前有效决策。
+    """
+    __tablename__ = "task_confirmations"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_id = Column(Integer, ForeignKey("task_items.id", ondelete="CASCADE"),
+                     nullable=False, index=True, comment="归属任务节点")
+    flow_id = Column(Integer, ForeignKey("task_flows.id", ondelete="CASCADE"),
+                     nullable=True, index=True, comment="归属任务流（便于按流查询）")
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
+                     nullable=True, index=True, comment="决策人")
+    # structured：模型输出的 medag-confirm 结构化确认块解析而来；
+    # node：节点预置的「请确认事项」；deliverable：交付物正文解析而来（回退通道）
+    source = Column(String(16), default="deliverable", nullable=False, comment="事项来源")
+    item_key = Column(String(128), nullable=False, comment="事项稳定标识（来源+序号+内容指纹）")
+    content_hash = Column(String(64), nullable=True, comment="事项内容指纹，用于识别交付物变更导致的失效")
+    title = Column(String(255), nullable=True, comment="事项标题（简短）")
+    detail = Column(Text, nullable=True, comment="事项完整说明")
+    # high / medium / low
+    risk = Column(String(16), default="medium", nullable=False, comment="风险等级")
+    # pending / agree / reject / supplement
+    decision = Column(String(16), default="pending", nullable=False, index=True, comment="用户选择")
+    note = Column(Text, nullable=True, comment="补充说明")
+    batch_id = Column(String(64), nullable=True, comment="本次提交批次号，便于审计同一批决策")
+    decided_at = Column(DateTime, nullable=True, comment="决策时间")
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "item_key", name="uq_task_confirmation_item"),
+    )
+
+
 # ============================================================
 # 用户级大模型配置（按用户隔离）
 # ============================================================

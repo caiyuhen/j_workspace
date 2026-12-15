@@ -15,6 +15,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from backend.config import settings
+from backend.modules.ecrf_design.disease import compose_disease_layer
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,156 @@ _PLACEHOLDER_ENDPOINT_FIELDS = frozenset({
     "疗效评价",
 })
 
+# 专科 / 适应症关键词 → 专科键。
+#
+# eCRF 字段此前只由「专业领域」输入框决定，而该框默认值恒为「内科」，
+# 于是同一研究类型下无论研究想法怎么写，字段都落在同一套通用模板上
+# （即用户反馈的「每次生成的都一样」）。这里建立「关键词 → 专科键」映射，
+# 把研究想法/标题里的适应症词也纳入判定：专业领域未明确时由研究想法
+# 推断专科，专业领域已明确时以专业领域为准，研究想法只用于补充组合指标。
+_SPECIALTY_KEYWORDS: Dict[str, tuple] = {
+    "CARDIOLOGY": (
+        "心内", "心血管", "心衰", "心力衰竭", "高血压", "冠心病", "心绞痛",
+        "心肌梗死", "心梗", "房颤", "心律失常", "cardiolog", "heart failure",
+    ),
+    "ENDOCRINE": (
+        "内分泌", "糖尿病", "血糖", "甲状腺", "甲亢", "甲减", "肥胖",
+        "代谢综合征", "多囊卵巢", "diabet", "thyroid",
+    ),
+    "NEPHROLOGY": (
+        "肾内", "肾脏", "肾病", "肾衰", "肾功能不全", "蛋白尿", "透析",
+        "肾炎", "nephro", "kidney",
+    ),
+    "ONCOLOGY": (
+        "肿瘤", "癌", "白血病", "淋巴瘤", "oncolog", "cancer", "carcinoma",
+        "tumor", "tumour",
+    ),
+    "NEUROLOGY": (
+        "神经", "卒中", "脑梗", "脑出血", "癫痫", "帕金森", "阿尔茨海默",
+        "认知障碍", "痴呆", "偏头痛", "neuro", "stroke", "epilep",
+    ),
+    "RESPIRATORY": (
+        "呼吸", "哮喘", "慢阻肺", "copd", "肺纤维化", "肺功能", "肺炎",
+        "respirator", "asthma",
+    ),
+    "GASTROENTEROLOGY": (
+        "消化", "胃肠", "胃炎", "胃溃疡", "肝硬化", "炎症性肠病", "克罗恩",
+        "溃疡性结肠炎", "脂肪肝", "gastro", "ibd",
+    ),
+    "DERMATOLOGY": (
+        "皮肤", "银屑病", "牛皮癣", "湿疹", "特应性皮炎", "白癜风", "痤疮",
+        "荨麻疹", "皮炎", "dermat", "psoriasis", "eczema",
+    ),
+    "RHEUMATOLOGY": (
+        "风湿", "类风湿", "红斑狼疮", "狼疮", "强直性脊柱炎", "痛风",
+        "干燥综合征", "骨关节炎", "rheumat", "lupus",
+    ),
+    "PSYCHIATRY": (
+        "精神", "抑郁", "焦虑", "失眠", "双相", "精神分裂", "心理",
+        "psych", "depress", "anxiety",
+    ),
+    "INFECTIOUS": (
+        "感染", "乙肝", "丙肝", "病毒性肝炎", "肝炎", "结核", "艾滋病",
+        "hiv", "新冠", "covid", "infect", "hepatitis",
+    ),
+    "HEMATOLOGY": (
+        "血液", "贫血", "血友病", "骨髓", "血小板减少", "白细胞减少",
+        "hematol", "anemia",
+    ),
+    "OPHTHALMOLOGY": (
+        "眼科", "青光眼", "白内障", "黄斑", "干眼", "视网膜", "视力",
+        "ophthalm", "glaucoma",
+    ),
+    "ORTHOPEDICS": (
+        "骨科", "骨质疏松", "骨折", "腰椎", "颈椎", "脊柱", "关节置换",
+        "orthoped", "osteoporo",
+    ),
+}
+
+# 专科键 → 展示用专科名。专业领域输入框为通用值（如默认的「内科」）而
+# 由研究想法推断出专科时，用它替换展示，使生成结果与字段口径一致。
+_SPECIALTY_DISPLAY: Dict[str, str] = {
+    "CARDIOLOGY": "心血管内科",
+    "ENDOCRINE": "内分泌科",
+    "NEPHROLOGY": "肾内科",
+    "ONCOLOGY": "肿瘤科",
+    "NEUROLOGY": "神经内科",
+    "RESPIRATORY": "呼吸内科",
+    "GASTROENTEROLOGY": "消化内科",
+    "DERMATOLOGY": "皮肤科",
+    "RHEUMATOLOGY": "风湿免疫科",
+    "PSYCHIATRY": "精神心理科",
+    "INFECTIOUS": "感染科",
+    "HEMATOLOGY": "血液科",
+    "OPHTHALMOLOGY": "眼科",
+    "ORTHOPEDICS": "骨科",
+}
+
+# 视为「未指定专科」的通用值：命中时允许用研究想法推断的专科替换
+_GENERIC_SPECIALTIES = frozenset({"", "内科", "全科", "通用", "其他", "未指定", "无"})
+
+# 具体适应症关键词 → 组合补充字段。
+# 专业领域只能给出一个专科，而研究想法常同时涉及多个适应症
+# （如「2 型糖尿病合并心力衰竭」）。按研究想法中的适应症词追加对应
+# 疗效/评估字段，使字段组合随想法变化，而不是固定一套模板。
+# 追加时按字段名去重，不会与专科分支或实验室域重复。
+_INDICATION_FIELDS: tuple = (
+    (("高血压", "hypertension"), (
+        {"field_name": "血压达标率", "field_type": "select", "description": "血压是否达标（<140/90mmHg）", "options": ["达标", "未达标"], "domain": "EFFICACY"},
+        {"field_name": "24小时动态血压", "field_type": "number", "description": "平均24h动态收缩压", "min": 60, "max": 260, "unit": "mmHg", "domain": "EFFICACY"},
+    )),
+    (("心力衰竭", "心衰", "heart failure"), (
+        {"field_name": "NT-proBNP", "field_type": "number", "description": "N末端B型利钠肽前体", "min": 0, "max": 35000, "unit": "pg/mL", "domain": "EFFICACY"},
+        {"field_name": "6分钟步行距离", "field_type": "number", "description": "6MWT", "min": 0, "max": 800, "unit": "m", "domain": "EFFICACY"},
+    )),
+    (("糖尿病", "diabet"), (
+        {"field_name": "HbA1c达标率", "field_type": "select", "description": "HbA1c是否达标(<7.0%)", "options": ["达标", "未达标"], "domain": "EFFICACY"},
+        {"field_name": "低血糖事件次数", "field_type": "integer", "description": "研究期间低血糖发生次数", "min": 0, "max": 100, "unit": "次", "domain": "EFFICACY"},
+    )),
+    (("高脂血症", "高血脂", "血脂异常"), (
+        {"field_name": "LDL-C达标率", "field_type": "select", "description": "LDL-C是否达标", "options": ["达标", "未达标"], "domain": "EFFICACY"},
+    )),
+    (("银屑病", "牛皮癣", "psoriasis"), (
+        {"field_name": "PASI评分", "field_type": "number", "description": "银屑病面积与严重程度指数", "min": 0, "max": 72, "domain": "EFFICACY"},
+        {"field_name": "皮损面积(BSA)", "field_type": "number", "description": "体表受累面积百分比", "min": 0, "max": 100, "unit": "%", "domain": "EFFICACY"},
+    )),
+    (("类风湿", "rheumatoid"), (
+        {"field_name": "DAS28评分", "field_type": "number", "description": "28关节疾病活动评分", "min": 0, "max": 10, "domain": "EFFICACY"},
+        {"field_name": "关节肿胀数", "field_type": "integer", "description": "28关节中肿胀关节数", "min": 0, "max": 28, "domain": "EFFICACY"},
+    )),
+    (("哮喘", "asthma"), (
+        {"field_name": "ACT评分", "field_type": "integer", "description": "哮喘控制测试", "min": 5, "max": 25, "domain": "EFFICACY"},
+        {"field_name": "急性发作次数", "field_type": "integer", "description": "研究期间哮喘急性发作次数", "min": 0, "max": 100, "unit": "次", "domain": "EFFICACY"},
+    )),
+    (("慢阻肺", "慢性阻塞性肺疾病", "copd"), (
+        {"field_name": "CAT评分", "field_type": "integer", "description": "COPD评估测试", "min": 0, "max": 40, "domain": "EFFICACY"},
+        {"field_name": "年急性加重次数", "field_type": "number", "description": "过去一年急性加重次数", "min": 0, "max": 50, "unit": "次", "domain": "EFFICACY"},
+    )),
+    (("抑郁", "depress"), (
+        {"field_name": "HAMD-17评分", "field_type": "integer", "description": "汉密尔顿抑郁量表17项", "min": 0, "max": 52, "domain": "EFFICACY"},
+        {"field_name": "PHQ-9评分", "field_type": "integer", "description": "患者健康问卷抑郁量表", "min": 0, "max": 27, "domain": "EFFICACY"},
+    )),
+    (("骨质疏松", "osteoporo"), (
+        {"field_name": "骨密度T值", "field_type": "number", "description": "腰椎骨密度T值", "min": -6, "max": 4, "domain": "EFFICACY"},
+    )),
+    (("贫血", "anemia"), (
+        {"field_name": "血红蛋白变化值", "field_type": "number", "description": "血红蛋白较基线变化", "unit": "g/L", "domain": "EFFICACY"},
+    )),
+)
+
+# 「次要终点为 …」句式抽取（与 study_baseline 的主要终点抽取同源）。
+# 只在研究想法/标题给出明示句式时取值，读不到就返回空列表。
+_SECONDARY_EP_PATTERNS = (
+    r"次要(?:研究|疗效)?(?:终点|结局|指标)(?:指标)?(?:为|是|定义为|设定为|采用)[：:]?\s*(.+)",
+    r"次要(?:研究|疗效)?(?:终点|结局|指标)(?:指标)?[：:]\s*(.+)",
+)
+# 次要终点之后常紧接的其他要素，须在此截断，避免把其后的内容吞进来
+_SECONDARY_EP_STOPS = (
+    "主要终点", "主要研究终点", "主要疗效终点", "安全性终点", "探索性终点",
+    "样本量", "统计方法", "入选标准", "排除标准",
+)
+_SECONDARY_EP_SPLIT = re.compile(r"[、,，;；。]|以及|和|及")
+
 
 class ECRFDesignService:
     """eCRF 自动生成服务"""
@@ -100,6 +251,8 @@ class ECRFDesignService:
         # 都必须由基线推导，否则表单会与方案互相矛盾。
         baseline: Dict[str, Any] = p.get("baseline") or {}
         sample_size_result: Dict[str, Any] = p.get("sample_size_result") or {}
+        # 可选：调用方显式指定病种 ID（如由前端下拉选择）；未指定时按文本识别
+        disease_id: Optional[str] = p.get("disease_id")
 
         # 上传的研究方案文档（pdf/docx/md）：保守抽取设计要素补进 baseline。
         # 只补空缺、不覆盖调用方已给的值；抽取不到的键完全不写入，
@@ -149,6 +302,26 @@ class ECRFDesignService:
         if protocol and not research_idea:
             research_idea = protocol.get("research_idea", "")
 
+        # 研究想法/标题中显式写明的「主要终点为…」「次要终点为…」等表述，
+        # 补进 endpoints，使真实终点字段替换通用占位块。抽取器只在有明示
+        # 句式时取值，读不到就保持原样、绝不凭空编造终点。
+        if not endpoints:
+            idea_for_ep = (research_idea or "").strip() or (study_title or "").strip()
+            if idea_for_ep:
+                primary_ep = ""
+                try:
+                    from backend.modules.study_baseline import extract_primary_endpoint
+                    primary_ep = extract_primary_endpoint(idea_for_ep) or ""
+                except Exception as exc:
+                    logger.debug("从研究想法抽取主要终点失败: %s", exc)
+                secondary_ep = self._extract_secondary_endpoints(idea_for_ep)
+                if primary_ep or secondary_ep:
+                    endpoints = {"primary": primary_ep, "secondary": secondary_ep}
+                    logger.info(
+                        "eCRF 从研究想法抽取终点: 主要=%s 次要=%s",
+                        primary_ep or "（无）", secondary_ep or "（无）",
+                    )
+
         # 尝试 LLM 生成
         try:
             from backend.core.llm_service import LLMService
@@ -157,7 +330,7 @@ class ECRFDesignService:
                 result = await self._llm_generate(
                     llm, study_title, research_idea, specialty,
                     study_type, protocol, visit_schedule,
-                    baseline, sample_size_result, protocol_sections,
+                    baseline, sample_size_result, protocol_sections, disease_id,
                 )
                 return self._ensure_endpoint_fields(result, endpoints)
         except Exception as exc:
@@ -166,7 +339,7 @@ class ECRFDesignService:
         # 规则引擎自动生成
         result = self._rule_generate(
             study_title, research_idea, specialty, study_type, visit_schedule,
-            baseline, sample_size_result,
+            baseline, sample_size_result, disease_id,
         )
         return self._ensure_endpoint_fields(result, endpoints)
 
@@ -289,7 +462,7 @@ class ECRFDesignService:
             "required": bool(entry.get("required", False)),
             "domain": entry.get("domain") or entry.get("cdash_domain") or "CUSTOM",
         }
-        for k in ("unit", "min", "max", "options"):
+        for k in ("unit", "min", "max", "options", "codelist", "codelist_values"):
             if entry.get(k) is not None:
                 raw[k] = entry[k]
         return raw
@@ -320,6 +493,7 @@ class ECRFDesignService:
         visit_schedule: Optional[List[Dict[str, Any]]],
         baseline: Optional[Dict[str, Any]] = None,
         sample_size_result: Optional[Dict[str, Any]] = None,
+        disease_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """根据研究类型和学科自动生成 eCRF 字段"""
         if not study_title:
@@ -330,6 +504,18 @@ class ECRFDesignService:
         # 受试者年龄范围必须由方案入排标准推导：沿用成人默认值会让
         # 儿科等特殊人群的真实数据被表单判为越界而无法录入。
         age_range = self._infer_age_range(baseline)
+
+        # 专科判定：专业领域输入框的显式选择优先，未指定时由研究想法/标题
+        # 推断。这是让「研究想法不同 → 生成字段不同」的关键——此前字段只由
+        # 专业领域决定，而该框默认恒为「内科」，故所有生成结果都一模一样。
+        idea_text = f"{research_idea or ''} {study_title or ''}".strip()
+        specialty_key = self._infer_specialty_key(specialty, idea_text)
+        # 病种层：在专科之上识别更细的病种（如非小细胞肺癌），叠加病种模块字段。
+        # 病种自带父专科，可在专科未推断出时回补，保证字段口径一致。
+        disease_layer = compose_disease_layer(disease_id, idea_text, specialty_key)
+        if not specialty_key and disease_layer.get("specialty_key"):
+            specialty_key = disease_layer["specialty_key"]
+        display_specialty = self._display_specialty(specialty, specialty_key)
 
         fields: List[Dict[str, Any]] = []
 
@@ -345,14 +531,18 @@ class ECRFDesignService:
         # 4. 生命体征与体格测量域 (VS/SC) - 体格范围随人群变化
         fields.extend(self._vital_signs_fields(age_range))
 
-        # 5. 实验室检查域 (LB) - 根据学科定制
-        fields.extend(self._lab_fields(specialty))
+        # 5. 实验室检查域 (LB) - 根据专科定制
+        fields.extend(self._lab_fields(specialty_key))
 
-        # 6. 学科专科指标 - 根据学科定制
-        fields.extend(self._specialty_fields(specialty, research_idea))
+        # 6. 专科评价指标 - 按专科键与研究想法中的适应症组合挑选
+        fields.extend(self._specialty_fields(specialty_key, idea_text))
+
+        # 6.5 病种专属模块字段 - 病种识别命中时叠加；
+        #     与专科/适应症字段重名时由后续 _dedup_fields 保留首次出现。
+        fields.extend(disease_layer["fields"])
 
         # 7. 试验用药域 (EX) - RCT 需要
-        if study_type in ("RCT", "rct", "随机对照试验"):
+        if self._study_type_key(study_type) == "RCT":
             fields.extend(self._treatment_fields())
 
         # 8. 疗效评价域 (EFFICACY) - 根据研究类型
@@ -365,11 +555,15 @@ class ECRFDesignService:
         fields.extend(self._concomitant_med_fields())
 
         # 11. 依从性域 (COMP)
-        if study_type in ("RCT", "rct", "随机对照试验"):
+        if self._study_type_key(study_type) == "RCT":
             fields.extend(self._compliance_fields())
 
         # 12. 研究结束域
         fields.extend(self._study_completion_fields())
+
+        # 适应症组合字段可能与专科/实验室域重名，按字段名去重（保留首次出现），
+        # 否则数据字典会出现两条同名定义、表单渲染冲突。
+        fields = self._dedup_fields(fields)
 
         # 生成访视计划：随访时长由方案的随访安排决定，而非固定模板
         visits = visit_schedule or self._generate_visit_schedule(study_type, baseline.get("follow_up"))
@@ -382,7 +576,16 @@ class ECRFDesignService:
         return {
             "study_title": study_title,
             "study_type": study_type,
-            "specialty": specialty,
+            "specialty": display_specialty,
+            "specialty_key": specialty_key,
+            # 病种适配元数据：识别到的病种、置信度、采用的模块、术语与编辑核查
+            "disease_id": disease_layer["disease_id"],
+            "disease_name": disease_layer["disease_name"],
+            "disease_confidence": disease_layer["confidence"],
+            "disease_matched_alias": disease_layer["matched_alias"],
+            "disease_modules": disease_layer["modules"],
+            "terminology_codelists": disease_layer["codelists"],
+            "edit_checks": disease_layer["edit_checks"],
             "form_schema": form_schema,
             "data_dictionary": data_dictionary,
             "form_groups": form_groups,
@@ -392,8 +595,25 @@ class ECRFDesignService:
             "required_count": sum(1 for f in fields if f.get("required")),
             "visit_count": len(visits),
             "generation_method": "rule_engine",
-            "message": f"已根据 {study_type} 研究设计自动生成 eCRF，包含 {len(fields)} 个字段、{len(visits)} 个访视时点，符合 CDISC CDASH 规范",
+            "message": (
+                f"已根据 {study_type} 研究设计自动生成 eCRF"
+                + (f"（识别病种：{disease_layer['disease_name']}）" if disease_layer["disease_id"] else "")
+                + f"，包含 {len(fields)} 个字段、{len(visits)} 个访视时点，符合 CDISC CDASH 规范"
+            ),
         }
+
+    @staticmethod
+    def _dedup_fields(fields: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """按 field_name 去重，保留首次出现的定义"""
+        seen: set = set()
+        out: List[Dict[str, Any]] = []
+        for f in fields:
+            name = str(f.get("field_name", ""))
+            if name in seen:
+                continue
+            seen.add(name)
+            out.append(f)
+        return out
 
     # ------------------------------------------------------------------
     # 方案信息推导
@@ -528,7 +748,7 @@ class ECRFDesignService:
             {"field_name": "签署知情同意日期", "field_type": "date", "description": "受试者签署知情同意书日期", "required": True, "domain": "DM"},
             {"field_name": "入组日期", "field_type": "date", "description": "受试者正式入组日期", "required": True, "domain": "DM"},
         ]
-        if study_type in ("RCT", "rct", "随机对照试验"):
+        if self._study_type_key(study_type) == "RCT":
             fields.extend([
                 {"field_name": "随机化日期", "field_type": "date", "description": "随机化分配日期", "required": True, "domain": "DM"},
                 {"field_name": "随机化分组", "field_type": "select", "description": "随机化分配结果", "required": True, "options": ["试验组", "对照组"], "domain": "DM"},
@@ -588,8 +808,8 @@ class ECRFDesignService:
         ])
         return fields
 
-    def _lab_fields(self, specialty: str) -> List[Dict[str, Any]]:
-        """实验室检查 (LB 域) - 根据学科定制"""
+    def _lab_fields(self, specialty_key: Optional[str]) -> List[Dict[str, Any]]:
+        """实验室检查 (LB 域) - 根据专科键定制"""
         # 通用实验室检查
         fields = [
             {"field_name": "血红蛋白", "field_type": "number", "description": "血红蛋白", "min": 50, "max": 250, "unit": "g/L", "required": True, "domain": "LB"},
@@ -605,9 +825,8 @@ class ECRFDesignService:
             {"field_name": "eGFR", "field_type": "number", "description": "估算肾小球滤过率", "min": 5, "max": 200, "unit": "mL/min/1.73m²", "domain": "LB"},
         ]
 
-        # 按学科添加特色检查
-        specialty_lower = specialty.lower() if specialty else ""
-        if any(k in specialty_lower for k in ["心内", "心血管", "cardio"]):
+        # 按专科追加特色检查
+        if specialty_key == "CARDIOLOGY":
             fields.extend([
                 {"field_name": "总胆固醇", "field_type": "number", "description": "TC", "min": 2, "max": 15, "unit": "mmol/L", "required": True, "domain": "LB"},
                 {"field_name": "甘油三酯", "field_type": "number", "description": "TG", "min": 0.3, "max": 10, "unit": "mmol/L", "required": True, "domain": "LB"},
@@ -616,7 +835,7 @@ class ECRFDesignService:
                 {"field_name": "肌钙蛋白", "field_type": "number", "description": "cTnI", "min": 0, "max": 100, "unit": "ng/mL", "domain": "LB"},
                 {"field_name": "B型利钠肽", "field_type": "number", "description": "BNP", "min": 0, "max": 5000, "unit": "pg/mL", "domain": "LB"},
             ])
-        elif any(k in specialty_lower for k in ["内分泌", "糖尿病", "endocrine"]):
+        elif specialty_key == "ENDOCRINE":
             fields.extend([
                 {"field_name": "空腹血糖", "field_type": "number", "description": "FBG", "min": 2, "max": 30, "unit": "mmol/L", "required": True, "domain": "LB"},
                 {"field_name": "糖化血红蛋白", "field_type": "number", "description": "HbA1c", "min": 4, "max": 15, "unit": "%", "required": True, "domain": "LB"},
@@ -624,37 +843,57 @@ class ECRFDesignService:
                 {"field_name": "胰岛素", "field_type": "number", "description": "空腹胰岛素", "min": 1, "max": 100, "unit": "mIU/L", "domain": "LB"},
                 {"field_name": "C肽", "field_type": "number", "description": "空腹C肽", "min": 0.5, "max": 10, "unit": "ng/mL", "domain": "LB"},
             ])
-        elif any(k in specialty_lower for k in ["肾内", "肾脏", "nephro"]):
+        elif specialty_key == "NEPHROLOGY":
             fields.extend([
                 {"field_name": "尿蛋白", "field_type": "select", "description": "尿蛋白定性", "options": ["阴性", "微量", "1+", "2+", "3+", "4+"], "required": True, "domain": "LB"},
                 {"field_name": "尿微量白蛋白", "field_type": "number", "description": "24h尿微量白蛋白", "min": 0, "max": 5000, "unit": "mg/24h", "required": True, "domain": "LB"},
                 {"field_name": "24小时尿蛋白定量", "field_type": "number", "description": "24h尿蛋白", "min": 0, "max": 20, "unit": "g/24h", "domain": "LB"},
                 {"field_name": "血尿酸", "field_type": "number", "description": "UA", "min": 90, "max": 800, "unit": "μmol/L", "domain": "LB"},
             ])
-        elif any(k in specialty_lower for k in ["肿瘤", " oncolog"]):
+        elif specialty_key == "ONCOLOGY":
             fields.extend([
                 {"field_name": "CEA", "field_type": "number", "description": "癌胚抗原", "min": 0, "max": 1000, "unit": "ng/mL", "domain": "LB"},
                 {"field_name": "CA125", "field_type": "number", "description": "糖类抗原125", "min": 0, "max": 1000, "unit": "U/mL", "domain": "LB"},
                 {"field_name": "CA199", "field_type": "number", "description": "糖类抗原199", "min": 0, "max": 1000, "unit": "U/mL", "domain": "LB"},
                 {"field_name": "AFP", "field_type": "number", "description": "甲胎蛋白", "min": 0, "max": 1000, "unit": "ng/mL", "domain": "LB"},
             ])
-        elif any(k in specialty_lower for k in ["消化", "胃肠", "gastro"]):
+        elif specialty_key == "GASTROENTEROLOGY":
             fields.extend([
                 {"field_name": "血淀粉酶", "field_type": "number", "description": "AMY", "min": 0, "max": 1000, "unit": "U/L", "domain": "LB"},
                 {"field_name": "便潜血", "field_type": "select", "description": "FOBT", "options": ["阴性", "阳性"], "domain": "LB"},
+            ])
+        elif specialty_key == "RHEUMATOLOGY":
+            fields.extend([
+                {"field_name": "类风湿因子", "field_type": "number", "description": "RF", "min": 0, "max": 1000, "unit": "IU/mL", "domain": "LB"},
+                {"field_name": "抗CCP抗体", "field_type": "select", "description": "抗环瓜氨酸肽抗体", "options": ["阴性", "阳性"], "domain": "LB"},
+                {"field_name": "抗核抗体", "field_type": "select", "description": "ANA", "options": ["阴性", "阳性"], "domain": "LB"},
+            ])
+        elif specialty_key == "INFECTIOUS":
+            fields.extend([
+                {"field_name": "乙肝表面抗原", "field_type": "select", "description": "HBsAg", "options": ["阴性", "阳性"], "domain": "LB"},
+                {"field_name": "抗HCV抗体", "field_type": "select", "description": "丙肝抗体", "options": ["阴性", "阳性"], "domain": "LB"},
+                {"field_name": "降钙素原", "field_type": "number", "description": "PCT", "min": 0, "max": 100, "unit": "ng/mL", "domain": "LB"},
+            ])
+        elif specialty_key == "HEMATOLOGY":
+            fields.extend([
+                {"field_name": "网织红细胞计数", "field_type": "number", "description": "RET", "min": 0, "max": 20, "unit": "%", "domain": "LB"},
+                {"field_name": "铁蛋白", "field_type": "number", "description": "Ferritin", "min": 0, "max": 2000, "unit": "ng/mL", "domain": "LB"},
+                {"field_name": "叶酸", "field_type": "number", "description": "血清叶酸", "min": 0, "max": 50, "unit": "ng/mL", "domain": "LB"},
             ])
 
         fields.append({"field_name": "C反应蛋白", "field_type": "number", "description": "CRP", "min": 0, "max": 500, "unit": "mg/L", "domain": "LB"})
         fields.append({"field_name": "血沉", "field_type": "number", "description": "ESR", "min": 0, "max": 150, "unit": "mm/h", "domain": "LB"})
         return fields
 
-    def _specialty_fields(self, specialty: str, research_idea: str) -> List[Dict[str, Any]]:
-        """学科专科评价指标"""
-        specialty_lower = specialty.lower() if specialty else ""
-        idea_lower = research_idea.lower() if research_idea else ""
-        fields: List[Dict[str, Any]] = []
+    def _specialty_fields(self, specialty_key: Optional[str], idea_text: str = "") -> List[Dict[str, Any]]:
+        """学科专科评价指标
 
-        if any(k in specialty_lower for k in ["心内", "心血管"]):
+        专科分支由 ``specialty_key`` 决定（专业领域输入框或研究想法推断），
+        ``idea_text`` 再按适应症关键词补充组合指标，使「研究想法不同 →
+        字段不同」。两者都拿不到专科时回落通用占位疗效字段。
+        """
+        key = specialty_key
+        if key == "CARDIOLOGY":
             fields = [
                 {"field_name": "NYHA分级", "field_type": "select", "description": "心功能分级", "options": ["Ⅰ级", "Ⅱ级", "Ⅲ级", "Ⅳ级"], "required": True, "domain": "EFFICACY"},
                 {"field_name": "Killip分级", "field_type": "select", "description": "Killip分级", "options": ["Ⅰ级", "Ⅱ级", "Ⅲ级", "Ⅳ级"], "domain": "EFFICACY"},
@@ -662,40 +901,95 @@ class ECRFDesignService:
                 {"field_name": "左室舒张末内径", "field_type": "number", "description": "LVEDD", "min": 30, "max": 80, "unit": "mm", "domain": "EFFICACY"},
                 {"field_name": "6分钟步行距离", "field_type": "number", "description": "6MWT", "min": 0, "max": 800, "unit": "m", "domain": "EFFICACY"},
             ]
-        elif any(k in specialty_lower for k in ["内分泌", "糖尿病"]):
+        elif key == "ENDOCRINE":
             fields = [
                 {"field_name": "HbA1c达标率", "field_type": "select", "description": "HbA1c是否达标(<7%)", "options": ["达标", "未达标"], "required": True, "domain": "EFFICACY"},
                 {"field_name": "空腹血糖变化值", "field_type": "number", "description": "FBG较基线变化", "unit": "mmol/L", "domain": "EFFICACY"},
                 {"field_name": "胰岛素日剂量", "field_type": "number", "description": "每日胰岛素总量", "min": 0, "max": 200, "unit": "IU/d", "domain": "EFFICACY"},
                 {"field_name": "低血糖事件次数", "field_type": "integer", "description": "低血糖发生次数", "min": 0, "max": 100, "unit": "次", "domain": "EFFICACY"},
             ]
-        elif any(k in specialty_lower for k in ["肾内", "肾脏"]):
+        elif key == "NEPHROLOGY":
             fields = [
                 {"field_name": "eGFR变化值", "field_type": "number", "description": "eGFR较基线变化", "unit": "mL/min/1.73m²", "required": True, "domain": "EFFICACY"},
                 {"field_name": "尿蛋白转归", "field_type": "select", "description": "尿蛋白变化", "options": ["完全缓解", "部分缓解", "无效", "恶化"], "required": True, "domain": "EFFICACY"},
                 {"field_name": "血肌酐翻倍", "field_type": "select", "description": "血肌酐是否翻倍", "options": ["是", "否"], "domain": "EFFICACY"},
                 {"field_name": "终末期肾病", "field_type": "select", "description": "是否进展为ESRD", "options": ["是", "否"], "domain": "EFFICACY"},
             ]
-        elif any(k in specialty_lower for k in ["肿瘤", " oncolog"]):
+        elif key == "ONCOLOGY":
             fields = [
                 {"field_name": "客观缓解率", "field_type": "select", "description": "ORR (RECIST 1.1)", "options": ["完全缓解(CR)", "部分缓解(PR)", "疾病稳定(SD)", "疾病进展(PD)"], "required": True, "domain": "EFFICACY"},
                 {"field_name": "无进展生存期", "field_type": "number", "description": "PFS", "unit": "月", "domain": "EFFICACY"},
                 {"field_name": "总生存期", "field_type": "number", "description": "OS", "unit": "月", "domain": "EFFICACY"},
                 {"field_name": "生活质量评分", "field_type": "integer", "description": "EORTC QLQ-C30", "min": 0, "max": 100, "domain": "EFFICACY"},
             ]
-        elif any(k in specialty_lower for k in ["神经", " neuro"]):
+        elif key == "NEUROLOGY":
             fields = [
                 {"field_name": "NIHSS评分", "field_type": "integer", "description": "NIH卒中量表", "min": 0, "max": 42, "required": True, "domain": "EFFICACY"},
                 {"field_name": "mRS评分", "field_type": "integer", "description": "改良Rankin量表", "min": 0, "max": 6, "required": True, "domain": "EFFICACY"},
                 {"field_name": "GCS评分", "field_type": "integer", "description": "格拉斯哥昏迷量表", "min": 3, "max": 15, "domain": "EFFICACY"},
                 {"field_name": "MMSE评分", "field_type": "integer", "description": "简易精神状态检查", "min": 0, "max": 30, "domain": "EFFICACY"},
             ]
-        elif any(k in specialty_lower for k in ["呼吸", "respiratory"]):
+        elif key == "RESPIRATORY":
             fields = [
                 {"field_name": "FEV1", "field_type": "number", "description": "第一秒用力呼气容积", "min": 0, "max": 5, "unit": "L", "required": True, "domain": "EFFICACY"},
                 {"field_name": "FEV1/FVC", "field_type": "number", "description": "FEV1/FVC比值", "min": 20, "max": 100, "unit": "%", "domain": "EFFICACY"},
                 {"field_name": "CAT评分", "field_type": "integer", "description": "COPD评估测试", "min": 0, "max": 40, "domain": "EFFICACY"},
                 {"field_name": "mMRC分级", "field_type": "select", "description": "呼吸困难分级", "options": ["0级", "1级", "2级", "3级", "4级"], "domain": "EFFICACY"},
+            ]
+        elif key == "GASTROENTEROLOGY":
+            fields = [
+                {"field_name": "内镜下黏膜愈合", "field_type": "select", "description": "内镜下黏膜愈合情况", "options": ["愈合", "部分愈合", "未愈合"], "required": True, "domain": "EFFICACY"},
+                {"field_name": "Mayo评分", "field_type": "integer", "description": "溃疡性结肠炎Mayo评分", "min": 0, "max": 12, "domain": "EFFICACY"},
+                {"field_name": "Child-Pugh分级", "field_type": "select", "description": "肝硬化肝功能分级", "options": ["A级", "B级", "C级"], "domain": "EFFICACY"},
+                {"field_name": "腹部症状缓解", "field_type": "select", "description": "腹部症状缓解情况", "options": ["完全缓解", "部分缓解", "无缓解"], "domain": "EFFICACY"},
+            ]
+        elif key == "DERMATOLOGY":
+            fields = [
+                {"field_name": "PASI评分", "field_type": "number", "description": "银屑病面积与严重程度指数", "min": 0, "max": 72, "required": True, "domain": "EFFICACY"},
+                {"field_name": "PASI 75应答", "field_type": "select", "description": "PASI较基线改善≥75%", "options": ["是", "否"], "required": True, "domain": "EFFICACY"},
+                {"field_name": "皮损面积(BSA)", "field_type": "number", "description": "体表受累面积百分比", "min": 0, "max": 100, "unit": "%", "domain": "EFFICACY"},
+                {"field_name": "DLQI评分", "field_type": "integer", "description": "皮肤病生活质量指数", "min": 0, "max": 30, "domain": "EFFICACY"},
+                {"field_name": "瘙痒NRS评分", "field_type": "integer", "description": "瘙痒数字评分量表", "min": 0, "max": 10, "domain": "EFFICACY"},
+            ]
+        elif key == "RHEUMATOLOGY":
+            fields = [
+                {"field_name": "DAS28评分", "field_type": "number", "description": "28关节疾病活动评分", "min": 0, "max": 10, "required": True, "domain": "EFFICACY"},
+                {"field_name": "ACR20应答", "field_type": "select", "description": "ACR20改善标准", "options": ["达标", "未达标"], "required": True, "domain": "EFFICACY"},
+                {"field_name": "关节肿胀数", "field_type": "integer", "description": "28关节中肿胀关节数", "min": 0, "max": 28, "domain": "EFFICACY"},
+                {"field_name": "关节压痛数", "field_type": "integer", "description": "28关节中压痛关节数", "min": 0, "max": 28, "domain": "EFFICACY"},
+                {"field_name": "晨僵时间", "field_type": "number", "description": "晨僵持续时间", "min": 0, "max": 1440, "unit": "min", "domain": "EFFICACY"},
+            ]
+        elif key == "PSYCHIATRY":
+            fields = [
+                {"field_name": "HAMD-17评分", "field_type": "integer", "description": "汉密尔顿抑郁量表17项", "min": 0, "max": 52, "required": True, "domain": "EFFICACY"},
+                {"field_name": "HAMA评分", "field_type": "integer", "description": "汉密尔顿焦虑量表", "min": 0, "max": 56, "domain": "EFFICACY"},
+                {"field_name": "PHQ-9评分", "field_type": "integer", "description": "患者健康问卷抑郁量表", "min": 0, "max": 27, "domain": "EFFICACY"},
+                {"field_name": "CGI-S评分", "field_type": "integer", "description": "临床总体印象-严重程度", "min": 1, "max": 7, "domain": "EFFICACY"},
+            ]
+        elif key == "INFECTIOUS":
+            fields = [
+                {"field_name": "病原学转阴", "field_type": "select", "description": "病原学检测是否转阴", "options": ["是", "否", "不适用"], "required": True, "domain": "EFFICACY"},
+                {"field_name": "病毒载量", "field_type": "number", "description": "病毒核酸载量(log10)", "min": 0, "max": 12, "unit": "log10 IU/mL", "domain": "EFFICACY"},
+                {"field_name": "体温恢复正常时间", "field_type": "number", "description": "体温恢复正常所需天数", "min": 0, "max": 60, "unit": "天", "domain": "EFFICACY"},
+                {"field_name": "临床治愈", "field_type": "select", "description": "是否达到临床治愈", "options": ["是", "否"], "domain": "EFFICACY"},
+            ]
+        elif key == "HEMATOLOGY":
+            fields = [
+                {"field_name": "血红蛋白变化值", "field_type": "number", "description": "血红蛋白较基线变化", "unit": "g/L", "required": True, "domain": "EFFICACY"},
+                {"field_name": "输血次数", "field_type": "integer", "description": "研究期间输血次数", "min": 0, "max": 100, "domain": "EFFICACY"},
+                {"field_name": "血液学缓解", "field_type": "select", "description": "血液学缓解状态", "options": ["完全缓解", "部分缓解", "未缓解"], "domain": "EFFICACY"},
+            ]
+        elif key == "OPHTHALMOLOGY":
+            fields = [
+                {"field_name": "最佳矫正视力(BCVA)", "field_type": "number", "description": "ETDRS字母数", "min": 0, "max": 100, "required": True, "domain": "EFFICACY"},
+                {"field_name": "眼压", "field_type": "number", "description": "Goldmann眼压", "min": 0, "max": 60, "unit": "mmHg", "domain": "EFFICACY"},
+                {"field_name": "中央视网膜厚度", "field_type": "number", "description": "OCT中央视网膜厚度", "min": 0, "max": 1200, "unit": "μm", "domain": "EFFICACY"},
+            ]
+        elif key == "ORTHOPEDICS":
+            fields = [
+                {"field_name": "骨密度T值", "field_type": "number", "description": "腰椎骨密度T值", "min": -6, "max": 4, "required": True, "domain": "EFFICACY"},
+                {"field_name": "WOMAC评分", "field_type": "integer", "description": "骨关节炎指数", "min": 0, "max": 96, "domain": "EFFICACY"},
+                {"field_name": "VAS疼痛评分", "field_type": "integer", "description": "疼痛视觉模拟评分", "min": 0, "max": 10, "domain": "EFFICACY"},
             ]
         else:
             # 通用疗效评价占位。方案一旦给出真实终点，
@@ -708,7 +1002,98 @@ class ECRFDesignService:
                 {"field_name": "生活质量评分", "field_type": "integer", "description": "生活质量量表评分", "min": 0, "max": 100, "domain": "EFFICACY"},
             ]
 
+        return self._augment_indication_fields(fields, idea_text)
+
+    @staticmethod
+    def _augment_indication_fields(
+        fields: List[Dict[str, Any]], idea_text: str,
+    ) -> List[Dict[str, Any]]:
+        """按研究想法中的适应症关键词补充组合字段（按字段名去重）。
+
+        专业领域只给出一个专科，而研究想法可能同时涉及多个适应症；
+        这里追加适应症专属疗效指标，使字段组合随想法变化。
+        """
+        low = (idea_text or "").lower()
+        if not low:
+            return fields
+        existing = {str(f.get("field_name", "")) for f in fields}
+        for keywords, extra in _INDICATION_FIELDS:
+            if not any(k in low for k in keywords):
+                continue
+            for f in extra:
+                name = f["field_name"]
+                if name in existing:
+                    continue
+                existing.add(name)
+                fields.append(dict(f))
         return fields
+
+    @classmethod
+    def _match_specialty_key(cls, text: Optional[str]) -> Optional[str]:
+        """按关键词在文本中的首次出现位置匹配专科键；无命中返回 None。"""
+        low = (text or "").lower()
+        if not low.strip():
+            return None
+        best_key: Optional[str] = None
+        best_pos: Optional[int] = None
+        for key_name, words in _SPECIALTY_KEYWORDS.items():
+            for w in words:
+                pos = low.find(w)
+                if pos < 0:
+                    continue
+                if best_pos is None or pos < best_pos:
+                    best_pos, best_key = pos, key_name
+        return best_key
+
+    @classmethod
+    def _infer_specialty_key(
+        cls, specialty: Optional[str], idea_text: Optional[str] = None,
+    ) -> Optional[str]:
+        """推断专科键：专业领域输入框优先，未命中再由研究想法/标题推断。"""
+        return cls._match_specialty_key(specialty) or cls._match_specialty_key(idea_text)
+
+    @classmethod
+    def _display_specialty(cls, specialty: Optional[str], key: Optional[str]) -> str:
+        """专业领域为通用值时，用推断出的专科名替换展示。"""
+        name = (specialty or "").strip()
+        if key and name in _GENERIC_SPECIALTIES:
+            return _SPECIALTY_DISPLAY.get(key, name or specialty or "内科")
+        return name or (specialty or "内科")
+
+    @classmethod
+    def _extract_secondary_endpoints(cls, text: Optional[str]) -> List[str]:
+        """从研究想法/标题中抽取明示的次要终点列表；读不到返回空列表。
+
+        仅在「次要终点为/是/：…」等明示句式下取值，并在其后首个其他方案
+        要素（主要终点、样本量…）或句末处截断，避免误吞后续内容。
+        不做任何推理或补全——抠错终点比留空危害更大。
+        """
+        src = (text or "").strip()
+        if not src:
+            return []
+        # 抹平空白与换行，使 `.+` 不被行边界截断
+        flat = re.sub(r"\s+", "", src)
+        segment = ""
+        for pat in _SECONDARY_EP_PATTERNS:
+            m = re.search(pat, flat)
+            if m:
+                segment = m.group(1)
+                break
+        if not segment:
+            return []
+        # 在首个后续要素关键词处截断
+        cut = len(segment)
+        for stop in _SECONDARY_EP_STOPS:
+            pos = segment.find(stop)
+            if pos >= 0:
+                cut = min(cut, pos)
+        segment = segment[:cut]
+        out: List[str] = []
+        for part in _SECONDARY_EP_SPLIT.split(segment):
+            name = part.strip("：:。.；;，,、 ")
+            if name and name not in out:
+                out.append(name)
+        return out
 
     def _treatment_fields(self) -> List[Dict[str, Any]]:
         """试验用药 (EX 域)"""
@@ -774,6 +1159,30 @@ class ECRFDesignService:
     # ------------------------------------------------------------------
     # 访视计划生成
     # ------------------------------------------------------------------
+    @staticmethod
+    def _study_type_key(study_type: str) -> str:
+        """把研究类型归一化为内部 canonical 键。
+
+        调用方（尤其研究设计基线）常传 "interventional" / "干预性" 这类别名，
+        早期实现只比对 "RCT/队列/病例对照"，别名会全部落到"横断面调查"兜底分支，
+        导致访视计划只有 1 个时点、且访视类型与研究类型冲突。
+        此处统一归一化：干预性别名按 RCT 处理，随访结构为筛选-治疗-随访。
+        """
+        st = (study_type or "").strip().lower()
+        if any(k in st for k in (
+            "rct", "随机对照", "interventional", "intervention", "干预",
+            "experimental", "试验性", "实验性", "优效", "非劣效", "等效",
+        )):
+            return "RCT"
+        if any(k in st for k in ("cohort", "队列")):
+            return "COHORT"
+        if any(k in st for k in ("case_control", "case-control", "病例对照")):
+            return "CASE_CONTROL"
+        if any(k in st for k in ("cross_sectional", "cross-sectional", "横断面")):
+            return "CROSS_SECTIONAL"
+        # 未知类型：沿用调用层的默认语义（与研究类型默认值 RCT 保持一致）
+        return "RCT"
+
     def _generate_visit_schedule(self, study_type: str, follow_up: Optional[str] = None) -> List[Dict[str, Any]]:
         """根据研究类型自动生成访视计划
 
@@ -782,7 +1191,8 @@ class ECRFDesignService:
         无法解析时才回落到按研究类型的默认模板。
         """
         months = self._parse_follow_up_months(follow_up)
-        if study_type in ("RCT", "rct", "随机对照试验"):
+        _key = self._study_type_key(study_type)
+        if _key == "RCT":
             visits = [
                 {"visit": "V0", "name": "筛选期", "timing": "Day -14 ~ -1", "type": "screening", "procedures": ["知情同意", "入排标准核查", "人口学信息", "病史采集", "体格检查", "实验室检查", "心电图"]},
                 {"visit": "V1", "name": "基线/随机化", "timing": "Day 0", "type": "baseline", "procedures": ["随机化", "基线生命体征", "基线实验室检查", "基线疗效评价", "首次给药"]},
@@ -817,7 +1227,7 @@ class ECRFDesignService:
             visits.append({"visit": "FU", "name": "安全性随访", "timing": f"研究结束后 30 天（Month {self._fmt_month(months)} 后）",
                            "type": "follow_up", "procedures": ["安全性随访", "迟发不良事件记录"]})
             return visits
-        elif study_type in ("cohort", "队列", "队列研究"):
+        elif _key == "COHORT":
             if months is None:
                 return [
                     {"visit": "V0", "name": "基线调查", "timing": "Month 0", "type": "baseline", "procedures": ["知情同意", "问卷调查", "体格检查", "生物样本采集"]},
@@ -842,7 +1252,7 @@ class ECRFDesignService:
                 "procedures": ["终末评估", "全面体格检查", "实验室检查", "结局事件确认"],
             })
             return visits
-        elif study_type in ("case_control", "病例对照"):
+        elif _key == "CASE_CONTROL":
             return [
                 {"visit": "V0", "name": "病例/对照入组", "timing": "入组时", "type": "baseline", "procedures": ["知情同意", "诊断确认", "暴露史调查", "生物样本采集"]},
                 {"visit": "V1", "name": "资料补充", "timing": "入组后1周", "type": "follow_up", "procedures": ["补充调查", "样本检测", "数据核实"]},
@@ -959,6 +1369,9 @@ class ECRFDesignService:
                 "min": f.get("min"),
                 "max": f.get("max"),
                 "options": f.get("options"),
+                # 病种模块字段携带的受控术语引用（codelist 键 + 编码值）
+                "codelist": f.get("codelist"),
+                "codelist_values": f.get("codelist_values"),
             })
         return dd
 
@@ -975,6 +1388,13 @@ class ECRFDesignService:
             "AE": "安全性评价",
             "CM": "合并用药",
             "COMP": "依从性评估",
+            # 病种专属模块使用的域
+            "STAGING": "分期与体能状态",
+            "TUMOR": "肿瘤评估",
+            "BIOMARKER": "生物标志物",
+            "CARDIO": "心血管评估",
+            "NEURO": "神经评估",
+            "INFECT": "感染评估",
         }
         groups: Dict[str, List[Dict[str, Any]]] = {}
         for f in fields:
@@ -1047,6 +1467,7 @@ class ECRFDesignService:
         baseline: Optional[Dict[str, Any]] = None,
         sample_size_result: Optional[Dict[str, Any]] = None,
         protocol_sections: Optional[List[Dict[str, str]]] = None,
+        disease_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """使用 LLM 智能生成 eCRF"""
         baseline = baseline or {}
@@ -1055,7 +1476,7 @@ class ECRFDesignService:
         # 会描述一份与实际字段不同的表单）
         base = self._rule_generate(
             study_title, research_idea, specialty, study_type, visit_schedule,
-            baseline, sample_size_result,
+            baseline, sample_size_result, disease_id,
         )
 
         # 把方案的终点/入排/人群/随访/样本量写进 prompt，

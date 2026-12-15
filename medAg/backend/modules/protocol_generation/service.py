@@ -15,7 +15,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.config import settings
 from backend.core.llm_service import LLMService
@@ -38,13 +38,30 @@ logger = logging.getLogger(__name__)
 #
 # 预算耗尽后剩余章节直接走模板兜底，并在每章 source 字段如实标注，
 # 保证接口有界返回且不掩盖降级事实。
-PROTOCOL_TOTAL_BUDGET = 300.0
+#
+# 【2026-11 调整：300 → 900】原 300s 对 RCT 的 15 章正文严重不足：concurrency=3
+# 时每章均摊仅 300×3/15 = 60s，实测第 10 章（统计学考虑）之后必然触发
+# 「总预算耗尽，章节走兜底」，而「统计学考虑/数据管理/伦理/参考文献」正是质检最常
+# 指出跨章口径不一致的部分——尾部整章塌陷会直接制造口径矛盾。900s 对应
+# 15 章 × 均摊 180s，覆盖单章正常生成区间；仍未设上界时最坏 8100s 的挂死问题
+# 由「有界预算 + 兜底」机制保证，900s 远小于调用方（/chat 端点）超时。
+PROTOCOL_TOTAL_BUDGET = 900.0
+
+# 兜底章节补写预算（秒）。全部章节产出后，对**未由 LLM 产出**（source 为
+# fallback / budget_exhausted）的章节再补写一次——即「兜底后定点补齐」。独立于
+# 上面的总预算，避免被主预算的排序效应二次饿死；仍未补齐的章节如实保留兜底稿。
+PROTOCOL_DEGRADED_RETRY_BUDGET = 300.0
 
 # 全文设计口径生成的时间上限（秒）。这是先于全部章节的一次前置调用，
 # 过长会挤占章节生成的总预算；失败即放弃，不阻塞方案生成。
 # 取值依据：口径表是一次简短的结构化输出，正常模型 10s 内返回，
 # 40s 已足够覆盖一次跨模型故障转移。
 DESIGN_SPEC_BUDGET = 40.0
+
+# 全局数值骨架（样本量 / 各分析集例数 / 试验流程图各节点例数等）生成的时间
+# 上限（秒）。与 DESIGN_SPEC_BUDGET 同理：一次简短的结构化输出，正常 10s 内
+# 返回，40s 已足够覆盖一次跨模型故障转移。该调用同样先于全部章节，失败即放弃。
+NUMERIC_SKELETON_BUDGET = 40.0
 
 
 def _to_dict(req: Any) -> Dict[str, Any]:
@@ -110,6 +127,9 @@ class ProtocolGenerationService:
         # 研究设计基线：项目自身的分组/主要终点/人群/暴露/对照/随访。
         # 缺少它时，两条生成路径都只能输出通用教科书表述（降级渲染缺陷）。
         baseline: Dict[str, Any] = p.get("baseline") or {}
+        # 用户上传的附件正文（研究方案 / 参考文献等）。此前没有该入参，附件正文
+        # 完全不进入生成链，导致方案内容与用户上传的附件毫不相关。
+        source_material = p.get("source_material") or ""
 
         title = self._make_title(idea, study_type)
 
@@ -117,7 +137,7 @@ class ProtocolGenerationService:
         if self.llm.is_available():
             sections = await self._llm_sections(
                 idea, specialty, study_type, title, sample_size_result,
-                baseline=baseline,
+                baseline=baseline, source_material=source_material,
             )
         else:
             sections = self._template_sections(
@@ -170,6 +190,19 @@ class ProtocolGenerationService:
         elif study_type in ("CASE_CONTROL", "病例对照"):
             return f"{idea}: 一项病例对照研究方案"
         else:
+            # 真实世界 / 观察性研究：给出对应口径，避免套用「随机对照试验」的
+            # 干预性措辞（用户选择 RWE 时尤其如此）。
+            try:
+                from backend.modules.data_plan.service import is_rwe
+                _is_rwe = is_rwe(study_type)
+            except Exception:
+                _is_rwe = False
+            if _is_rwe:
+                _label = "回顾性真实世界研究" if (
+                    "回顾" in study_type
+                    or "RETROSPECTIVE" in study_type.upper()
+                ) else "真实世界研究"
+                return f"{idea}: 一项{_label}方案"
             return f"{idea}: 研究方案"
 
     # ------------------------------------------------------------------
@@ -378,6 +411,170 @@ class ProtocolGenerationService:
             "本章若不涉及某项可略过不写，但不得写出与本区块冲突的表述。"
         )
         return "\n".join(lines) + "\n"
+
+    # ------------------------------------------------------------------
+    # 全局数值骨架：在章节并行开写之前一次性确定唯一一份权威数值表
+    #
+    # 与上文「全文设计口径」同源同因，但解决的是**数值**而非**口径**：
+    # 摘要、样本量估算、随机化、统计方法、试验流程图等多个章节都会引用
+    # 样本量 / 随机化例数 / 各分析集例数 / 流程图各节点例数，而各章并发
+    # 且互不可见，必然各自设定一遍而互相矛盾；更糟的是某章漏写（如流程图
+    # 未给各节点例数）时，事后一致性校验因「无多值可投票」而完全漏检。
+    # 故在开写之前钉死唯一一份数值表，注入每一章并强制逐项引用。
+    # ------------------------------------------------------------------
+    # 数值字段 → (中文标签, 对应 chapter_writer 必填事实组名或 None)
+    _NUMERIC_SKELETON_FIELDS = (
+        ("total_sample_size", "总样本量（计划入组例数）", "总样本量"),
+        ("screening_count", "筛选例数（进入筛选期人数）", "筛选例数"),
+        ("randomized_count", "随机化例数", "随机化例数"),
+        ("itt_count", "ITT / 全分析集例数", "ITT分析集"),
+        ("pp_count", "PP / 符合方案分析集例数", "PP分析集"),
+        ("safety_count", "安全性分析集例数", "安全性分析集"),
+        ("completed_count", "完成研究例数", "完成例数"),
+        ("discontinued_count", "脱落 / 退出例数", "脱落例数"),
+        ("dropout_rate", "预计脱落率", None),
+        # 治疗时长上限与期中分析时点同属「全文唯一口径」的要素：实测一份方案
+        # 摘要把治疗时长写成「2 年，经 IDMC 裁定延长累计不超过 3 年」，而流程图
+        # 与研究流程章只写「2 年」，全文「36 个月」仅出现 1 次——正是各章并发
+        # 独立设定口径导致的漂移。故一并钉进骨架、全文强制统一引用。
+        ("treatment_duration", "研究治疗时长上限（含可否经 IDMC 延长及延长后上限）", None),
+        ("interim_analysis", "期中分析计划（时点与累计事件数/例数）", None),
+        ("alpha", "检验水准 α", "检验水准"),
+        ("power", "把握度", "把握度"),
+        ("effect_size", "预期效应量（HR/OR/RD/均值差等）", None),
+        ("primary_endpoint", "主要终点", None),
+        # 以下三项是**文字表述型**的全局口径：与数值同因——各章并发独立设定
+        # 必然漂移，且漂移后无「数值」可比对、数值一致性层抓不到。实测一份方案
+        # 摘要写「每 6 周一次」而研究流程章写「每 2-3 周一次」、分析集定义在两章
+        # 自相矛盾。故一并钉进骨架、全文强制统一引用（不参与数值投票）。
+        ("visit_frequency", "访视频率（治疗期与随访期的访视间隔，全文唯一）", None),
+        ("primary_analysis_method", "主要终点的主要分析方法"
+         "（如 Log-rank 检验 / Cox 比例风险模型）", None),
+        ("analysis_set_definition", "各分析集（ITT/FAS、PP/PPS、安全性分析集）"
+         "的定义口径（一句话，全文唯一）", None),
+    )
+
+    async def _resolve_numeric_skeleton(
+        self, idea: str, specialty: str, study_type: str, title: str,
+        sample_size_result: str = "",
+        baseline: Optional[Dict[str, Any]] = None,
+        budget: Optional[float] = None,
+    ) -> Tuple[str, List[str]]:
+        """
+        生成「全局数值骨架」区块与必填事实清单。
+
+        :return: ``(渲染文本, 必填事实组名清单)``。文本为空表示骨架未能确定
+                 （LLM 不可用 / 调用失败 / 返回不可解析），此时各章退回原行为，
+                 不阻塞方案生成；必填事实清单为空。
+        """
+        if self.llm is None or not self.llm.is_available():
+            return "", []
+
+        bl_hint = self._baseline_context(baseline or {})
+        ss_hint = ""
+        if sample_size_result:
+            ss_hint = (
+                "\n【前序样本量计算的已确定结果（必须严格对齐，不得改数）】\n"
+                f"{sample_size_result}\n"
+            )
+        prompt = (
+            "请为下面这项临床研究一次性确定**全文唯一的一份权威数值表**。"
+            "这些数值将写入方案各章（含摘要、样本量估算、随机化、统计方法、"
+            "试验流程图）的写作要求，**任何章节都不得给出不同数字**。\n\n"
+            f"研究标题：{title}\n"
+            f"研究设想：{idea}\n"
+            f"专业领域：{specialty}\n"
+            f"研究类型：{study_type}\n"
+            + (f"\n{bl_hint}" if bl_hint else "")
+            + ss_hint
+            + "\n请只输出 JSON（不要输出任何解释文字）：\n"
+            "{\n"
+            '  "total_sample_size": "总样本量（计划入组例数），整数",\n'
+            '  "screening_count": "进入筛选期的例数（≥ 总样本量），整数",\n'
+            '  "randomized_count": "随机化例数，整数；观察性研究填「不适用」",\n'
+            '  "itt_count": "ITT/全分析集例数，整数",\n'
+            '  "pp_count": "PP/符合方案分析集例数，整数",\n'
+            '  "safety_count": "安全性分析集例数，整数",\n'
+            '  "completed_count": "预计完成研究例数，整数",\n'
+            '  "discontinued_count": "预计脱落/退出例数，整数",\n'
+            '  "dropout_rate": "预计脱落率，如「15%」",\n'
+            '  "alpha": "检验水准 α，如 0.05",\n'
+            '  "power": "把握度，如 0.80",\n'
+            '  "effect_size": "预期效应量及类型，如「HR=0.75」",\n'
+            '  "treatment_duration": "研究治疗时长上限，须写明可否经 IDMC 裁定延长'
+            '及延长后累计上限，如「最长 2 年（24 个月），经 IDMC 裁定延长累计不超过 3 年（36 个月）」",\n'
+            '  "interim_analysis": "期中分析计划（时点与累计事件数/例数），'
+            '如「累计约 190 例 PFS 事件时进行；不设期中分析时填「不设期中分析」」",\n'
+            '  "primary_endpoint": "主要终点名称",\n'
+            '  "visit_frequency": "访视频率：治疗期与随访期的访视间隔各是多少'
+            '（须统一为一组数值，如「治疗期每 3 周一次，随访期每 9 周一次」）",\n'
+            '  "primary_analysis_method": "主要终点的主要分析方法'
+            '（如「Log-rank 检验（主要）与 Cox 比例风险模型（估计 HR）」）",\n'
+            '  "analysis_set_definition": "各分析集定义口径（一句话写清 ITT/FAS、'
+            'PP/PPS、安全性分析集三者各自的纳入人群，全文统一）"\n'
+            "}\n\n"
+            "要求：\n"
+            "1. 各例数之间必须自洽、可逐级推导：筛选例数 ≥ 随机化例数 ≥ "
+            "ITT 例数 ≥ PP 例数，完成例数 + 脱落例数 = 随机化例数"
+            "（观察性研究按暴露/随访口径同理推导）；\n"
+            "2. 若上文已给出样本量计算结果，total_sample_size 必须与其完全一致；\n"
+            "3. 观察性研究不涉及随机化时，randomized_count 填「不适用」；\n"
+            "4. 所有数值均为方案阶段的**设计值**（可为预设值），不得编造为"
+            "实测结果；无法确定的字段填空字符串。\n"
+            "5. 各分析集例数必须写明与上游例数的**推导关系**，不得只给一个孤立数字："
+            "PP/符合方案分析集须说明其成员系「完成研究例数中剔除重大方案违背者」，"
+            "在可能存在重大违背时应表述为「≤ 完成研究例数」；"
+            "安全性分析集须说明其成员系「随机化例数中至少接受一剂研究药物者」，"
+            "在可能存在随机化后未给药者时应表述为「≤ 随机化例数」；\n"
+            "6. 治疗时长上限与期中分析时点同属全文唯一口径："
+            "同一口径全文只允许出现一种表述，须一次写定（含 IDMC 可否延长及延长后"
+            "累计上限），不得在部分章节只写上短口径；\n"
+            "7. visit_frequency / primary_analysis_method / "
+            "analysis_set_definition 三项是**文字型全局口径**，同一条全文只允许"
+            "一种表述：例如访视间隔不得一处写「每 6 周」另一处写「每 2-3 周」，"
+            "ITT 定义不得一处写「所有随机化者」另一处写「随机化且至少接受一剂者」。\n"
+        )
+        try:
+            resp = await self.llm.generate(
+                prompt, temperature=0.2,
+                system="你是临床研究生物统计与方法学专家，精通样本量与"
+                       "各分析集例数的推导口径。",
+                budget=budget,
+            )
+        except Exception as exc:
+            logger.warning("数值骨架生成失败，各章退回独立设定: %s", exc)
+            return "", []
+
+        try:
+            from backend.core.llm_json import loads_lenient as _loads_lenient
+            parsed = _loads_lenient(resp, expect="object")
+        except Exception as exc:
+            logger.warning("数值骨架解析异常，各章退回独立设定: %s", exc)
+            return "", []
+        if not parsed:
+            logger.warning("数值骨架返回不可解析，各章退回独立设定")
+            return "", []
+
+        lines: List[str] = []
+        required: List[str] = []
+        for key, label, fact_group in self._NUMERIC_SKELETON_FIELDS:
+            val = parsed.get(key)
+            if isinstance(val, (list, tuple)):
+                text = "；".join(str(x).strip() for x in val if str(x).strip())
+            else:
+                text = str(val or "").strip()
+            if not text:
+                continue
+            lines.append(f"  · {label}：{text}")
+            if fact_group:
+                required.append(fact_group)
+        if not lines:
+            return "", []
+        lines.append(
+            "  ※ 各章凡涉及上述数值，必须原样引用，不得改写成不同数字；"
+            "试验流程图的各节点例数须与上表逐级对应。"
+        )
+        return "\n".join(lines) + "\n", required
 
     # ------------------------------------------------------------------
     # 降级渲染的基线注入
@@ -841,7 +1038,8 @@ class ProtocolGenerationService:
                               subs: List, min_words: int,
                               sample_size_result: str = "",
                               baseline: Optional[Dict[str, Any]] = None,
-                              design_spec: str = "") -> str:
+                              design_spec: str = "",
+                              source_material: str = "") -> str:
         """
         构建**单章**提示词。
 
@@ -903,6 +1101,22 @@ class ProtocolGenerationService:
         # 是分层因素/区组长度/时间窗/筛选期/设盲方式等要素的唯一来源。
         ds_block = f"\n{design_spec}" if design_spec else ""
 
+        # 附件素材：用户上传的研究方案 / 参考文献正文。此前该正文不进入生成链，
+        # 方案内容与用户上传的附件毫不相关；注入后要求优先采用其中的研究要素。
+        sm_block = ""
+        if source_material:
+            _sm = source_material[:6000]
+            if len(source_material) > 6000:
+                _sm += "\n…（附件正文过长，此处截断）"
+            sm_block = (
+                f"\n【用户上传的附件素材（本方案的事实依据，优先采用）】\n"
+                f"{_sm}\n"
+                f"※ 上述内容来自用户上传的附件：撰写时必须优先采用其中的研究人群、"
+                f"干预/暴露、对照、终点、设计、数据来源等要素，不得与之矛盾；"
+                f"附件未覆盖的信息再按专业知识补充。不要把附件原文整段照抄为方案"
+                f"正文，而应结合其要素撰写规范的方案文本。\n"
+            )
+
         return (
             f"你正在撰写一份完整研究方案中的**一个章节**。\n\n"
             f"【研究基本信息】\n"
@@ -911,7 +1125,7 @@ class ProtocolGenerationService:
             f"专业领域：{specialty}\n"
             f"研究类型：{study_type}"
             f"（{'干预性试验' if interventional else '观察性研究'}）\n"
-            f"{bl_block}{ss_block}{ds_block}{compliance_block}\n"
+            f"{bl_block}{ss_block}{ds_block}{sm_block}{compliance_block}\n"
             f"【本次只写这一章】{chapter_title}\n\n"
             f"【本章必须包含的子节（逐条展开，不得遗漏、不得合并）】\n"
             f"{subs_text}\n\n"
@@ -944,7 +1158,13 @@ class ProtocolGenerationService:
             f"须写明「该数值由申办方/研究者在方案定稿前确定，依据为……」"
             f"并完整描述其确定方法、数据来源与责任方；\n"
             f"6. 仅在表格的人名、机构名、编号、日期等登记项单元格中"
-            f"可使用【需提供】占位符；正文段落一律不得以占位符代替方法学描述；\n"
+            f"可使用【需提供】占位符；正文段落一律不得以占位符代替方法学描述；"
+            f"**严禁**输出「示例：待填写」这类字面示例占位符，也**严禁**为了"
+            f"说明填法而虚构整行「格式示例」登记记录（如修订记录表中并不存在的"
+            f"历史修订行）——登记类表格只写真实适用的行，其余单元格留空或写"
+            f"【需提供】；另，正文**严禁**出现「占位内容」「占位符」「mock」"
+            f"「模拟数据」「示例数据」「编造」「虚构」「测试数据」等质量检查用语，"
+            f"需说明某栏暂不填写时写「留空，由……据实填写并归档」；\n"
             f"7. 需要列举并列项时使用 Markdown 表格或有序列表，"
             f"表格须有表头且每行填写有意义的内容说明；\n"
             f"8. 上文所有以【】包裹的段落（如【研究基本信息】【研究设计基线】"
@@ -963,12 +1183,22 @@ class ProtocolGenerationService:
                "只用一句「各组按第 X 章执行」带过，也不得把组名简写为"
                "「试验组」「对照组」「A 组」等通称。\n"
                if bl_block else "")
+            + "11. 同一句话、同一组数字与同一段表述**严禁在同一章内重复出现**"
+              "（实测摘要曾把「研究计划筛选 462 例受试者，按 1∶1 比例随机分配"
+              "420 例」连写两遍、把期中分析时点重复叙述两遍）；完稿须自查去重，"
+              "同一信息只在一处交代。\n"
+            + "12. 试验流程图（或流程叙述）对节点的归类必须与正文对应定义"
+              "完全一致：因疾病进展而终止研究治疗**不属于**「脱落 / 退出」"
+              "（受试者仍须进入生存随访），不得把「疾病进展」列为脱落 / 退出"
+              "分支；「筛选失败」例数系设计假设，不得表述为「由筛选与随机化"
+              "例数之差直接推算」的确定例数。\n"
         )
 
     async def _llm_sections(self, idea: str, specialty: str,
                             study_type: str, title: str,
                             sample_size_result: str = "",
                             baseline: Optional[Dict[str, Any]] = None,
+                            source_material: str = "",
                             ) -> List[Dict[str, str]]:
         """
         逐章生成方案正文。
@@ -1000,11 +1230,22 @@ class ProtocolGenerationService:
             )
             _spec_elapsed = time.monotonic() - _spec_t0
 
+        # 全局数值骨架：两种研究类型都适用，同样在开写之前一次性确定，
+        # 注入每一章强制逐项引用，从源头消除「样本量/各分析集例数/流程图
+        # 各节点例数」的跨章矛盾与缺失（详见 _resolve_numeric_skeleton）。
+        _skel_t0 = time.monotonic()
+        numeric_skeleton, required_facts = await self._resolve_numeric_skeleton(
+            idea, specialty, study_type, title, sample_size_result, baseline,
+            budget=NUMERIC_SKELETON_BUDGET,
+        )
+        _skel_elapsed = time.monotonic() - _skel_t0
+
         def build_prompt(chapter_title: str, subs, min_words: int) -> str:
             return self._build_chapter_prompt(
                 idea, specialty, study_type, title,
                 chapter_title, subs, min_words, sample_size_result,
                 baseline=baseline, design_spec=design_spec,
+                source_material=source_material,
             )
 
         def min_words(chapter_title: str) -> int:
@@ -1037,10 +1278,24 @@ class ProtocolGenerationService:
                 ),
                 min_words=min_words,
                 temperature=0.2,
+                # 全局数值骨架注入每一章，强制各章统一引用同一组权威数值；
+                # required_facts 用于生成后做必填事实存在性校验。
+                numeric_skeleton=numeric_skeleton,
+                required_facts=required_facts,
                 # 显式传总预算：研究方案 RCT 大纲有 25 个一级章节，
                 # 不设上界时最坏耗时可达 8100s，HTTP 请求会挂死。
-                # 扣除口径生成已消耗的时间，使整份交付物的总预算保持不变。
-                total_budget=max(30.0, PROTOCOL_TOTAL_BUDGET - _spec_elapsed),
+                # 扣除口径与数值骨架两次前置生成已消耗的时间，
+                # 使整份交付物的总预算保持不变。
+                total_budget=max(
+                    30.0, PROTOCOL_TOTAL_BUDGET - _spec_elapsed - _skel_elapsed,
+                ),
+                # 兜底章节补写：主预算按排序天然牺牲靠后的章节，这里用独立追加
+                # 预算把「未由 LLM 产出」的章节补回来，消除尾部整章塌陷。
+                degraded_retry_budget=PROTOCOL_DEGRADED_RETRY_BUDGET,
+                # 文本级跨章口径审校：数值骨架能钉死数值，但「访视频率/分析集
+                # 定义/主要终点检验方法」等文字型口径仍可能各章漂移，故在数值
+                # 一致性层之后再启用一层 LLM 审校并定点重写。
+                text_consistency_check=True,
                 fallback=fallback,
                 id_prefix="ch",
             )

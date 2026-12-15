@@ -87,6 +87,18 @@ _FORMAT_RULES = (
     "的缩写须拼写准确。"
 )
 
+# 全局数值骨架的注入表头。调用方（如研究方案生成）在章节开写之前一次性
+# 确定唯一一份权威数值表，经 generate_by_chapter 注入每一章，从源头消除
+# 「各章并发独立设定数值」导致的前后矛盾与缺失（如流程图漏写各节点例数）。
+NUMERIC_SKELETON_HEADER = (
+    "\n\n【全局数值骨架（全文唯一权威数值，须逐项统一引用）】\n"
+    "下列数值在写各章之前已一次性确定，是全篇唯一的权威来源。各章凡涉及"
+    "这些数值（样本量、筛选/随机化例数、各分析集例数、完成/脱落例数、"
+    "检验水准、把握度等），必须原样引用，严禁另行假设或写成不同数字；"
+    "本章不涉及的可略过不写，但不得写出与之冲突的表述。\n"
+)
+
+
 # 成对的半角双引号（仅同一行内配对，避免孤立引号跨段吞掉正文）。
 # 中文交付物最终统一为全角引号“”：中文排版中双引号本就应使用全角，
 # 混用半角会同时让「显示检查」扣分与排版观感变差。
@@ -230,14 +242,19 @@ def chapter_issues(text: str, min_words: int) -> List[str]:
 # 可能被不同章节写成不同数字（实测一份 25 章研究方案中「总例数」曾出现
 # 240 与 200 并存）。
 #
-# 处理分两层：
-#   1. 生成结束后做一次确定性事实扫描（纯正则，零额外 LLM 成本）；
-#   2. 对与「多数章一致值」冲突的少数章做一次定向重写，
+# 处理分三层：
+#   1. 生成前把「全局数值骨架」注入每一章提示词（见 NUMERIC_SKELETON_HEADER），
+#      从源头消除各章各自设定数值的机会；
+#   2. 生成结束后做一次确定性事实扫描（纯正则，零额外 LLM 成本）；
+#   3. 对与「多数章一致值」冲突的少数章做一次定向重写，
 #      重写后仍不一致就保留原稿（绝不因修复而把合格正文改坏）。
 #
-# 有意只覆盖上述少数「标签—数值」型事实：宁可漏检（低灵敏度），
-# 不可误判（高特异性）。随访时长、每组例数、阶段划分等在真实方案里
-# 本就允许各章不同，不纳入比较。
+# 第 3 层的投票只覆盖 CONSISTENCY_FACT_GROUPS 中的事实（取值全文语义唯一）。
+# 「完成例数 / 脱落例数」这类可能按语境合法不同的计数不参与投票，仅用于
+# check_required_facts 的存在性校验——宁可漏检（低灵敏度），不可误判（高特异性）。
+#
+# 存在性校验与冲突校验互补：投票法只在「同一事实出现多个不同取值」时生效，
+# 某项数值各章都没写（如流程图漏写各节点例数）时根本不进入比对面，属漏检。
 #
 # 边界：纳排标准、终点定义等「文字表述型」一致性无法用正则可靠判定，
 # 本层不覆盖（需另加 LLM 审校层）。
@@ -251,6 +268,39 @@ FACT_LABEL_PATTERNS: Dict[str, str] = {
     ),
     "检验水准": r"(?:检验水准|显著性水平|α)\s*[:：=为]?\s*(0?\.\d+)",
     "把握度": r"(?:把握度|检验效能|power)\s*[:：=为]?\s*(0?\.\d+)",
+    # ——— 试验流程图各节点与主要分析集例数 ———
+    # 这些是 CONSORT 流程图与正文各章都必须对齐的全局计数（「流程图未给各
+    # 节点例数」正是历史上最常见的缺失项）。正则一律要求「节点名 + 例数」
+    # 紧邻且带例数单位（例/名/人），以免把「筛选期 14 天」这类时长、
+    # 「随机分为 2 组」这类分组数误读成例数。
+    "筛选例数": (
+        r"(?:筛[选查])(?:人数|例数|病例数|受试者数)?\s*(?:共|纳入|包含)?"
+        r"\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
+    "随机化例数": (
+        r"(?:随机化|随机分配|随机入组)(?:人数|例数|病例数|受试者数)?"
+        r"\s*(?:共|纳入|包含)?\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
+    "完成例数": (
+        r"(?:完成(?:研究|试验|随访|治疗))(?:人数|例数|病例数)?"
+        r"\s*(?:共)?\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
+    "脱落例数": (
+        r"(?:脱落|退出|失访|中止)(?:人数|例数|病例数)?"
+        r"\s*(?:共)?\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
+    "ITT分析集": (
+        r"(?:ITT|FAS|全分析集|意向性治疗(?:分析)?)\s*(?:分析集|人群|集)?"
+        r"\s*(?:共|纳入|包含)?\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
+    "PP分析集": (
+        r"(?:PP|符合方案集|符合方案人群|可评价人群)\s*(?:分析集|人群|集)?"
+        r"\s*(?:共|纳入|包含)?\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
+    "安全性分析集": (
+        r"(?:安全性分析集|安全性人群|安全集)\s*(?:共|纳入|包含)?"
+        r"\s*[:：=为]?\s*(\d{2,6})\s*(?:例|名|人)"
+    ),
 }
 
 # 同一「全局真实事实」的多种措辞 → 比较组名。
@@ -263,6 +313,16 @@ FACT_GROUPS: Dict[str, str] = {
     "检验水准": "检验水准",
     "把握度": "把握度",
 }
+
+# 参与「多值投票」冲突检测与修复的事实组白名单。
+# 只有取值在全文中语义唯一的事实才纳入：如「因不良事件脱落 12 例」与
+# 「脱落 24 例（全因）」在同一份方案里可以合法并存，若纳入投票会把合格
+# 正文改坏。白名单之外的事实（完成例数 / 脱落例数）仍参与
+# check_required_facts 的存在性校验，只是不做冲突修复。
+CONSISTENCY_FACT_GROUPS = frozenset({
+    "总样本量", "检验水准", "把握度",
+    "筛选例数", "随机化例数", "ITT分析集", "PP分析集", "安全性分析集",
+})
 
 
 def _canonical_value(raw: str) -> str:
@@ -309,6 +369,49 @@ def extract_facts(text: str) -> Dict[str, str]:
     return facts
 
 
+# ----------------------------------------------------------------------
+# 文本级跨章口径：正则投票覆盖不到的「文字表述型」一致性
+#
+# 数值层（CONSISTENCY_FACT_GROUPS）只做「标签—数值」投票，处理不了
+# 「访视频率 / 各分析集定义口径 / 主要终点检验方法」这类语义型事实：实测一份
+# 方案里摘要写「每 6 周一次」而研究流程章写「每 2-3 周一次」，或同一分析集在
+# 两章给出互相矛盾的定义。此类既无统一数值可投票，正则也判不准「是否矛盾」，
+# 故本层只做一件事——用**关键词锚点**把每个维度在各章的原文口径句摘出来，
+# 交一次 LLM 审校判定少数异值，再复用单章重写通道定点修正（见
+# generate_by_chapter 内嵌的 repair_text_inconsistency）。
+# 摘句正则刻意取「短窗口 + 关键词」，只求命中口径句、不求完整覆盖，
+# 判「是否矛盾」交给 LLM，避免正则误判。
+TEXT_FACT_PROBES: Tuple[Tuple[str, str], ...] = (
+    ("访视频率",
+     r"[^。；\n]{0,40}(?:访视|随访)[^。；\n]{0,60}?每\s*\d[^。；\n]{0,40}"),
+    ("分析集定义",
+     r"[^。；\n]{0,60}(?:ITT|FAS|全分析集|意向性治疗|符合方案集|PPS|安全性分析集)"
+     r"[^。；\n]{0,80}"),
+    ("主要终点检验方法",
+     r"[^。；\n]{0,40}(?:Log-?rank|Cox|Kaplan-?Meier)[^。；\n]{0,40}"),
+)
+
+
+def extract_text_facts(text: str) -> Dict[str, List[str]]:
+    """摘出各文本口径维度在本章出现的原文句（每维度最多 3 句，去重）。
+
+    返回值仅用于交给 LLM 审校，不参与任何确定性判定——正则摘句只保证「把相关
+    句子捞进来」，是否构成跨章矛盾由 LLM 判断。
+    """
+    out: Dict[str, List[str]] = {}
+    for dim, pat in TEXT_FACT_PROBES:
+        hits: List[str] = []
+        for m in re.finditer(pat, text or ""):
+            s = re.sub(r"\s+", " ", m.group(0)).strip()
+            if s and s not in hits:
+                hits.append(s)
+            if len(hits) >= 3:
+                break
+        if hits:
+            out[dim] = hits
+    return out
+
+
 def check_cross_chapter_consistency(
     chapters: Sequence[Dict[str, str]],
 ) -> List[Dict[str, Any]]:
@@ -326,6 +429,9 @@ def check_cross_chapter_consistency(
         cid = str(ch.get("id", ""))
         meta[cid] = {"title": ch.get("title", ""), "content": ch.get("content", "")}
         for fact, value in extract_facts(ch.get("content", "")).items():
+            # 只对「取值全文语义唯一」的事实做冲突投票（见 CONSISTENCY_FACT_GROUPS）
+            if fact not in CONSISTENCY_FACT_GROUPS:
+                continue
             seen.setdefault(fact, {}).setdefault(value, []).append(cid)
 
     conflicts: List[Dict[str, Any]] = []
@@ -360,6 +466,29 @@ def check_cross_chapter_consistency(
     return conflicts
 
 
+def check_required_facts(
+    chapters: Sequence[Dict[str, str]],
+    required: Sequence[str],
+) -> List[str]:
+    """检查「必填事实」是否在全文任一章节中出现，返回缺失清单。
+
+    与 ``check_cross_chapter_consistency`` 互补：后者靠「多值并存投票」找
+    **矛盾**，某项数值各章都没写时根本不进入比对面，正是「试验流程图未给
+    各节点例数」这类**缺失**的漏检原因。本函数按调用方给定的必填清单
+    逐项做确定性存在性校验（纯正则，零额外 LLM 成本）。
+
+    :param required: 必填事实的组名清单（取值须为 ``FACT_GROUPS`` 的组名，
+                     如「总样本量」「随机化例数」「ITT分析集」）
+    :return: 在全部章节中均未出现的必填事实组名列表（顺序同 ``required``）
+    """
+    if not required:
+        return []
+    present: set = set()
+    for ch in chapters or []:
+        present.update(extract_facts(ch.get("content", "")).keys())
+    return [fact for fact in required if fact not in present]
+
+
 def _consistency_fix_instruction(conflicts: List[Dict[str, Any]]) -> str:
     """把冲突清单渲染成「定向修订」提示词片段"""
     lines = [
@@ -375,6 +504,184 @@ def _consistency_fix_instruction(conflicts: List[Dict[str, Any]]) -> str:
         "直接输出完整的本章正文。"
     )
     return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------
+# C 层：确定性口径归一（不经 LLM）
+# ----------------------------------------------------------------------
+# 背景：A 层（提示词硬约束 + 全局数值骨架）与 B 层（整章重写）都依赖 LLM 遵守，
+# 实测仍有纯机械的一致性问题残留——「同一句在摘要里连写两遍」「治疗时长上限
+# 在摘要写了『2 年 + IDMC 延长至 36 个月』、流程图与研究流程章却只写『2 年』」。
+# 此类问题无需语义理解即可判定，故在服务端加一层确定性规则归一：
+# 零额外 LLM 成本、可预期、可单测。
+#
+# 边界：只做机械可判定的口径归一，不做语义改写；无法确定时一律不改动正文。
+
+# 相邻重复的整段/整句去重门槛：过短的重复可能是有意强调，不处理。
+_DEDUP_MIN_LEN = 12
+# 按句末标点切分，标点随前一段保留。
+_SENTENCE_TAIL = re.compile(r"(?<=[。！？；])")
+
+# 治疗时长「延长口径」的特征词：命中即认为全文已确立可延长口径。
+_TREATMENT_EXTENSION_RE = re.compile(
+    r"(?:延长|顺延)[^。；]{0,20}?(?:3|三)\s*年|"
+    r"累计不超过[^。；]{0,20}?(?:3|三)\s*年|"
+    r"36\s*个月"
+)
+# 治疗时长「短口径」句：只写了上限、未提延长（须含治疗语境，避免误伤随访时长）。
+_TREATMENT_CAP_RE = re.compile(
+    r"(?:研究治疗|治疗时长|用药时长|治疗周期|治疗期)[^。；]{0,20}?"
+    r"(?:最长|上限|不超过|持续)[^。；]{0,20}?(?:2|两)\s*年|"
+    r"(?:研究治疗|治疗时长|用药时长|治疗周期)[^。；]{0,20}?"
+    r"(?:最长|上限|不超过)[^。；]{0,12}?24\s*个月"
+)
+# 补齐口径时追加的标准句（须与 _TREATMENT_EXTENSION_RE 可识别的口径一致）。
+_TREATMENT_EXTENSION_CLAUSE = (
+    "，若经独立数据监查委员会（IDMC）依据预设标准裁定延长，"
+    "累计治疗时长不超过 3 年（36 个月）"
+)
+# 「本章是否已交代过延长规则」的宽松判据。
+#
+# 为什么必须按**整章**而非当前句判定：延长规则常写在**与上限不同的另一句**里。
+# 实测「……将治疗时长上限定为 2 年（24 个月）的选择依据是……；该上限并非固定
+# 不变，由 IDMC……裁定是否提前终止或延长，累计延长后不超过 3 年（36 个月）」——
+# 上限句在前、延长句在后，只判当前句会把延长口径**重复插入**上限句，
+# 反被质检判为「同一节点两次表述延长规则」。故只要本章已出现过延长上限数值
+# 或规则性表述，即视为已同步、不再补写。
+_TREATMENT_EXTENSION_STATED_RE = re.compile(
+    r"36\s*个月|"
+    r"(?:延长|累计)[^。；]{0,24}?(?:3|三)\s*年|"
+    r"(?:IDMC|独立数据监查委员会)[^。；]{0,24}?(?:裁定|批准|同意)[^。；]{0,12}?可?延长|"
+    r"延长治疗|延长用药|延长给药"
+)
+
+# 派生分析集：只给孤立数字、未写推导关系时补出的限定语。
+# 「名称」与数字之间可能夹着别名括号（如「符合方案集（PP）计划 399 例」）或
+# 少量衔接词，故显式容忍「可选括号别名 + 可选衔接词」，但不跨句、不跨逗号，
+# 避免把「PP 分析集的定义同 ITT，随机化共 420 例」误当成 PP 集例数。
+_PP_COUNT_RE = re.compile(
+    r"(?:符合方案(?:分析)?集|PP\s*(?:分析集|人群|集)?)"
+    r"(?:\s*[（(][^）)]{0,12}[）)])?"
+    r"\s*(?:计划|预计|共|纳入|包含|为|拟|约)?\s*[:：=]?\s*(\d+)\s*例"
+)
+_PP_HAS_QUALIFIER = re.compile(r"剔除|违背|上限|≤")
+_PP_QUALIFIER = (
+    "（该例数为计划上限，实际须剔除重大方案违背者后确定；"
+    "若不存在重大方案违背者，PP 集即等于完成研究例数）"
+)
+_SAFETY_COUNT_RE = re.compile(
+    r"(?:安全性分析集|安全性人群|安全集)"
+    r"(?:\s*[（(][^）)]{0,12}[）)])?"
+    r"\s*(?:计划|预计|共|纳入|包含|为|拟|约)?\s*[:：=]?\s*(\d+)\s*例"
+)
+_SAFETY_HAS_QUALIFIER = re.compile(r"至少(?:接受|给药|用药)|上限|≤")
+_SAFETY_QUALIFIER = (
+    "（该例数为计划上限，须为随机化例数中至少接受一剂研究药物者；"
+    "若存在随机化后未给药者，安全性分析集例数相应减少）"
+)
+_DERIVED_SET_RULES = (
+    (_PP_COUNT_RE, _PP_HAS_QUALIFIER, _PP_QUALIFIER),
+    (_SAFETY_COUNT_RE, _SAFETY_HAS_QUALIFIER, _SAFETY_QUALIFIER),
+)
+
+
+def _dedup_adjacent_repeats(text: str) -> str:
+    """删除同一章内**相邻**完全重复的整段与整句（机械冗余，非语义改写）。"""
+    if not text:
+        return text
+    blocks = re.split(r"\n\s*\n", text)
+    kept_blocks: List[str] = []
+    prev_norm: Optional[str] = None
+    for blk in blocks:
+        norm = re.sub(r"\s+", "", blk)
+        if norm and norm == prev_norm:
+            continue
+        kept_blocks.append(blk)
+        if norm:
+            prev_norm = norm
+    fixed: List[str] = []
+    for blk in kept_blocks:
+        kept_segs: List[str] = []
+        for seg in _SENTENCE_TAIL.split(blk):
+            s = seg.strip()
+            if (s and len(s) >= _DEDUP_MIN_LEN and kept_segs
+                    and s == kept_segs[-1].strip()):
+                continue
+            kept_segs.append(seg)
+        fixed.append("".join(kept_segs))
+    return "\n\n".join(fixed)
+
+
+def _sync_treatment_duration(text: str, doc_has_extension: bool) -> str:
+    """全文已确立「可经 IDMC 延长」口径时，给**通篇未提延长**的章补齐延长口径。
+
+    判定为整章级（见 _TREATMENT_EXTENSION_STATED_RE 的说明）：本章只要已交代过
+    延长上限或延长规则即视为已同步，不再补写；只对本章完全没有延长表述的情形，
+    在其治疗时长上限句后补一句标准延长口径，且每章至多补一处。
+    """
+    if not text or not doc_has_extension:
+        return text
+    if _TREATMENT_EXTENSION_STATED_RE.search(text):
+        return text
+    out: List[str] = []
+    done = False
+    for seg in _SENTENCE_TAIL.split(text):
+        if not done and seg and _TREATMENT_CAP_RE.search(seg):
+            m = re.search(r"[。；！?！]*$", seg)
+            punct = m.group(0)
+            core = seg[: len(seg) - len(punct)]
+            out.append(core + _TREATMENT_EXTENSION_CLAUSE + punct)
+            done = True
+            continue
+        out.append(seg)
+    return "".join(out)
+
+
+def _qualify_derived_counts(text: str) -> str:
+    """派生分析集（PP / 安全性）只给孤立数字时，补出推导关系限定语。"""
+    if not text:
+        return text
+    for count_re, has_qualifier, qualifier in _DERIVED_SET_RULES:
+        if not count_re.search(text):
+            continue
+        segs = _SENTENCE_TAIL.split(text)
+        for i, seg in enumerate(segs):
+            if count_re.search(seg) and not has_qualifier.search(seg):
+                segs[i] = count_re.sub(
+                    lambda m, q=qualifier: m.group(0) + q, seg, count=1,
+                )
+        text = "".join(segs)
+    return text
+
+
+def _normalize_doc_calibers(
+    results: Sequence[Dict[str, str]],
+) -> List[Dict[str, str]]:
+    """对已生成的各章做确定性口径归一（不经 LLM）。
+
+    - 相邻重复的整段/整句去重；
+    - 治疗时长口径同步（全文已可延长时，短口径句补齐延长口径）；
+    - 派生分析集（PP / 安全性）口径补全。
+
+    只处理机械可判定的口径问题，不改变章节结构与其他内容；未命中的章节原样返回。
+    """
+    doc_has_extension = any(
+        _TREATMENT_EXTENSION_RE.search(ch.get("content") or "")
+        for ch in (results or [])
+    )
+    out: List[Dict[str, str]] = []
+    for ch in results or []:
+        content = ch.get("content") or ""
+        if not content:
+            out.append(ch)
+            continue
+        new_content = _dedup_adjacent_repeats(content)
+        new_content = _sync_treatment_duration(new_content, doc_has_extension)
+        new_content = _qualify_derived_counts(new_content)
+        if new_content != content:
+            ch = {**ch, "content": new_content}
+        out.append(ch)
+    return out
 
 
 # ----------------------------------------------------------------------
@@ -444,6 +751,10 @@ async def generate_by_chapter(
     fallback: Optional[Callable[[str, List[Tuple[int, str]]], str]] = None,
     id_prefix: str = "chapter",
     consistency_check: bool = True,
+    text_consistency_check: bool = False,
+    numeric_skeleton: str = "",
+    required_facts: Sequence[str] = (),
+    degraded_retry_budget: Optional[float] = None,
 ) -> List[Dict[str, str]]:
     """
     按一级章节逐章生成正文，并对每章施加质量闸门。
@@ -464,6 +775,26 @@ async def generate_by_chapter(
                      全部重试仍失败时使用
     :param consistency_check: 是否在全部章节产出后做跨章事实一致性校验，
                               并对少数异值章做一次定向重写（默认开启）。
+    :param text_consistency_check: 是否在数值层之外再做一次**文本级**跨章口径
+                              审校（默认关闭，避免为非必要调用方增加 LLM 开销）。
+                              数值层只覆盖「标签—数值」型事实；本层用关键词锚点
+                              摘出各章的「访视频率 / 分析集定义 / 主要终点检验
+                              方法」等口径句，交一次 LLM 判定少数异值并定点重写。
+                              仅在 ``consistency_check`` 为真时生效。
+    :param numeric_skeleton: 调用方在开写之前确定的「全局数值骨架」文本
+                             （样本量/随机化例数/各分析集例数/流程图各节点
+                             例数等）。非空时注入每一章的系统提示词，强制各章
+                             统一引用，从源头消除跨章矛盾与缺失。
+    :param required_facts: 必填事实组名清单（取值须为 ``FACT_GROUPS`` 的组名），
+                           用于在生成后做确定性存在性校验，捕获「各章都没写」
+                           的**缺失**类问题（冲突校验抓不到）。缺失仅记录告警，
+                           不触发重写。
+    :param degraded_retry_budget: 兜底章节补写预算（秒）。全部章节产出后，对
+                           ``source`` 为 ``fallback`` / ``budget_exhausted``
+                           （即**未由 LLM 产出**）的章节，用这段**独立追加**预算
+                           再补写一次。总预算按发起顺序消耗，靠后的章节天然被
+                           牺牲；该追加预算独立计时，避免被同一排序效应二次饿死。
+                           传 ``None``/``0`` 表示不做补写。
     :return: [{"id", "title", "content", "source"}, ...]，顺序与大纲一致。
              ``source`` 取值：``llm``（通过质量闸门）、
              ``llm_degraded``（未过闸门但保留了最好一版）、
@@ -474,8 +805,36 @@ async def generate_by_chapter(
     if not chapters:
         return []
 
+    # 交付物「章节进度」上报：逐章生成期间向 SSE 旁路通道发出章节清单与每章状态，
+    # 供「对话内完整生成」渲染章节级进度卡片。未绑定 progress sink 时（模块端点
+    # 等非对话链路）emit_progress 是纯 no-op，既有链路零影响。
+    def _emit_progress(event: Dict[str, Any]) -> None:
+        try:
+            from backend.core.reasoning_stream import emit_progress
+            emit_progress(event)
+        except Exception:  # noqa: BLE001 - 进度上报绝不影响主生成流程
+            pass
+
+    _emit_progress({
+        "type": "plan",
+        "chapters": [
+            {"id": f"{id_prefix}{i + 1}", "title": t}
+            for i, (t, _subs) in enumerate(chapters)
+        ],
+    })
+
     # 统一追加通用输出格式要求（全角标点与引号），各交付物一致生效。
     system = f"{system}{_FORMAT_RULES}"
+    # 追加与 LoopChecker 同源的「交付物质量规约」：分章生成是长文交付物的实际
+    # 产出路径，逐章把检查判据前置，避免整篇产出后才发现问题再靠补充循环返工。
+    try:
+        from backend.core.loop_checker import DELIVERABLE_QUALITY_CHARTER
+        system = f"{system}{DELIVERABLE_QUALITY_CHARTER}"
+    except Exception:  # 判据注入失败不应阻断生成
+        pass
+    # 全局数值骨架：唯一权威数值来源，注入每一章，消除各章独立设定数值的可能。
+    if numeric_skeleton:
+        system = f"{system}{NUMERIC_SKELETON_HEADER}{numeric_skeleton}\n"
 
     sem = asyncio.Semaphore(max(1, concurrency))
     started = time.monotonic()
@@ -500,7 +859,10 @@ async def generate_by_chapter(
         title: str,
         subs: List[Tuple[int, str]],
         extra_instruction: str = "",
+        budget_fn: Optional[Callable[[], Optional[float]]] = None,
     ) -> Dict[str, str]:
+        # 预算读数：默认用整份交付物的总预算；兜底补写轮传入自己的独立预算函数。
+        check_left = budget_fn or budget_left
         mw = (min_words(title) if min_words else default_min_words) or default_min_words
         prompt = build_prompt(title, subs, mw)
         if extra_instruction:
@@ -508,17 +870,22 @@ async def generate_by_chapter(
             prompt = prompt + extra_instruction
         best_text = ""
         best_score = -1
+        _cid = f"{id_prefix}{index + 1}"
 
         async with sem:
+            # 真正开始写这一章（拿到并发额度）时上报 running，进度条反映真实并发。
+            _emit_progress({"type": "chapter", "id": _cid, "status": "running"})
             for attempt in range(max_retries + 1):
                 # 预算闸：只在「即将发起新调用」处判断，不打断已在飞的调用
-                left = budget_left()
+                left = check_left()
                 if left is not None and left <= 0:
                     if best_text:
                         break
                     logger.warning(
                         "总预算耗尽，章节走兜底: %s (预算 %.0fs)", title, total_budget,
                     )
+                    _emit_progress({"type": "chapter", "id": _cid,
+                                    "status": "failed", "source": "budget_exhausted"})
                     return bail(index, title, subs, "budget_exhausted")
 
                 cur_prompt = prompt
@@ -553,6 +920,8 @@ async def generate_by_chapter(
                 text = _clean_chapter(text, title)
                 issues = chapter_issues(text, mw)
                 if not issues:
+                    _emit_progress({"type": "chapter", "id": _cid,
+                                    "status": "done", "source": "llm"})
                     return {"id": f"{id_prefix}{index + 1}", "title": title,
                             "content": text, "source": "llm"}
                 # LLM 错误提示不是正文，绝不能被当成「最好的一版」保留下来，
@@ -571,8 +940,12 @@ async def generate_by_chapter(
                 )
 
         if best_text:
+            _emit_progress({"type": "chapter", "id": _cid,
+                            "status": "degraded", "source": "llm_degraded"})
             return {"id": f"{id_prefix}{index + 1}", "title": title,
                     "content": best_text, "source": "llm_degraded"}
+        _emit_progress({"type": "chapter", "id": _cid,
+                        "status": "failed", "source": "fallback"})
         return bail(index, title, subs, "fallback")
 
     async def repair_inconsistency(
@@ -640,14 +1013,206 @@ async def generate_by_chapter(
                     )
         return results
 
+    async def repair_text_inconsistency(
+        results: List[Dict[str, str]],
+    ) -> List[Dict[str, str]]:
+        """文本级跨章口径审校（LLM 层，**定点句子替换**）。
+
+        数值层 ``repair_inconsistency`` 只覆盖「标签—数值」型事实，
+        「访视频率 / 各分析集定义 / 主要终点检验方法」这类**文字表述型**口径
+        无法用正则投票判定。本层先用关键词锚点把各章口径句摘出，仅当某维度
+        **至少两章**都有口径句时才值得审校（单章出现无从比对）；随后一次 LLM
+        调用判定是否存在「少数异值」，并**逐字给出该章原文句中应改写的片段**，
+        在服务端做定点字符串替换。
+
+        为何是定点替换而非整章重写：整章重写为改一句话会把整章重新生成一遍，
+        实测顺带引入原稿没有的问题（中英文引号混用、混入新的占位符/编造标记），
+        且多花 200s+ 预算。定点替换只改动被判为异值的那一句，其余正文原样保留，
+        既不产生附带回归，也不占用生成预算；替换片段必须能在原文中逐字命中，
+        否则放弃该条（宁可漏改，不可改坏）。
+        """
+        # 1) 摘句：按维度聚拢各章口径句；仅保留「≥2 章都有」的维度
+        per_dim: Dict[str, Dict[str, List[str]]] = {}
+        for r in results:
+            if not r.get("content"):
+                continue
+            for dim, sents in extract_text_facts(r["content"]).items():
+                per_dim.setdefault(dim, {})[r.get("id", "")] = sents
+        targets = {d: v for d, v in per_dim.items() if len(v) >= 2}
+        if not targets:
+            return results
+        left = budget_left()
+        if left is not None and left <= 0:
+            logger.warning("总预算耗尽，跳过文本级一致性审校")
+            return results
+
+        # 2) 一次 LLM 审校：判定冲突并逐字给出应改写的原文片段
+        blocks: List[str] = []
+        for dim, ch_map in targets.items():
+            blocks.append(f"【{dim}】")
+            for cid, sents in ch_map.items():
+                blocks.append(f"  {cid}：" + " ｜ ".join(sents[:2]))
+        audit_prompt = (
+            "下面是同一份临床研究方案中，若干『全局口径』在各章出现的原文句。"
+            "同一条口径全文只允许有一种表述。请找出**跨章冲突**（某章的表述与"
+            "多数章不一致，或两章相互矛盾），并针对少数异值章给出一处定点改写：\n"
+            "- wrong：该章原文中**须逐字照抄**的句子片段（必须与上面给出的该章"
+            "原文句完全一致，可直接被字符串查找命中）；\n"
+            "- correct：把 wrong 改写成与全文统一口径一致后的句子。\n\n"
+            + "\n".join(blocks)
+            + "\n\n注意：表格/插图编号、章节序号等无关差异不算冲突；"
+            "确无冲突时不得臆造；一句话能改好的不要动整段。"
+            "只输出 JSON（不要任何解释文字）：\n"
+            '{"conflicts": [{"dimension": "维度名", "id": "章 id", '
+            '"wrong": "逐字照抄的原文片段", "correct": "改写后的片段"}]}\n'
+            '若不存在冲突，输出 {"conflicts": []}。'
+        )
+        try:
+            resp = await llm.generate(
+                audit_prompt, temperature=0.0,
+                system="你是临床研究方案的口径一致性审校专家，"
+                       "只判定跨章口径冲突并给出定点改写片段。",
+            )
+        except Exception as exc:
+            logger.warning("文本级一致性审校调用失败: %s", exc)
+            return results
+        try:
+            from backend.core.llm_json import loads_lenient as _loads_lenient
+            parsed = _loads_lenient(resp, expect="object")
+        except Exception as exc:
+            logger.warning("文本级一致性审校返回不可解析: %s", exc)
+            return results
+        conflicts = (parsed or {}).get("conflicts") or []
+        if not isinstance(conflicts, list) or not conflicts:
+            return results
+
+        pos = {f"{id_prefix}{i + 1}": i for i in range(len(chapters))}
+        fixes = 0
+        for c in conflicts:
+            if not isinstance(c, dict):
+                continue
+            if fixes >= MAX_CONSISTENCY_REPAIRS:
+                logger.warning(
+                    "文本级一致性修复已达上限 %d 次，其余异常章保留原稿", fixes,
+                )
+                break
+            dim = str(c.get("dimension") or "").strip()
+            wrong = str(c.get("wrong") or "")
+            correct = str(c.get("correct") or "")
+            idx = pos.get(str(c.get("id") or ""))
+            if idx is None or not wrong or not correct or wrong == correct:
+                continue
+            cur = results[idx]
+            # 只改 LLM 真实产出的章节：fallback / llm_degraded 本身不是合格正文。
+            if cur.get("source") != "llm":
+                continue
+            content = cur.get("content") or ""
+            if wrong not in content:
+                logger.warning(
+                    "文本级定点改写未命中原文，保留原稿: %s（%s）",
+                    cur.get("title"), wrong[:40],
+                )
+                continue
+            fixes += 1
+            results[idx] = {**cur, "content": content.replace(wrong, correct, 1)}
+            logger.warning(
+                "文本级口径已定点统一: %s（%s）", cur.get("title"), dim,
+            )
+        return results
+
     results = list(await asyncio.gather(*[
         one(i, t, subs) for i, (t, subs) in enumerate(chapters)
     ]))
 
+    # 兜底章节补写：总预算按发起顺序消耗，靠后的章节天然吃不到预算而整章走模板
+    # 兜底——而那个位置恰好是「统计学考虑/数据管理/伦理/附录」等质检最常指出跨章
+    # 口径不一致的章节。这里用一段**独立追加预算**把它们补写回来；只接受「通过
+    # 闸门」或「质量分更高」的结果，故补写只会变好、不会变坏。
+    if degraded_retry_budget and degraded_retry_budget > 0:
+        starved = [
+            i for i, r in enumerate(results)
+            if r.get("source") in ("fallback", "budget_exhausted")
+        ]
+        if starved:
+            _emit_progress({"type": "phase", "phase": "supplement"})
+            logger.warning(
+                "检测到 %d 个未由 LLM 产出的章节，启动兜底补写（追加预算 %.0fs）: %s",
+                len(starved), degraded_retry_budget,
+                "、".join(str(results[i].get("title")) for i in starved),
+            )
+            _t_retry = time.monotonic()
+
+            def retry_left() -> float:
+                return degraded_retry_budget - (time.monotonic() - _t_retry)
+
+            for i in starved:
+                if retry_left() <= 0:
+                    logger.warning("兜底补写预算耗尽，其余章节保留原稿")
+                    break
+                title, subs = chapters[i]
+                try:
+                    cand = await one(i, title, subs, budget_fn=retry_left)
+                except Exception as exc:
+                    logger.warning("兜底章节补写失败: %s (%s)", title, exc)
+                    continue
+                old_eff = measure_chapter(
+                    results[i].get("content") or ""
+                )["effective"]
+                if cand.get("source") == "llm":
+                    results[i] = cand
+                    logger.info("兜底章节补写成功: %s", title)
+                elif cand.get("content") and \
+                        measure_chapter(cand["content"])["effective"] > old_eff:
+                    results[i] = cand
+                    logger.info("兜底章节补写为更优降级稿: %s", title)
+                else:
+                    logger.warning("兜底章节补写未改善，保留原稿: %s", title)
+
     if consistency_check and len(results) > 1:
+        _emit_progress({"type": "phase", "phase": "consistency"})
         results = await repair_inconsistency(results)
+        # 文本级口径审校：数值层之后再做一层语义型一致性（访视频率/分析集
+        # 定义/主要终点检验方法等）。默认关闭，由调用方显式开启。
+        if text_consistency_check:
+            results = await repair_text_inconsistency(results)
+
+    # C 层：确定性口径归一（不经 LLM）。A/B 两层都依赖 LLM 遵守，实测仍会
+    # 残留「同一句连写两遍」「治疗时长口径只有部分章节写了延长口径」这类纯
+    # 机械问题；此类无需语义理解即可判定，故在服务端做零成本规则归一。
+    results = _normalize_doc_calibers(results)
+
+    # 必填事实存在性校验：捕获冲突校验覆盖不到的「各章都没写」类缺失
+    # （如试验流程图漏给各节点例数）。只记录告警，不触发重写——
+    # 缺失意味着全文无权威取值可比对，重写无据可依。
+    if required_facts:
+        missing = check_required_facts(results, required_facts)
+        if missing:
+            logger.warning(
+                "必填事实缺失（全文章节均未给出）: %s", "、".join(missing),
+            )
 
     return results
+
+
+# 「示例：待填写」这类字面示例占位符（可带空白/全角冒号）。
+# 仅匹配「示例：<占位词>」形态，不误伤"示例 3 的表述""参见示例"等正常用法。
+_EXAMPLE_PLACEHOLDER_RE = re.compile(
+    r"示例\s*[：:]\s*(?:待填写|待补充|待确认|待定|填写|据实填写|XXX+|×+)"
+)
+
+
+def _strip_example_placeholders(text: str) -> str:
+    """把「示例：待填写」这类**字面示例占位符**收敛为合规占位符【需提供】。
+
+    模型在「修订记录」等登记表里会自我发明一整行"格式示例"，用「示例：待填写」
+    之类的字面占位词填满各单元格（实测出现于 25 章方案的修订记录表）。这类内容
+    既不是真实登记信息，又会命中模板特征词（"待填写"）导致逻辑维度扣分。字面
+    示例占位符没有任何合法用途，故在服务端统一兜底收敛为合规占位符，保留表格
+    结构、使登记项仍清晰可辨。
+    """
+    if not text:
+        return text
+    return _EXAMPLE_PLACEHOLDER_RE.sub("【需提供】", text)
 
 
 def _clean_chapter(text: str, chapter_title: str) -> str:
@@ -694,6 +1259,9 @@ def _clean_chapter(text: str, chapter_title: str) -> str:
     t = _normalize_cn_quotes(t)
     # 术语拼写兜底：纠正 CONSORT 等指导原则缩写的近形错拼。
     t = _normalize_terms(t)
+    # 字面示例占位符兜底：模型自造的「示例：待填写」登记行收敛为【需提供】，
+    # 避免命中模板特征词（见 _strip_example_placeholders）。
+    t = _strip_example_placeholders(t)
     return t.strip()
 
 

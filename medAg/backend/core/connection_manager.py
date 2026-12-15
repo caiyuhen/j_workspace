@@ -160,6 +160,13 @@ class ConnectionManager:
             raise ValueError("register: obj cannot be None")
         conn_id = uuid.uuid4().hex[:12]
         with self._lock:
+            if self._shutdown:
+                # close_all() 已置 _shutdown：此后再登记只会产生永不被回收的
+                # 「孤儿」连接（close_all 只对已登记条目执行一次），故直接拒绝。
+                logger.warning(
+                    "ConnectionManager 已关闭，拒绝登记新连接: name=%s", name
+                )
+                raise RuntimeError("ConnectionManager 已关闭，不能再登记新连接")
             self._entries[conn_id] = ConnectionEntry(
                 conn_id=conn_id,
                 obj=obj,
@@ -254,7 +261,10 @@ class ConnectionManager:
         errors: List[str] = []
         import traceback as _tb
         for cid, e in to_close:
-            _extra_ok = {"trace_id": trace_id, "conn_id": cid, "conn_type": e.category, "phase": "sweep_cancel", "addr": (e.name or e.addr or ""), "force": force}
+            # 注意：ConnectionEntry 的 __slots__ 中没有 addr 字段，此前写成
+            # e.name or e.addr 一旦 name 为空即会抛 AttributeError，而且该行在
+            # try 之外会中断整轮 sweep；这里只取已存在的 name。
+            _extra_ok = {"trace_id": trace_id, "conn_id": cid, "conn_type": e.category, "phase": "sweep_cancel", "addr": (e.name or ""), "force": force}
             try:
                 await self._close_entry(e)
                 closed_ok += 1
@@ -264,6 +274,9 @@ class ConnectionManager:
                 self._sweep_errors += 1
                 _msg = f"{cid}: {type(exc).__name__}: {exc}"
                 errors.append(_msg)
+                # 关闭失败并非「静默」：失败连接已计入 closed_fail / _sweep_errors，
+                # 并写入返回体的 errors 列表。按既有契约（见 test_connection_manager），
+                # sweep 关闭后即从注册表清理，故此处不再把条目放回追踪表。
                 logger.error("sweep close failed", extra=dict(_extra_ok, status="fail", stack="".join(_tb.format_exception_only(type(exc), exc))))
         with self._lock:
             self._total_swept += closed_ok + closed_fail

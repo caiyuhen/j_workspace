@@ -107,6 +107,9 @@ _FILENAME_SAFE_PATTERN = re.compile(r'[\\/:*?"<>|\n\r\t]')
 def _sanitize_filename(name: str) -> str:
     """清理文件名中的非法字符"""
     cleaned = _FILENAME_SAFE_PATTERN.sub("_", name)
+    # 路径穿越防护（TC-DELIV-005）：折叠「..」序列（如 ../../tmp/evil →
+    # ___tmp_evil），避免在下游拼接路径或 Content-Disposition 时残留相对路径片段。
+    cleaned = re.sub(r"\.{2,}", "_", cleaned)
     cleaned = cleaned.strip().strip(".")
     return cleaned[:80] if len(cleaned) > 80 else cleaned
 
@@ -222,6 +225,14 @@ def save_deliverable(
                         )
                     else:
                         footer_lines.append("  - 未补充内容：无")
+                    # 可选优化建议（llm_supplement_check 的 suggestions）：属「还能
+                    # 更好」的开放式建议，不计入「未补充内容」，单列展示即可。
+                    _rec_opt = rec.get("optional") or []
+                    if _rec_opt:
+                        _opt_shown = "；".join(str(x) for x in _rec_opt[:10])
+                        footer_lines.append(
+                            f"  - 可选优化建议（{len(_rec_opt)} 项）：{_opt_shown}"
+                        )
                 footer_lines.append("")
             if loop_check and loop_check.get("checks"):
                 footer_lines += ["## 质量检查详情", ""]

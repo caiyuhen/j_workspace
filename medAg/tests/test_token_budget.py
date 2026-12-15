@@ -270,14 +270,18 @@ class TestBuildHistoryMessages:
         assert len(out) == 1
         assert estimate_tokens(out[0]["content"]) <= 50
 
-    def test_total_budget_keeps_recent_drops_older(self):
-        # 三条各约 200 tokens 的消息，总预算 150 → 只保留最近一条（截断）
+    def test_total_budget_keeps_recent_and_digests_older(self):
+        # 三条各约 200 tokens 的消息，总预算 150 → 最近一条按预算截断保留，
+        # 更早轮次不再静默丢弃，而是压缩为一条「早期对话要点」系统消息。
         pairs = [("user", f"第{i}条" + "中" * 300) for i in range(3)]
         out = att_service.build_history_messages(pairs, max_total_tokens=150)
-        assert len(out) == 1
+        assert out[0]["role"] == "system"
+        assert "早期对话要点" in out[0]["content"]
+        body = [m for m in out if m["role"] != "system"]
+        assert len(body) == 1
         # 保留的应是最近一条
-        assert "第2条" in out[0]["content"]
-        assert estimate_tokens(out[0]["content"]) <= 150
+        assert "第2条" in body[0]["content"]
+        assert estimate_tokens(body[0]["content"]) <= 150
 
     def test_order_preserved_within_budget(self):
         pairs = [("user", "第一问"), ("ai", "第一答"), ("user", "第二问")]

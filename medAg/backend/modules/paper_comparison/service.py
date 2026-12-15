@@ -89,16 +89,18 @@ class PaperComparisonService:
         papers: List[Dict[str, Any]] = p.get("papers") or []
         fields: List[str] = p.get("fields") or DEFAULT_FIELDS
 
-        if not papers:
+        if len(papers) < 2:
+            # 少于 2 篇文献无法进行多论文对比: 返回 error, 不抛异常
             return {
-                "error": "未提供待对比的论文列表",
+                "error": "多论文对比至少需要 2 篇文献",
                 "comparison_table": {"headers": [], "rows": []},
                 "summary": "",
                 "conflicts": [],
                 "consistencies": [],
-                "paper_count": 0,
+                "paper_count": len(papers),
                 "fields": fields,
-                "message": "未提供待对比的论文列表",
+                "message": "多论文对比至少需要 2 篇文献",
+                "paper_sources": [],
                 "consensus_meter": {
                     "yes": {"count": 0, "weighted_pct": 0.0, "top_examples": []},
                     "no": {"count": 0, "weighted_pct": 0.0, "top_examples": []},
@@ -183,6 +185,11 @@ class PaperComparisonService:
                 except Exception as exc2:
                     logger.warning("论文对比规则兜底证据合成失败: %s", exc2)
 
+        # 原文访问链接数据源：给前端提供每篇论文的 DOI/PMID/URL，供对比表表头
+        # 渲染「查看原文」入口（口径：DOI 优先 → PubMed/PMID 回退 → 原始 url）。
+        # 直接取自入参 paper 而非 normalized，避免把链接字段混进 _full_text 影响字段推断。
+        paper_sources = self._build_paper_sources(papers)
+
         return {
             "comparison_table": {"headers": headers, "rows": rows},
             "summary": summary,
@@ -191,6 +198,7 @@ class PaperComparisonService:
             "paper_count": len(normalized),
             "fields": fields,
             "message": f"已完成 {len(normalized)} 篇论文的对比分析",
+            "paper_sources": paper_sources,
             "consensus_meter": consensus_meter,
             "results_timeline": results_timeline,
             "position_matrix": position_matrix,
@@ -274,15 +282,41 @@ class PaperComparisonService:
         )
         no_keywords = (
             r"\b(inferior|worse|no\s+significant|not\s+significant|failed\s+to|"
-            r"negative|unfavorable|no\s+difference|similar\s+to)\b",
-            r"(劣于|无效|无显著|无统计学意义|未能|阴性结果|不劣于但不优|未达到)",
+            r"negative|unfavorable|no\s+difference|similar\s+to|"
+            # 英文否定词/否定前缀：本身即反对信号（如 "did not reduce"、"never improved"）
+            r"did\s+not|does\s+not|do\s+not|never|without|"
+            r"no\s+(?:improvement|benefit|reduction|effect|efficacy))\b",
+            r"(劣于|无效|无显著|无统计学意义|未能|阴性结果|不劣于但不优|未达到|"
+            # 中文否定前缀：与阳性词共现时整体表反对（如「未见显著改善」）
+            r"未见|未观察到|未显示|未发现|未证实|不支持)",
         )
         mixed_keywords = (
             r"\b(mixed|inconsistent|conflicting|heterogeneous)\b",
             r"(混合|不一致|矛盾|异质)",
         )
 
-        yes_hits = any(re.search(p, conclusion, re.I) for p in yes_keywords)
+        # 否定语境遮蔽：把「否定词/否定前缀 + 就近的阳性词」整体从「阳性扫描文本」
+        # 中剔除，避免「未见显著降低」「did not significantly reduce」被逐词命中
+        # 「显著/降低/significantly reduce」而误判为 YES；否定词本身已在
+        # no_keywords 中记为反对，故 yes/no/mixed 的既有判定架构不变。
+        _POS_CJK = r"(?:改善|降低|减少|获益|有效|优于|非劣效|提高|延长|缩短|显著|有统计学意义)"
+        _POS_EN = (
+            r"(?:superior|better|greater|higher|significant(?:ly)?\s+reduce|"
+            r"significant(?:ly)?\s+improve|reduce|improve|effective|beneficial|favorable)"
+        )
+        yes_scan = conclusion
+        yes_scan = re.sub(
+            r"(?:未见|未观察到|未显示|未发现|未证实|不支持)"
+            r"[^。；;，,]{0,6}?" + _POS_CJK + r"+",
+            "", yes_scan,
+        )
+        yes_scan = re.sub(
+            r"\b(?:no|not|never|without|failed\s+to|did\s+not|does\s+not|do\s+not)\b"
+            r"[^.;!?]{0,20}?" + _POS_EN,
+            "", yes_scan, flags=re.I,
+        )
+
+        yes_hits = any(re.search(p, yes_scan, re.I) for p in yes_keywords)
         no_hits = any(re.search(p, conclusion, re.I) for p in no_keywords)
         mixed_hits = any(re.search(p, conclusion, re.I) for p in mixed_keywords)
 
@@ -511,6 +545,27 @@ class PaperComparisonService:
             "year": paper.get("year", ""),
             "journal": paper.get("journal", ""),
         }
+
+    @staticmethod
+    def _build_paper_sources(papers: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+        """为对比表表头提供每篇论文的原文链接数据源。
+
+        只透出 title/doi/pmid/url（兼容 DOI/PMID/URL 大写键），供前端按
+        「DOI 优先 → PubMed/PMID 回退 → 原始 url」的口径拼装可点击入口。
+        刻意不并入 _normalize_paper：链接字段若混入 standardized dict 会进入
+        _full_text，被 _infer_* 当成正文参与字段推断，污染结果。
+        """
+        sources: List[Dict[str, str]] = []
+        for paper in papers:
+            if not isinstance(paper, dict):
+                paper = {}
+            sources.append({
+                "title": str(paper.get("title") or ""),
+                "doi": str(paper.get("doi") or paper.get("DOI") or "").strip(),
+                "pmid": str(paper.get("pmid") or paper.get("PMID") or "").strip(),
+                "url": str(paper.get("url") or paper.get("URL") or "").strip(),
+            })
+        return sources
 
     # ------------------------------------------------------------------
     # 字段推断（infer）
@@ -1006,10 +1061,23 @@ class PaperComparisonService:
             # 第一篇的标题下，冲突详情里的 paper 字段就是错值。
             directions = []
             for idx, e in enumerate(effects):
-                m = re.search(r"([-+]?\d*\.?\d+)", str(e))
-                if m:
+                es = str(e)
+                m = re.search(r"([-+]?\d*\.?\d+)", es)
+                if not m:
+                    continue
+                try:
                     val = float(m.group(1))
-                    directions.append((papers[idx].get("title", ""), val, e))
+                except (TypeError, ValueError):
+                    continue
+                # 方向判据与 _infer_position 对齐：比值型（HR/OR/RR）以 1 为界
+                # （<1 保护方向、>1 风险方向），差值型（MD/SMD 及带符号百分比）
+                # 以 0 为界。仅凭符号会把方向相反的比值（0.7 vs 1.3，皆为正）
+                # 漏判为「无冲突」。
+                if re.search(r"\b(?:aHR|aOR|HR|OR|RR)\b", es, re.I) and val > 0:
+                    direction = -1 if val < 1 else (1 if val > 1 else 0)
+                else:
+                    direction = 0 if val == 0 else (1 if val > 0 else -1)
+                directions.append((papers[idx].get("title", ""), direction, es))
             if len(directions) >= 2:
                 vals = [d[1] for d in directions]
                 if max(vals) > 0 and min(vals) < 0:

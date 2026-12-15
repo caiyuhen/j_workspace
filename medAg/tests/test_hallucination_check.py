@@ -2,13 +2,14 @@
 hallucination_check（幻觉检测）维度单元测试
 
 验证：
-  1. 6 个子检查项的检测逻辑有效性（正向命中 + 负向不误报）
-  2. 评分计算准确性（扣分累加、边界钳制到 [0,100]）
-  3. 接入评分体系后的整体行为：
+  1. hallucination_check 的 5 个子检查项检测逻辑有效性（正向命中 + 负向不误报）
+  2. reference_check（引用完整性，由原「子项 1」提升为独立维度）的检测逻辑
+  3. 评分计算准确性（扣分累加、边界钳制到 [0,100]）
+  4. 接入评分体系后的整体行为：
      - CHECK_MIN_SCORE / CRITICAL_CHECKS / CHECK_LABELS 已注册
      - 作为关键维度参与木桶封顶
-     - 不破坏现有 7 项检查的正常返回
-  4. 显式豁免场景（方法学示例/假设性设计）跳过检测
+     - 不破坏现有检查的正常返回（共 9 项）
+  5. 显式豁免场景（方法学示例/假设性设计）跳过检测
 
 全部为同步纯断言，无 DB / 网络 / LLM 依赖。
 """
@@ -100,12 +101,12 @@ class TestExemption:
 
 
 # ============================================================
-# 4. 子项 1：参考文献真实性
+# 4. 子项 1：参考文献真实性（已提升为独立维度 reference_check）
 # ============================================================
 class TestReferenceCheck:
     def test_citations_without_reference_section(self, checker: LoopChecker):
         content = "依据文献[1]和文献[2]的研究结果，本方案有效。"
-        result = checker._check_hallucination(content)
+        result = checker._check_reference(content)
         assert any("参考文献" in i for i in result["issues"])
         assert result["score"] < 100
 
@@ -115,7 +116,7 @@ class TestReferenceCheck:
             "## 参考文献\n"
             "[1] 作者. 标题. 期刊, 2023.\n"
         )
-        result = checker._check_hallucination(content)
+        result = checker._check_reference(content)
         assert any("找不到对应条目" in i for i in result["issues"])
 
     def test_citations_with_correct_refs_no_issue(self, checker: LoopChecker):
@@ -124,12 +125,12 @@ class TestReferenceCheck:
             "## 参考文献\n"
             "[1] 作者. 标题. 期刊, 2023.\n"
         )
-        result = checker._check_hallucination(content)
+        result = checker._check_reference(content)
         assert not any("参考文献" in i for i in result["issues"])
 
     def test_bad_pmid_length(self, checker: LoopChecker):
         content = "相关研究见 PMID: 12345678901（超长 PMID）。"
-        result = checker._check_hallucination(content)
+        result = checker._check_reference(content)
         assert any("PMID" in i for i in result["issues"])
 
 
@@ -278,7 +279,8 @@ class TestScoreCalculation:
         result = checker._check_hallucination(content)
         assert result["passed"] is True
         # 两个高危 -50 = 50 < 70 → not passed
-        content2 = "本药物 100% 有效。依据文献[1]。"
+        # （绝对化断言 + 越界 p 值，二者均落在 hallucination_check 内）
+        content2 = "本药物 100% 有效。两组差异有统计学意义（p=1.5）。"
         result2 = checker._check_hallucination(content2)
         assert result2["passed"] is False
         assert result2["score"] == 50.0
@@ -288,7 +290,7 @@ class TestScoreCalculation:
 # 11. 集成测试：接入 check() 主流程后的整体行为
 # ============================================================
 class TestIntegrationWithCheck:
-    def test_full_check_returns_8_checks(self, checker: LoopChecker):
+    def test_full_check_returns_9_checks(self, checker: LoopChecker):
         content = (
             "## 研究方案\n本研究为 RCT。依据《中国指南 2023》。\n"
             "总例数 N=100，试验组 50 例，对照组 50 例。\n"
@@ -302,7 +304,8 @@ class TestIntegrationWithCheck:
         ))
         names = [c["name"] for c in result["checks"]]
         assert "hallucination_check" in names
-        assert len(names) == 8
+        assert "reference_check" in names
+        assert len(names) == 9
 
     def test_hallucination_failure_blocks_overall(self, checker: LoopChecker):
         """幻觉检测作为关键维度，不达标时 overall_passed 应为 False。"""
@@ -365,7 +368,7 @@ class TestIntegrationWithCheck:
         assert result["total_score"] <= cap + 0.5  # 浮点容差
 
     def test_existing_checks_still_work(self, checker: LoopChecker):
-        """新增 hallucination_check 不破坏现有 7 项检查的返回结构。"""
+        """新增 hallucination_check / reference_check 不破坏现有检查的返回结构。"""
         content = (
             "## 研究方案\n本研究为 RCT。\n"
             "总例数 N=100，试验组 50 例，对照组 50 例。\n"
@@ -380,7 +383,7 @@ class TestIntegrationWithCheck:
         expected_names = {
             "format_check", "display_check", "logic_check",
             "quantity_check", "method_result_check", "no_mock_check",
-            "hallucination_check", "llm_supplement_check",
+            "hallucination_check", "reference_check", "llm_supplement_check",
         }
         actual_names = {c["name"] for c in result["checks"]}
         assert actual_names == expected_names

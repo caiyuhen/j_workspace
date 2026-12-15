@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.config import settings
 from backend.core.llm_service import LLMService
+from backend.modules.attachments.service import _MAGIC_HINT, _sniff_ok
 from backend.modules.literature_search.snapshot_extractor import SnapshotExtractor
 
 
@@ -229,6 +230,33 @@ class PaperReadingService:
 
         # 读取并保存文件
         content = await file.read()
+
+        # 内容与扩展名一致性校验（SEC-12）：二进制类型文件头不符则不落盘直接拒绝，
+        # 沿用本模块既有的错误约定（meta.source="error" + meta.error）。
+        suffix = Path(saved_name).suffix.lower()
+        if not _sniff_ok(suffix, content[:16]):
+            err = (
+                f"文件内容与扩展名不符（{suffix or '未知'} 应以 "
+                f"{_MAGIC_HINT.get(suffix, '对应文件头')} 开头），已拒绝保存"
+            )
+            return {
+                "meta": {
+                    "source_type": "pdf",
+                    "file_name": original,
+                    "source": "error",
+                    "error": err,
+                },
+                "extracted_text": "",
+                "extracted_text_length": 0,
+                "structured_summary": None,
+                "message": err,
+                "study_snapshot": {},
+                "has_full_text": False,
+                "export_formats": [
+                    "markdown", "bullets", "table", "lit_review_draft", "child_friendly",
+                ],
+            }
+
         with open(saved_path, "wb") as f:
             f.write(content)
         size = len(content)
