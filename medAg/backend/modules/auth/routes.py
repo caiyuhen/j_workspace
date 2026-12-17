@@ -14,13 +14,11 @@ from sqlalchemy.orm import Session
 from backend.database.connection import get_db
 from backend.database.models import Feedback, User
 from backend.modules.auth.deps import (
-    extract_token,
     get_current_user,
     get_optional_user,
     require_admin,
     require_hospital_admin,
 )
-from backend.modules.auth.security import revoke_access_token
 from backend.modules.auth.service import AuthError, get_auth_service
 
 router = APIRouter()
@@ -173,15 +171,11 @@ async def login(req: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/api/v1/auth/logout")
-async def logout(token: Optional[str] = Depends(extract_token)):
+async def logout():
     """
-    登出：把当前令牌的 jti 记入服务端吊销表，登出后该令牌立即失效。
-
-    令牌是无状态签名令牌，服务端没有会话表，故用内存吊销表补上「登出即失效」。
-    未携带令牌时幂等返回成功。
+    令牌是无状态签名令牌，服务端不维护会话表，
+    登出由前端清除本地令牌即可；此端点仅为语义完整。
     """
-    if token:
-        revoke_access_token(token)
     return {"success": True, "message": "已退出登录"}
 
 

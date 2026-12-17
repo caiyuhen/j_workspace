@@ -34,22 +34,8 @@ logger = logging.getLogger(__name__)
 _CJK_FONT = "Microsoft YaHei"
 _ASCII_FONT = "Calibri"
 
-# 链接目标：允许一级成对括号，保证含括号的 DOI（如 10.1016/s1470-2045(17)30074-8）
-# 不被首个 ")" 提前截断。
-_LINK_DEST = r"(?:[^\s()]|\([^\s()]*\))+"
-
-# 链接文字：同样允许一层成对括号（部分文献标题本身带 []，如中文/译名标题
-# "[Diabetes mellitus...]."）。否则 [[标题]](url) 这种写法无法被识别为链接。
-# 禁止跨行，避免文档中游离的 "[" 与远处 "]" 误配而吞掉大段正文。
-_LINK_LABEL = r"(?:[^\[\]\n]|\[[^\[\]\n]*\])+"
-
-# 行内链接：[文字](url)。优先于粗体/斜体匹配，保证链接文字里的 * 不被吃掉。
-_LINK_RE = re.compile(r"\[(" + _LINK_LABEL + r")\]\((" + _LINK_DEST + r")\)")
-
-# 行内格式：链接 / **粗体** / *斜体* / `代码`
-_INLINE_RE = re.compile(
-    r"(\[" + _LINK_LABEL + r"\]\(" + _LINK_DEST + r"\)|\*\*.+?\*\*|(?<!\*)\*[^*]+?\*(?!\*)|`[^`]+?`)"
-)
+# 行内格式：**粗体** / *斜体* / `代码`
+_INLINE_RE = re.compile(r"(\*\*.+?\*\*|(?<!\*)\*[^*]+?\*(?!\*)|`[^`]+?`)")
 
 # 表格分隔行，如 | :--- | ---: | :---: | --- |
 _TABLE_SEP_RE = re.compile(r"^\|(?:\s*:?-{2,}:?\s*\|)+$")
@@ -248,60 +234,6 @@ def _set_run_font(run, bold: bool = False, italic: bool = False,
         run.font.size = Pt(size_pt)
 
 
-def _add_hyperlink(paragraph, text: str, url: str, *,
-                   base_size: Optional[float] = None,
-                   ascii_font: Optional[str] = None,
-                   cjk_font: Optional[str] = None,
-                   bold: bool = False, italic: bool = False) -> None:
-    """
-    在段落中写入一个真正的 Word 超链接（w:hyperlink + 外部关系）。
-
-    字体族与字号沿用所在段落（标题 / 单元格）的既有设置，仅加下划线作为链接的
-    可感知标识，不改动字体、字号与颜色——满足「超链接仅绑定标题文本、不改变原有
-    标题样式属性」的要求。python-docx 无内置超链接 API，故在此手工构造 OOXML。
-    """
-    from docx.shared import Pt
-    from docx.oxml.ns import qn
-    from docx.oxml import OxmlElement
-    from docx.opc.constants import RELATIONSHIP_TYPE as RT
-
-    r_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
-    hyperlink = OxmlElement("w:hyperlink")
-    hyperlink.set(qn("r:id"), r_id)
-
-    run_el = OxmlElement("w:r")
-    rpr = OxmlElement("w:rPr")
-
-    if ascii_font or cjk_font:
-        rfonts = OxmlElement("w:rFonts")
-        if ascii_font:
-            rfonts.set(qn("w:ascii"), ascii_font)
-            rfonts.set(qn("w:hAnsi"), ascii_font)
-        if cjk_font:
-            rfonts.set(qn("w:eastAsia"), cjk_font)
-        rpr.append(rfonts)
-    if bold:
-        rpr.append(OxmlElement("w:b"))
-    if italic:
-        rpr.append(OxmlElement("w:i"))
-    if base_size:
-        sz = OxmlElement("w:sz")
-        sz.set(qn("w:val"), str(int(round(base_size * 2))))
-        rpr.append(sz)
-    # 下划线作为链接标识（不改变字体/字号/颜色）
-    u = OxmlElement("w:u")
-    u.set(qn("w:val"), "single")
-    rpr.append(u)
-
-    run_el.append(rpr)
-    t = OxmlElement("w:t")
-    t.set(qn("xml:space"), "preserve")
-    t.text = text
-    run_el.append(t)
-    hyperlink.append(run_el)
-    paragraph._p.append(hyperlink)
-
-
 class _DocxRenderer:
     """Markdown → DOCX 渲染器（封装模板模式与通用模式的差异）"""
 
@@ -391,14 +323,6 @@ class _DocxRenderer:
             return
         for seg in _INLINE_RE.split(text):
             if not seg:
-                continue
-            lm = _LINK_RE.fullmatch(seg)
-            if lm:
-                _add_hyperlink(
-                    paragraph, lm.group(1), lm.group(2).strip(),
-                    base_size=base_size,
-                    ascii_font=self.ascii_font, cjk_font=self.cjk_font,
-                )
                 continue
             if seg.startswith("**") and seg.endswith("**") and len(seg) > 4:
                 run = paragraph.add_run(seg[2:-2])

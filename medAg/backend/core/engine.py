@@ -99,7 +99,6 @@ class HookLoopEngine:
         model_id: Optional[str] = None,
         user_id: Optional[int] = None,
         interactive: bool = False,
-        keep_reasoning: bool = False,
     ):
         # 归属用户：显式传入优先，否则取请求上下文
         self.user_id = user_id if user_id is not None else current_user_id()
@@ -108,7 +107,7 @@ class HookLoopEngine:
             self.llm_service = llm_service
         else:
             self.llm_service = self._resolve_llm_service(
-                model_id, self.user_id, interactive, keep_reasoning
+                model_id, self.user_id, interactive
             )
         # Agent 注册表：module -> agent 实例
         self._agents: Dict[str, BaseAgent] = {}
@@ -119,16 +118,12 @@ class HookLoopEngine:
     # ============================================================
     @staticmethod
     def _resolve_llm_service(
-        model_id: Optional[str],
-        user_id: Optional[int],
-        interactive: bool = False,
-        keep_reasoning: bool = False,
+        model_id: Optional[str], user_id: Optional[int], interactive: bool = False
     ) -> LLMService:
         """根据 model_id 与当前用户解析出 LLMService 实例（强制属主隔离）。
 
         interactive=True 表示交互场景（聊天等）：若活跃模型是推理模型，
         自动改用其非推理对偶模型（见 LLMService.INTERACTIVE_MODEL_MAP）。
-        keep_reasoning=True 时保留推理模型（用于「展示思考过程」）。
         """
         from backend.core.user_models import (
             resolve_active_config,
@@ -143,9 +138,7 @@ class HookLoopEngine:
                 if config.get("provider") != "vita" and not config.get("enabled", True):
                     logger.warning("用户 %s 的模型 %s 已禁用，仍按指定使用",
                                    user_id, model_id)
-                return LLMService.from_config(
-                    config, interactive=interactive, keep_reasoning=keep_reasoning
-                )
+                return LLMService.from_config(config, interactive=interactive)
             logger.warning(
                 "用户 %s 指定的 model_id=%s 不存在或无权使用，回退其活跃模型",
                 user_id, model_id,
@@ -153,9 +146,7 @@ class HookLoopEngine:
 
         # 2) 当前用户活跃模型（无个人活跃模型时为系统内置维塔，始终可用）
         return LLMService.from_config(
-            resolve_active_config(user_id),
-            interactive=interactive,
-            keep_reasoning=keep_reasoning,
+            resolve_active_config(user_id), interactive=interactive
         )
 
     def get_active_model_info(self) -> Dict[str, Any]:
@@ -229,11 +220,11 @@ class HookLoopEngine:
         except Exception as exc:
             # Agent 执行异常时降级，保证接口可用
             logger.exception("Agent 执行异常，降级返回错误提示: %s", exc)
-            # 用户可见回复不携带异常详情：str(exc) 可能包含内部文件路径 / 凭据等
-            # 敏感信息，且 _sanitize_reply 不剥离它。异常内容已由上一行
-            # logger.exception 完整记入日志，排查不受影响。
             result = {
-                "reply": "抱歉，处理您的请求时发生异常。请稍后重试，或检查 LLM 配置。",
+                "reply": (
+                    "抱歉，处理您的请求时发生异常。请稍后重试，或检查 LLM 配置。\n"
+                    f"错误信息：{exc}"
+                ),
                 "suggestions": self._fallback_suggestions(),
                 "data": None,
                 "module": module,
@@ -289,48 +280,25 @@ class HookLoopEngine:
 
         # 流式输出正文
         if decision.get("use_llm"):
-            # 系统提示词由 Prompt 组装流水线生成（与非流式路径对齐）
-            from backend.core.prompt_assembly import PromptAssemblyPipeline, PromptContext
-
-            _skill_ctx = ""
-            _build_skill = getattr(agent, "_build_skill_context", None)
-            if callable(_build_skill):
-                try:
-                    _skill_ctx = _build_skill(message) or ""
-                except Exception as exc:
-                    logger.debug("构建技能上下文失败: %s", exc)
-            _project_ctx = (
-                agent._reasoning.get("project_context", "")
-                if hasattr(agent, "_reasoning") and agent._reasoning else ""
-            )
-            _should_qc = getattr(agent, "_should_apply_quality_charter", None)
-            _include_qc = False
-            if callable(_should_qc):
-                try:
-                    _include_qc = _should_qc(decision.get("module", module), message)
-                except Exception:
-                    pass
-            _mod = decision.get("module", module)
-            # 对话通道执行时限（秒），由入口层注入 context；用于约束推理篇幅。
-            try:
-                _reason_budget = float(
-                    (context.get("_reasoning_budget_s") or 0)
-                    if isinstance(context, dict) else 0
-                )
-            except Exception:
-                _reason_budget = 0.0
-            pipe_ctx = PromptContext(
-                module=_mod,
-                message=message,
-                include_quality_charter=_include_qc,
-                project_context=_project_ctx,
-                skill_context=_skill_ctx,
-                module_system_prompt=(
-                    decision.get("system_prompt") or knowledge.get("system_prompt", "")
-                ),
-                reasoning_budget_seconds=_reason_budget,
-            )
-            system_prompt = PromptAssemblyPipeline().build(pipe_ctx).content
+            system_prompt = decision.get("system_prompt") or knowledge.get("system_prompt", "")
+            # 注入项目上下文
+            project_ctx = agent._reasoning.get("project_context", "") if hasattr(agent, "_reasoning") and agent._reasoning else ""
+            if project_ctx:
+                system_prompt = system_prompt + project_ctx
+            # 与非流式路径（research_agent.process，见其 _enhance_system_prompt 调用）对齐：
+            # 追加技能/MCP 上下文与全局反幻觉约束。旧实现在此直接取 system_prompt，
+            # 导致流式通道拿不到任何一条全局反幻觉规则（编造文献/剂量/自身实现细节等），
+            # 与非流式通道的约束强度不一致。
+            _enhance = getattr(agent, "_enhance_system_prompt", None)
+            if callable(_enhance):
+                _skill_ctx = ""
+                _build_skill = getattr(agent, "_build_skill_context", None)
+                if callable(_build_skill):
+                    try:
+                        _skill_ctx = _build_skill(message) or ""
+                    except Exception as exc:  # 技能上下文缺失不应阻断流式生成
+                        logger.debug("构建技能上下文失败: %s", exc)
+                system_prompt = _enhance(system_prompt, _skill_ctx)
             messages = [{"role": "system", "content": system_prompt}]
             # 多轮历史注入（已经 token 压缩）
             _history = context.get("_history_messages") if isinstance(context, dict) else None

@@ -4,8 +4,7 @@
 1. 用户之间大模型设置隔离：每人只能看到/使用/增删改自己的模型，
    按他人 model_id（config_uid）解析一律落空；故障转移候选也严格限定本人。
 2. 默认提供内置「维塔大模型」：全员可见可用、免 Key、不可改删、不落库，
-   LLMService 经自定义 HTTP 协议（{prompt, use_rag, retrieval_methods}
-   + 采样参数 temperature/top_p/repetition_penalty/seed）
+   LLMService 经自定义 HTTP 协议（{prompt, use_rag, retrieval_methods}）
    访问 http://192.168.0.214:8802/clinical_trial，响应按多字段回退解析。
 
 测试自带独立内存 SQLite，不依赖 data/medag.db；维塔 HTTP 用内存假客户端
@@ -425,19 +424,12 @@ class TestVitaHttpAdapter:
             monkeypatch, [_FakeResponse({"response": "好的"})])
         svc = _vita_service()
         out = _run(svc._vita_request([{"role": "user", "content": "你好"}]))
-        # 契约：返回 (正文, 推理段)；未开启思考时推理段为空串
-        assert out == ("好的", "")
+        assert out == "好的"
         assert fake.last_url == VITA_BASE_URL
         assert fake.last_payload == {
             "prompt": "你好",
             "use_rag": True,
             "retrieval_methods": ["clinicaltrials", "pubmed"],
-            # 采样参数显式下发（否则 vLLM 通道用服务端默认温度，
-            # 各调用点的降温/可复现约束会全部落空）
-            "temperature": llm_service.MEDICAL_TEMPERATURE_CAP,
-            "top_p": llm_service.VITA_DEFAULT_TOP_P,
-            "repetition_penalty": llm_service.VITA_DEFAULT_REPETITION_PENALTY,
-            "seed": llm_service.VITA_DEFAULT_SEED,
         }
 
     def test_messages_compressed_to_single_prompt(self, monkeypatch):

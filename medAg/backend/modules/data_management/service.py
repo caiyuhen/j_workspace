@@ -236,15 +236,9 @@ class DataManagementService:
     # ------------------------------------------------------------------
     def _validate(self, study_id: str, p: Dict[str, Any]) -> Dict[str, Any]:
         store = self._get_or_create(study_id)
-        # 优先校验本次请求携带的记录（incoming records），否则回退到已上传存储。
-        # 原实现只读 store["data"]，直接以 validate 提交数据时（未先 upload）会校验 0 条，
-        # 导致所有规则统计恒为 0 —— 质控引擎形同虚设。
-        incoming = p.get("data")
-        data = incoming if isinstance(incoming, list) and incoming else store["data"]
-        # 必填字段 (可由请求指定, 否则用记录字段, 最后回退首条记录键)
-        required_fields = p.get("required_fields") or store["fields"] or (
-            list(data[0].keys()) if data else []
-        )
+        data = store["data"]
+        # 必填字段 (可由请求指定, 否则推断: 所有记录中出现过的字段)
+        required_fields = p.get("required_fields") or store["fields"]
 
         # 质控范围阈值: 显式配置 → 方案基线推导 → 全局缺省 (不再写死成人区间)
         qc = self._resolve_qc_ranges(p)
@@ -395,18 +389,7 @@ class DataManagementService:
                      idx: int, errors: List[Dict[str, Any]],
                      rule_stats: Dict[str, int]):
         v = row.get(field)
-        # 空值交由缺失值检查处理, 此处跳过
-        if v is None or v == "" or v != v:
-            return
         if not DataManagementService._is_number(v):
-            # 数值字段出现非数值内容 → 类型错误 (计入 range_check)
-            errors.append({
-                "record_index": idx,
-                "rule": "range_check",
-                "field": field,
-                "message": f"{field}={v!r} 类型错误, 无法解析为数值",
-            })
-            rule_stats["range_check"] += 1
             return
         fv = float(v)
         if fv < lo or fv > hi:

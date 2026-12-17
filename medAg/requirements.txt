@@ -31,9 +31,6 @@ requests==2.33.1
 
 # PDF 解析
 pdfplumber==0.11.9
-# 附件理解增强（见 docs/superpowers/specs/2026-11-27-attachment-understanding-design.md）
-# pypdf 作 pdfplumber 之后的兜底通道，并用于 /Encrypt 加密检测。
-pypdf==7.2.0
 # PyPDF2==3.0.1  # 开发机未安装；attachments/service.py :105 与
 #                # paper_reading/service.py :157 仅将其用作 pdfplumber 之后的
 #                # try/except 兜底，缺失时前者告警、后者置空文本，不中断功能。
@@ -57,14 +54,6 @@ matplotlib==3.10.8
 
 # 表格数据读写（study_data / attachments / statistical_analysis 的 Excel 支持）
 openpyxl==3.1.5
-# 附件理解增强：旧版 Office（OLE2）真解析与其它格式
-# xlrd 只读 .xls（2.x 仅支持 .xls，xlsx 仍由 openpyxl 负责）；
-# olefile 提取 .doc 的 WordDocument 流正文；striprtf 抽取 .rtf 纯文本；
-# python-pptx 解析 .pptx 文本/表格/备注/图片。
-xlrd==2.0.2
-olefile==0.47
-striprtf==0.0.35
-python-pptx==1.0.2
 
 # 文档生成
 jinja2==3.1.6

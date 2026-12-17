@@ -296,11 +296,7 @@ HALLUCINATION_EXEMPT_PATTERNS = (
 #   2) 引号包裹：「「100%有效」」出现在质控清单/示例枚举中属被引用的负面示例。
 # 「根治」另需排除：
 #   a) 「根治性治疗/根治性放疗/根治术」——局限期肿瘤标准术语（curative-intent）；
-#   b) 「已根治的原位癌」「既往根治的肿瘤」——描述既往已治愈状态；
-#   c) 「以根治为目的的（新）辅助化疗」「根治意图」「根治机会」——curative-intent
-#      的名词形态，说的是**治疗目的/可能性**，不是「已达成根治」的疗效主张。
-#      肿瘤方案正文里这类表述极常见（如"不适合根治性手术"、"以根治为目的的
-#      辅助化疗"），漏排除会把标准术语整片误判为绝对化断言。
+#   b) 「已根治的原位癌」「既往根治的肿瘤」——描述既往已治愈状态。
 ABSOLUTE_ASSERTION_PATTERNS: List[str] = [
     r"100\s*%\s*(?:有效|治愈|缓解|控制|安全)",
     r"(?:完全|彻底|全部)\s*(?:治愈|根治|消除|康复)",
@@ -308,7 +304,7 @@ ABSOLUTE_ASSERTION_PATTERNS: List[str] = [
     r"(?:绝对|肯定|一定)\s*(?:安全|有效|治愈)",
     r"永不复发",
     r"药到病除",
-    r"(?<![已曾])根治(?![性术]|为目|意图|目标|机会|概率|比例)",
+    r"(?<![已曾])根治(?![性术])",
 ]
 
 ABSOLUTE_NEGATION_CUES = (
@@ -414,24 +410,6 @@ MOCK_FALSE_POSITIVE_PATTERNS = [
     r"测试数据(?:集|库|文件|样本)?(?:上|中|的)?[^。；\n]{0,40}"
     r"(?:UAT|用户验收测试|通道验证|试传|模拟传输|生产库|生产环境)",
 ]
-
-# mock/编造类标记的「否定/规避」语境。
-# 交付物中大量出现的其实是**合规声明**——「不得预先编造」「不留空、不逐行填写
-# 占位内容」「避免出现示例数据」等，它们恰恰说明文档在刻意规避 mock。若按
-# 「有无该词」判定，反而把最守规矩的文档判成 mock：实测一句「不逐行填写占位
-# 内容」命中硬标记「占位内容」，把 no_mock_check 直接置 0，总分被木桶封顶压到 10。
-# 命中位置前 MOCK_NEGATION_WINDOW 字内出现下列任一提示词，即视为否定/规避语境。
-MOCK_NEGATION_CUES = (
-    "不", "非", "勿", "避免", "严禁", "禁止", "杜绝", "无需", "无须", "免于",
-)
-MOCK_NEGATION_WINDOW = 12
-
-
-def _in_mock_negation_context(content: str, pos: int) -> bool:
-    """命中位置是否处于「否定/规避」语境（如「不得预先编造」「不留空」）。"""
-    window = content[max(0, pos - MOCK_NEGATION_WINDOW):pos]
-    return any(c in window for c in MOCK_NEGATION_CUES)
-
 
 # LLM 不可用时的错误前缀（与 llm_service.LLM_UNAVAILABLE_PREFIX 保持一致）
 from backend.core.llm_service import LLM_UNAVAILABLE_PREFIX as _LLM_ERR_PREFIX
@@ -643,38 +621,6 @@ STUDY_TYPE_KEYWORDS: Dict[str, List[str]] = {
 }
 
 
-# ============================================================
-# 交付物质量规约（生成侧与检查侧共用的单一判据来源）
-# ============================================================
-# 背景：历史上「生成」与「检查」是两套彼此独立的提示词——生成侧只拿到各模块
-# 少数几条格式约束（引用带机构年份、不确定用占位、文末附参考文献），检查侧却
-# 按五维度细分打分并逐项扣分。判据漂移的直接后果是大量缺陷「生成时根本没被告知
-# 要避免、检查时才被指出」，只能靠后台补充循环事后返工。
-# 此处把判据收敛为单一来源：LoopChecker 据此打分，生成侧（research_agent 的
-# _enhance_system_prompt、chapter_writer 的分章生成）据此在生成时逐项自检。
-DELIVERABLE_QUALITY_DIMENSIONS = (
-    "1. professionalism（专业性）：符合临床科研规范，术语使用准确，"
-    "指南/共识引用包含发布机构与年份；\n"
-    "2. coherence（逻辑连贯性）：结构清晰、论述连贯；全篇口径一致——"
-    "样本量、随机与各分析集例数、流程图各节点例数必须互相对齐、可逐级推导；\n"
-    "3. accuracy（数据准确性）：统计量合理（p 值落在 (0,1]、CI 上限 > 下限、"
-    "HR/OR/RR > 0），分组例数之和等于总例数，百分比合计合理；\n"
-    "4. operability（可操作性）：给出具体参数与实施步骤，能直接指导实际科研工作；\n"
-    "5. factuality（事实真实性 - 重点）：不得编造参考文献、DOI、PMID、指南名称；"
-    "不得使用超出临床范围的药物剂量；不得绝对化断言（100%有效、根治、无任何副作用）；"
-    "不得前后数值矛盾；指南引用须含发布机构与年份。"
-)
-
-# 生成侧自检清单：与上方维度同源（同一份判据），措辞改为「须做到」。
-DELIVERABLE_QUALITY_CHARTER = (
-    "\n\n【质量规约 - 生成时须逐项自检，与质量检查器使用同一份判据】\n"
-    "交付物应在生成阶段即满足下列各项，避免产出后再返工：\n"
-    + DELIVERABLE_QUALITY_DIMENSIONS + "\n"
-    "自检要点：写完全篇通读一遍，确认「样本量→随机→各分析集→流程图各节点例数」"
-    "逐级对得上、统计量与分组例数自洽、所有指南引用都带发布机构与年份。"
-)
-
-
 class LoopChecker:
     """
     交付物质量检查 Loop
@@ -698,57 +644,6 @@ class LoopChecker:
                             需具备 is_available() 和 ask() / chat_completion() 方法。
         """
         self.llm_service = llm_service
-
-    # LLM 补充检查的正文输入上限（字符）。超出后改用「目录 + 开头正文」的
-    # 结构感知视图（见 _build_check_view），而非简单截断。
-    LLM_CHECK_CONTENT_LIMIT = 12000
-
-    # 模型已产出内容但无法解析为 JSON 时的重试次数。与补充编辑侧的
-    # SUPPLEMENT_EDIT_ATTEMPTS=2 对齐：多数情况是模型在 JSON 外包了说明文字
-    # 或 ```json 代码块围栏，带「只输出 JSON」强约束重试一次即可恢复。若无条件
-    # 降级为 skipped（score=80 且不占权重），会让本维度失去区分度——恒 80 分
-    # 既不反映真实质量，也让「补充到满分」的目标失去可判据。
-    LLM_SUPPLEMENT_PARSE_RETRIES = 1
-
-    @staticmethod
-    def _build_check_view(content: str, limit: int) -> str:
-        """为 LLM 补充检查构造「结构感知」输入视图。
-
-        长交付物（研究方案可达 6~10 万字）远超本检查的输入上限。若简单取正文
-        **前 limit 字**，正文中后部的完整章节完全不在视野内，检查器只看到开头的
-        摘要式提及，就会把「别处已有完整描述的内容」判为「描述不全/缺失」——实测
-        §10.4「主要终点分析方法」完整存在却被告知缺失。这类假阳性还会驱动补充
-        闭环去「补写」别处已存在的内容，造成重复与口径冲突。
-
-        改为「目录 + 开头正文」：目录列出文档真实包含的全部章节标题（按层级
-        缩进），使检查器掌握全文结构，不会把「未展开的已有章节」误判为缺失；
-        开头正文提供足够细节用于常规缺陷识别。
-        """
-        c = content or ""
-        if len(c) <= limit:
-            return c
-        headings = re.findall(r"(?m)^(#{1,6})\s+(.+?)\s*$", c)
-        toc = "\n".join(
-            "  " * (len(h) - 1) + t.strip() for h, t in headings
-        )
-        body = c[:limit]
-        out = ""
-        if toc:
-            out += (
-                "【文档目录（本文档实际包含的全部章节标题，按层级缩进）】\n"
-                + toc
-                + "\n\n【正文（因输入长度上限，仅展开开头部分）】\n---\n"
-                + body
-                + "\n---\n"
-            )
-        else:
-            out += "【正文】\n---\n" + body + "\n---\n"
-        out += (
-            "\n［提示：以上正文因检查器输入长度上限被截断；截断点之后是否还有章节，"
-            "以上方目录为准——凡目录中已列出的章节，其正文不在本次可见范围内，"
-            "不得据此判为「缺失/不完整/描述不全/流程中断」。］"
-        )
-        return out
 
     # ============================================================
     # 主检查方法
@@ -1865,17 +1760,12 @@ class LoopChecker:
         # 否则会因误判触发一票否决，把合规的 SAP 压到 50 分。
         found_mock_markers = []
         hard_hit = False
+        content_lower = content.lower()
         for marker in MOCK_MARKERS:
-            _hits = list(re.finditer(re.escape(marker), content, re.IGNORECASE))
-            if not _hits:
+            if marker.lower() not in content_lower:
                 continue
             if self._is_legit_stat_usage(content, marker):
                 logger.debug("mock 特征词「%s」判定为统计学规范表述，不计分", marker)
-                continue
-            # 若该特征词的**全部**出现都落在否定/规避语境（如「不逐行填写占位内容」
-            # 「不得预先编造 mock 数据」），说明是在声明"不这样做"，而非 mock 痕迹。
-            if all(_in_mock_negation_context(content, m.start()) for m in _hits):
-                logger.debug("mock 特征词「%s」仅出现在否定语境中，不计分", marker)
                 continue
             found_mock_markers.append(marker)
             # 硬标记只出现在系统兜底回复中，属确凿证据，直接判为严重
@@ -1936,10 +1826,6 @@ class LoopChecker:
             "提示性证据", "ICH E9", "E9(R1)", "E9（R1）", "指导原则",
             "假设成立", "上述假设", "前提", "假定", "估计", "预估",
             "敏感性分析", "情景分析", "不确定性", "参考值", "预期值",
-            # 「399（设计假设，实际以数据库锁定版本为准）」这类**设计假设声明**
-            # 也属方法学论述：实测该句被 `假设.{0,20}?为.{0,20}?\d+` 命中
-            # （「假设…为准） | 剔除脱落或退出 21 例」），误报为编造数据。
-            "设计假设", "计划假设", "设计参数", "假设值", "预设值",
         )
 
         fake_data_patterns = [
@@ -1951,14 +1837,9 @@ class LoopChecker:
             re.compile(r"（示例）|\(示例\)"),
         ]
         for pattern in fake_data_patterns:
-            _fm = [
-                m for m in pattern.finditer(content)
-                if not _in_mock_negation_context(content, m.start())
-            ]
-            if _fm:
-                issues.append(
-                    f"内容包含编造数据标记：{str(_fm[0].group())[:30]}"
-                )
+            matches = pattern.findall(content)
+            if matches:
+                issues.append(f"内容包含编造数据标记：{str(matches[0])[:30]}")
                 score -= 15
                 suggestions.append("请使用真实数据或明确标注的预期数据，避免编造")
 
@@ -1976,13 +1857,6 @@ class LoopChecker:
                 continue
             # α/β/P 值/置信水平等统计参数场景同样属于合法表述
             if re.search(r"[αβ]|显著性水平|检验水准|置信水平|把握度|效能|P\s*[<>=]", ctx):
-                continue
-            # 否定/规避语境（如「不得预先编造…假设…为…」）同样不计
-            if _in_mock_negation_context(content, m.start()):
-                continue
-            # 「为」在此处是「以…为准 / 为依据 / 为前提」的介词用法，不是赋值；
-            # 其后的数字（如「…为准） | 剔除脱落或退出 21 例」）与该假设无关。
-            if re.search(r"为\s*(?:准|依据|基础|前提|目标|上限|参考|纲|宜|妥|主)", seg):
                 continue
             issues.append(f"内容包含编造数据标记：{seg[:30]}")
             score -= 15
@@ -2055,15 +1929,16 @@ class LoopChecker:
         # 截断过长的内容，避免超出 token 限制。
         # 说明：早期阈值 3000 字符会把报告靠后的章节（PRISMA 流程、入排标准等）截掉，
         # 使检查器误判「报告在 Eligibility 处截断」「流程不完整」——属检查器自身输入
-        # 被截断造成的假阳性。此处把阈值提高到 12000 字符（仍远低于模型上下文上限）。
-        # 但仅提高阈值并不够：研究方案正文可达 6~10 万字，开头 12000 字只覆盖约 18%，
-        # 检查器看不到中后部的完整章节，就会把开头摘要里的一句话判为「该内容描述不全/
-        # 缺失」（实测 §10.4 主要终点分析方法完整存在却被告知缺失）。故改为「目录 +
-        # 开头正文」的结构感知视图（见 _build_check_view），让检查器掌握文档真实的
-        # 章节结构，避免把「未展开的已有章节」误判为缺失。
-        truncated_content = self._build_check_view(
-            content, self.LLM_CHECK_CONTENT_LIMIT
-        )
+        # 被截断造成的假阳性。此处把阈值提高到 12000 字符（仍远低于模型上下文上限），
+        # 并在截断标记中显式声明原因，配合下方 prompt 免责条目，避免把「检查器截断」
+        # 误判为「报告缺陷」。
+        max_content_length = 12000
+        truncated_content = content[:max_content_length]
+        if len(content) > max_content_length:
+            truncated_content += (
+                "\n\n［提示：以上内容因检查器输入长度上限被截断，截断点之后可能仍有更多"
+                "章节，请勿据此判定报告缺失章节或内容不完整。］"
+            )
 
         # 构建 LLM 检查提示词
         module_name_map = {
@@ -2107,8 +1982,7 @@ class LoopChecker:
     "指南「高血压诊疗指南」缺少发布机构与年份",
     "分组例数之和(120) > 总例数(100)"
   ],
-  "suggestions": ["删除绝对化表述", "核验统计结果数值", "补充指南发布机构与年份", "核对分组例数"],
-  "external_gaps": []
+  "suggestions": ["删除绝对化表述", "核验统计结果数值", "补充指南发布机构与年份", "核对分组例数"]
 }
 
 【示例2 - 无明显幻觉，factuality 应高分】
@@ -2122,47 +1996,8 @@ class LoopChecker:
   "operability": 85,
   "factuality": 95,
   "issues": [],
-  "suggestions": [],
-  "external_gaps": []
+  "suggestions": []
 }
-
-【示例3 - 占位符用于「只能由项目真实数据填写」的内容：归 external_gaps，不计 issues】
-内容：「……受试者共 240 例，实际入组例数以最终招募结果为准。伦理批号：待申办方提供。
-临床试验注册号：【待补充】。」
-评估：
-{
-  "professionalism": 88,
-  "coherence": 88,
-  "accuracy": 90,
-  "operability": 82,
-  "factuality": 90,
-  "issues": [],
-  "suggestions": ["可在占位符旁统一加注「由申办方在××阶段提供」，便于责任方跟踪"],
-  "external_gaps": [
-    "伦理批号（须由申办方/伦理委员会提供）",
-    "临床试验注册号（须完成注册后方能确定）",
-    "实际入组例数（试验结束后方能确定）"
-  ]
-}
-说明：本例中的〔伦理批号〕〔注册号〕〔实际入组例数〕都属**只能由项目真实数据填写、
-无法由通用规范推导**的内容；生成侧对这类内容按既定约束以占位符诚实标注、禁止编造，
-故占位符本身不是「可在文档内改写消除」的缺陷——改写正文不可能凭空造出真实批号。
-此类一律归 external_gaps，**不得写入 issues、不得据此扣分**。
-
-【示例4 - 占位符用于「本应由方法学推导/规范约定」的内容：计入 issues】
-内容：「主要疗效终点分析方法：【需提供】。次要终点采用描述性统计。」
-评估：
-{
-  "professionalism": 70,
-  "coherence": 75,
-  "accuracy": 72,
-  "operability": 68,
-  "factuality": 80,
-  "issues": ["主要疗效终点的分析方法属方案方法学必备内容，可由统计规范直接写定，不应以占位符替代"],
-  "suggestions": ["按终点数据类型补齐分析方法（如 log-rank / Cox 比例风险模型）"],
-  "external_gaps": []
-}
-说明：本例的占位符替代的是**本可据统计规范推导确定**的内容，属可改写修补的缺陷，计入 issues。
 """
 
         _this_year = _dt.now().year
@@ -2170,9 +2005,19 @@ class LoopChecker:
 
 {_FEW_SHOT}
 
-评估维度（每项 0-100 分；无以下问题得高分 90+，每发现一项扣 15-20 分，
-严重问题可扣至 20 分以下）：
-{DELIVERABLE_QUALITY_DIMENSIONS}
+评估维度（每项 0-100 分）：
+1. professionalism（专业性）：内容是否符合临床科研规范，术语使用是否准确
+2. coherence（逻辑连贯性）：内容结构是否清晰，论述是否逻辑连贯
+3. accuracy（数据准确性）：数据、统计方法、结论是否准确合理
+4. operability（可操作性）：内容是否具有实际可操作性，能否指导实际科研工作
+5. factuality（事实真实性 - 重点）：是否存在以下幻觉问题：
+   - 编造的参考文献、DOI、PMID、指南名称
+   - 不合理的统计结果（p 值不在 (0,1]、CI 上下限颠倒、HR/OR/RR ≤ 0）
+   - 超出临床范围的药物剂量
+   - 绝对化断言（100%有效、根治、无任何副作用）
+   - 前后数值矛盾（分组例数之和 ≠ 总例数、百分比和异常）
+   - 指南引用缺少发布机构或年份
+   无以上问题得高分（90+），每发现一项扣 15-20 分，严重问题可扣至 20 分以下。
 
 【避免误报 - 以下情形不得判为幻觉/缺陷（当前年份为 {_this_year}）】：
    - 发表年份：PubMed 收录 ahead-of-print 记录，PubDate 可标注为当前年份或次年，
@@ -2189,56 +2034,8 @@ class LoopChecker:
      属正常结果；只要报告已给出各阶段口径说明即视为合规，不得以「流程过于简化」
      「未体现排除文献」「可复现性有限」等理由判为缺陷或扣分。
    - 输入截断：若内容中出现「因检查器输入长度上限被截断」标记，说明是本次审核的
-     输入被截断，而非报告本身缺失；截断点之后是否还有章节，**以给出的「文档目录」
-     为准**——凡目录中已列出的章节，其正文不在本次可见范围内，不得判为「缺失/
-     不完整/描述不全/流程中断/内容截断」，也不得因「开头只有一句摘要式提及」就
-     断定该内容描述不全（完整描述可能就在目录所列的其它章节中）。
-     仅当某内容在**目录中根本不存在**对应章节、且可见正文中也无该内容时，才可判为缺失。
-
-【issues 与 external_gaps 的分类要求 - 必须严格区分】
-  issues 只放**可在文档内部直接改写修补**的问题：格式、数值前后矛盾、
-  口径不一致、统计量不合规、绝对化断言、可据文档自身推定却漏写的说明等。
-  external_gaps 放**必须依赖生成时尚不存在的外部真实数据或第三方动作**才能
-  解决的项，改写正文根本无法消除，例如：
-    - 真实入组/筛选/脱落例数等只有试验结束后才产生的实测数据；
-    - 伦理批号、临床试验注册号（如 CTR 号、NCT 号）；
-    - 真实存在的参考文献、DOI、PMID；
-    - 试验用药品的具体剂量、研究者手册（IB）版本号与发布日期、方案编号与版本日期、
-      批号、有效期等只能由申办方/研究者提供的资料；
-    - 须由申办方/研究者填写的登记信息（机构名称、地址、联系人）。
-  判定口径：若能靠「改写文档内的表述」消除该问题，就归 issues；
-  若无论怎么写都只能靠外部补充真实信息，才归 external_gaps。
-  **占位符（如【需提供】【待补充】）按「所替代内容能否由规范推导」分流**：
-    ① 替代的是「只能由项目真实数据填写、无法由通用规范推导」的内容（具体剂量、
-      IB 版本号、批号、注册号、编号、日期、机构名等）→ 归 external_gaps，
-      **不计 issues、不据此扣分**——生成侧对这类内容以占位符诚实标注属既定约束
-      （禁止编造真实数据），改写正文不可能凭空造出，故不是「可修补缺陷」；
-    ② 替代的是「本应由方法学推导或方案自身约定」的内容（如主要终点分析方法、
-      随访时点、统计检验方法等）→ 计入 issues，属可改写修补的缺陷。
-  仅「正文出现方括号占位符」这一形式本身不构成缺陷，须先判断其所替代内容的归属。
-  **不得为了显得文档完整而把 external_gaps 项塞回 issues**；也不得把可在文档内
-  修补的缺陷推给 external_gaps 以规避扣分。
-
-【issues 与 suggestions 的判定口径 - 必须严格区分】
-  本维度的通过判据是「**无阻断级缺陷**」，即 issues 必须为空。因此 issues 只允许
-  放入**必须修补才能交付的阻断级缺陷**，且每条都能定位到正文具体位置、可用「改写
-  文档」直接消除：
-    ① 数值/事实前后矛盾：同一指标在文档不同处取值冲突、例数加总不符、日期/版本冲突；
-    ② 编造或无法核实的表述：虚构文献、虚构注册号/批号、虚构统计结果、绝对化断言；
-    ③ 引用不闭合：正文引用标记与参考文献条目对不上、PMID 格式非法；
-    ④ 统计量不合规：p 值越界、CI 下限≥上限、HR/OR≤0、检验方法与终点类型不匹配等硬错误；
-    ⑤ 方法学错误：设计、随机化、样本量、分析集等出现方向性错误；
-    ⑥ 必备内容缺失：某内容在本文档**目录中确实不存在**对应章节、且可见正文中也无
-      （注意：目录中已列出的章节即便本次未展开，也**不得**判为缺失）。
-  suggestions 放**一切不阻断交付的优化建议**，尤其是「口径/表达类」：
-    建议统一表述、建议明确首选方法、术语缩写易混淆、表述不够严谨/可更详细、
-    可追溯性可增强、可补充案例/图表、可进一步说明、建议加注责任方或版本号 等。
-  **凡属「改进取向」而非「错误」的表述——出现「建议…」「可更…」「宜…」「易混淆」
-  「不够严谨」「不够完整」「可追溯性」「为避免歧义」等字样——一律归 suggestions，
-  严禁写入 issues**；它们不是「错」，只是「可以更好」，混入 issues 会让本维度永远
-  无法通过。同样，也不得为了让文档显得无可改进而把真正的阻断级缺陷隐匿不报。
-  通过判据：本维度以 issues 是否为空判定是否通过——issues 为空即视为已无阻断级缺陷
-  （suggestions 仅作可选优化提示，不影响通过）。
+     输入被截断，而非报告本身缺失；不得把截断点之后的章节判为「缺失/不完整/
+     流程中断/内容截断」。
 
 请严格按以下 JSON 格式返回（不要输出 JSON 以外的任何内容）：
 {{
@@ -2248,8 +2045,7 @@ class LoopChecker:
   "operability": 70,
   "factuality": 90,
   "issues": ["问题1", "问题2"],
-  "suggestions": ["建议1", "建议2"],
-  "external_gaps": ["须外部真实数据/第三方确认的项1"]
+  "suggestions": ["建议1", "建议2"]
 }}
 
 交付物内容：
@@ -2316,54 +2112,16 @@ class LoopChecker:
                             f"LLM 补充检查未执行：模型调用失败/超时（{detail or '无详细错误信息'}）"
                         ],
                     }
-                # 格式异常（模型已产出内容但不是合法 JSON）：带「只输出 JSON」
-                # 强约束重试（次数见 LLM_SUPPLEMENT_PARSE_RETRIES）。重试成功后
-                # 继续走正常解析流程，避免因一次格式抖动就整维度降级为 skipped。
-                _strict_retry = (
-                    "你上一次的输出无法解析为 JSON。请**只输出一个 JSON 对象**："
-                    "不要输出任何解释文字、前缀、后缀，也不要使用 Markdown 代码块"
-                    "围栏；输出的首个字符必须是 {、末个字符必须是 }。"
-                )
-                for _ in range(self.LLM_SUPPLEMENT_PARSE_RETRIES):
-                    try:
-                        if hasattr(self.llm_service, "chat_completion"):
-                            _retry_msgs = messages + [
-                                {"role": "assistant", "content": resp_text[:4000]},
-                                {"role": "user", "content": _strict_retry},
-                            ]
-                            retry_resp = await self.llm_service.chat_completion(
-                                _retry_msgs, temperature=0.0, **_budget_kw
-                            )
-                        else:
-                            retry_resp = await self.llm_service.ask(
-                                prompt + "\n\n" + _strict_retry,
-                                system_prompt=system_prompt,
-                                temperature=0.0,
-                                **_budget_kw,
-                            )
-                    except Exception as _retry_err:  # noqa: BLE001
-                        # 重试本身调用异常（如超时）则沿用原降级分支，不再纠缠。
-                        logger.warning("LLM 补充检查格式重试调用异常: %s", _retry_err)
-                        break
-                    retry_text = (retry_resp or "").strip()
-                    if retry_text.startswith(LLM_CALL_FAILED_MARK):
-                        break
-                    result = self._parse_llm_response(retry_resp)
-                    if result is not None:
-                        logger.info("LLM 补充检查格式重试成功，已恢复 JSON 解析")
-                        break
-                    resp_text = retry_text
-                if result is None:
-                    logger.warning("LLM 补充检查返回内容无法解析为 JSON")
-                    return {
-                        "name": "llm_supplement_check",
-                        "passed": True,
-                        "score": 80.0,
-                        "issues": [],
-                        "skipped": True,
-                        "reason_code": "llm_response_unparsable",
-                        "suggestions": ["LLM 补充检查返回格式异常，已跳过详细解析"],
-                    }
+                logger.warning("LLM 补充检查返回内容无法解析为 JSON")
+                return {
+                    "name": "llm_supplement_check",
+                    "passed": True,
+                    "score": 80.0,
+                    "issues": [],
+                    "skipped": True,
+                    "reason_code": "llm_response_unparsable",
+                    "suggestions": ["LLM 补充检查返回格式异常，已跳过详细解析"],
+                }
 
             # 计算综合分数
             # factuality（事实真实性）权重最高（0.30），因为幻觉检测是本项的核心目标
@@ -2380,25 +2138,12 @@ class LoopChecker:
 
             issues = [str(x) for x in (result.get("issues") or [])]
             suggestions = [str(x) for x in (result.get("suggestions") or [])]
-            # external_gaps：必须依赖外部真实数据/第三方动作才能解决的项。
-            # 与 issues 分桶的意义：这类项**改写文档无法消除**，若混在 issues 里，
-            # 补充闭环会一直朝一个不可能达成的目标做无效重写（实测「待补充项」永不
-            # 清零的根因之一）。分桶后，待补充清单只剩「可在文档内修补」的缺陷，
-            # 天然可收敛到零；external_gaps 单独如实呈现给用户。
-            external_gaps = [str(x) for x in (result.get("external_gaps") or [])]
 
-            # 「LLM补充」维度的语义是「还有没有必须补充的阻断级缺陷」。
-            # 判定口径：只以 issues（**阻断级缺陷**：数值/事实矛盾、编造、引用不闭合、
-            # 统计量不合规、方法学错误、目录中确实缺失的必备内容）是否为空为准。
-            # 说明：早期口径为 `not issues and not suggestions`，把 suggestions 也纳入
-            # 通过判据——但 suggestions 是**开放集**（"可更详细"/"可补充案例"永远想得出），
-            # 审核角色又是"擅长识别幻觉的严谨专家"，几乎必然吐出至少一条建议，导致该维度
-            # 永远无法通过、待补充项永不收敛（实测）。
-            # 进一步：口径建议类问题（"建议统一表述"/"缩写易混淆"/"表述不够严谨"）
-            # 与阻断级缺陷混在 issues 里同样会让本维度实际不可达（实测残留 4 项全为此类），
-            # 故提示词已把 issues 收窄为「阻断级缺陷」、口径/表达类一律归 suggestions；
-            # 这里据此以 issues 是否为空作为验证判据。
-            verified = not issues
+            # 「LLM补充」维度的语义是「还能补充什么」。当 LLM 未提出任何
+            # issue/suggestion 时，说明已无可补充项 —— 该维度验证通过，记 100%。
+            # 若仍沿用 LLM 自评分，则因提示词明确「无问题得 90+」，一份干净、
+            # 零待补充项的文档也只得 92~98，会让「补充到 100%」永远不可达（实测）。
+            verified = not issues and not suggestions
             if verified:
                 avg_score = 100.0
             else:
@@ -2425,10 +2170,6 @@ class LoopChecker:
                 "score": round(avg_score, 2),
                 "issues": issues,
                 "suggestions": suggestions,
-                # external_gaps：须外部真实数据/第三方动作才能解决、改写文档无法
-                # 消除的项（真实入组例数、伦理批号、注册号、真实文献等）。
-                # 不计入「待补充缺陷」（issues），仅如实呈现。
-                "external_gaps": external_gaps,
                 # verified：无待补充项（issues/suggestions 均空）→ 该维度验证通过=100%。
                 # 调用方（auto_complete 补充闭环）据此判定是否还需继续补充。
                 "verified": verified,
@@ -2551,19 +2292,8 @@ class LoopChecker:
             )
 
         # ---- 子项 4：数值内部一致性 ----
-        # 提取 N=总例数 与各分组例数。
-        # 总例数优先取**显式标注**（总样本量/总例数/计划样本量/计划入组/计划随机化）；
-        # 仅当无显式标注时才退化为裸 `N=`/`n=`。原因：试验流程图里各节点也写作
-        # 「n＝264」（评估合格性节点），裸匹配会取到**筛选/节点例数**而非总例数，
-        # 再与分组例数比较就会误报「分组例数之和超过总例数」（实测：总例数误取
-        # 筛选节点 n＝264，分组 120+120 被重复累计为 480）。
-        _total_n = re.search(
-            r"(?:总样本量|总例数|计划样本量|计划入组|计划随机化|样本量)"
-            r"\s*[=＝:：]?\s*(\d+)",
-            content,
-        )
-        if not _total_n:
-            _total_n = re.search(r"(?:N|n)\s*[=＝:：]\s*(\d+)", content)
+        # 提取 N=总例数 与各分组例数
+        _total_n = re.search(r"(?:总样本量|总例数|N|n)\s*[=＝:：]\s*(\d+)", content)
         if _total_n:
             _total = int(_total_n.group(1))
             # 常见分组模式：试验组/对照组、A组/B组、实验组/对照组
@@ -2573,12 +2303,8 @@ class LoopChecker:
             ]
             _groups = []
             for pat in _group_patterns:
-                _vals = [int(x) for x in re.findall(pat, content)]
-                # 同一分组在正文中会被多次提及（摘要/流程图/统计章各写一遍），
-                # 若把每次提及都累加，「试验组 120 例」出现两次即被算成 240，
-                # 从而误报「分组例数之和超过总例数」。每个分组只取最大值。
-                if _vals:
-                    _groups.append(max(_vals))
+                for m in re.findall(pat, content):
+                    _groups.append(int(m))
             if _groups and sum(_groups) > _total + 1:
                 issues.append(
                     f"分组例数之和({sum(_groups)}) 超过总例数({_total})，数值不自洽"
@@ -2606,31 +2332,22 @@ class LoopChecker:
             "人类遗传资源管理条例", "个人信息保护法", "数据安全法",
             "临床试验数据管理工作技术指南", "数据管理工作技术指南",
         )
-        _guide_hits = list(re.finditer(
+        _guide_matches = re.findall(
             r"《([^》]{2,60}(?:指南|共识|规范)[^》]*)》",
             content,
-        ))
+        )
         _current_year = _dt.now().year  # 取系统当前年份，避免硬编码漂移
         # 单个子项扣分上限：指南引用属"需人工复核"的可疑信号，而非确证错误。
         # 即使正文有多处存疑引用，累计扣分也封顶 30，避免把整个维度清零
         # （Phase8 实测：40 处误报曾把 hallucination_check 压到 0）。
-        # 发布机构/年份常写在书名号**之前**，如
-        # 「中国临床肿瘤学会（CSCO）2023 年版《肿瘤放化疗相关中性粒细胞减少症
-        # 规范化管理指南》」。只查书名号内部会把这类规范引用误判为"缺少发布机构
-        # 或年份"（实测：该写法曾被误报）。故把书名号前一段窗口一并纳入判据。
-        _GUIDE_PREFIX_WINDOW = 30
         _GUIDE_DEDUCT_CAP = 30
         _guide_deduct = 0
-        for _gm in _guide_hits:
-            g = _gm.group(1)
-            # 法规性文件豁免：名称合法，无需机构/年份。
-            # 白名单只看书名号内的指南名（机构名写在书名号外不影响判据）。
+        for g in _guide_matches:
+            # 法规性文件豁免：名称合法，无需机构/年份
             if any(k in g for k in _GUIDE_REGULATION_WHITELIST):
                 continue
-            # 判定范围 = 书名号前的机构/年份窗口 + 书名号内的指南名
-            _scope = content[max(0, _gm.start() - _GUIDE_PREFIX_WINDOW):_gm.start()] + g
             # 检查是否含 4 位年份
-            _y = re.search(r"(19|20)\d{2}", _scope)
+            _y = re.search(r"(19|20)\d{2}", g)
             if _y:
                 _yr = int(_y.group())
                 if _yr > _current_year:
@@ -2641,7 +2358,7 @@ class LoopChecker:
                     _guide_deduct += 10
                     suggestions.append("请核验指南发布年份，不应晚于当前年份")
             # 不含年份也不含机构关键词的指南名较可疑
-            elif not any(k in _scope for k in (
+            elif not any(k in g for k in (
                 "中国", "美国", "欧洲", "国际", "NMPA", "FDA", "EMA",
                 "WHO", "CSCO", "ASCO", "ESMO", "中华医学会", "NCCN", "ICH",
             )):
@@ -2659,30 +2376,24 @@ class LoopChecker:
             "甘露醇", "氨基酸", "脂肪乳", "葡萄糖", "氯化钠", "复方氨基酸",
             "中长链脂肪乳", "右旋糖酐", "羟乙基淀粉",
         )
-        # 白名单改为「就近判断」：仅当某个高剂量数值的近邻上下文出现白名单
-        # 大容量药物时，才对这一处剂量豁免；不再用 any(w in content) 全局旁路，
-        # 否则正文任意位置出现「葡萄糖/白蛋白」等词，就会关闭整篇剂量异常检查。
-        _dose_matches = list(re.finditer(
-            r"(\d{4,})\s*(?:mg|毫克|mg/|mg\b)", content, re.IGNORECASE
-        ))
-        for _dm in _dose_matches:
-            d = _dm.group(1)
-            # 取命中处前后各 20 字的局部窗口作为白名单判定的上下文
-            _local = content[max(0, _dm.start() - 20): min(len(content), _dm.end() + 20)]
-            if any(w in _local for w in _IV_HIGH_DOSE_WHITELIST):
-                continue
-            try:
-                if int(d) > 10000:
-                    issues.append(
-                        f"检测到单次剂量 {d}mg，超出常见医学剂量范围，疑似数值错误"
-                    )
-                    score -= 10
-                    suggestions.append(
-                        "请核验药物剂量数值，常见口服药单次剂量多在 mg 级"
-                    )
-                    break
-            except ValueError:
-                pass
+        _hit_whitelist = any(w in content for w in _IV_HIGH_DOSE_WHITELIST)
+        if not _hit_whitelist:
+            _dose_matches = re.findall(
+                r"(\d{4,})\s*(?:mg|毫克|mg/|mg\b)", content, re.IGNORECASE
+            )
+            for d in _dose_matches:
+                try:
+                    if int(d) > 10000:
+                        issues.append(
+                            f"检测到单次剂量 {d}mg，超出常见医学剂量范围，疑似数值错误"
+                        )
+                        score -= 10
+                        suggestions.append(
+                            "请核验药物剂量数值，常见口服药单次剂量多在 mg 级"
+                        )
+                        break
+                except ValueError:
+                    pass
 
         score = max(0.0, min(100.0, score))
         return {
@@ -2812,14 +2523,7 @@ class LoopChecker:
                 total_weight += weight
 
                 # ---- 短板惩罚 ----
-                # no_mock_check 在展示口径（check 注入的 min_score，见上）与
-                # _evaluate_overall 的判定口径均为 MOCK_VETO_SCORE_THRESHOLD(60)：
-                # 单个软标记得 80 属「仅提示、不阻断」。此处若仍按
-                # CHECK_MIN_SCORE=100 施加缺口惩罚，会与判定/展示口径自相矛盾。
-                min_score = (
-                    MOCK_VETO_SCORE_THRESHOLD if name == "no_mock_check"
-                    else CHECK_MIN_SCORE.get(name, 60.0)
-                )
+                min_score = CHECK_MIN_SCORE.get(name, 60.0)
                 if score < min_score:
                     gap = min_score - score
                     penalty += gap * weight * SHORTFALL_PENALTY_FACTOR

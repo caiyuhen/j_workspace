@@ -65,28 +65,6 @@ class ProposalWritingService:
         sample_size_result = p.get("sample_size_result") or ""
         literature_evidence = p.get("literature_evidence") or ""
 
-        # 用户上传的研究方案文档（pdf/docx/md）：与 eCRF/SAP 同口径，
-        # 把方案正文并入依据，并从中保守抽取设计要素补 baseline 的空缺项
-        # （只补空缺、不覆盖调用方已给的值）。此前标书只能靠粘贴文字。
-        protocol_document: Dict[str, Any] = p.get("protocol_document") or {}
-        protocol_text = str(protocol_document.get("content") or "").strip()
-        protocol_sections: List[Dict[str, str]] = []
-        if protocol_text:
-            try:
-                from backend.modules.doc_ingest import (
-                    split_sections, extract_protocol_baseline, merge_baseline,
-                )
-                protocol_sections = split_sections(protocol_text)
-                extra = extract_protocol_baseline(protocol_text, protocol_sections)
-                baseline, _filled = merge_baseline(baseline, extra)
-                logger.info(
-                    "标书从上传方案补入基线键 %s（切分 %d 节）",
-                    _filled, len(protocol_sections),
-                )
-            except Exception as exc:
-                logger.warning("上传研究方案解析失败，忽略该文档: %s", exc)
-                protocol_sections = []
-
         # 基线优先于 protocol：基线是项目事实的唯一来源，
         # protocol 只是其下游产物，二者冲突时以基线为准。
         title = (
@@ -106,12 +84,6 @@ class ProposalWritingService:
         for s in (protocol.get("sections") or []):
             if isinstance(s, dict):
                 sec_map[s.get("title", "")] = s.get("content", "")
-        # 上传方案切出的章节同样并入规则引擎的章节来源（与显式 protocol.sections
-        # 合并；显式传入的同名章节优先，因为它是调用方明确指定的事实）。
-        for s in protocol_sections:
-            _t = s.get("title", "")
-            if _t and _t not in sec_map:
-                sec_map[_t] = s.get("content", "")
         research_idea = (
             protocol.get("research_idea")
             or baseline.get("research_question") or ""
@@ -121,7 +93,6 @@ class ProposalWritingService:
             sections = await self._llm_sections(
                 title, specialty, study_type, baseline,
                 sample_size_result, literature_evidence, template,
-                protocol_text=protocol_text,
             )
         else:
             sections = self._build_sections(
@@ -268,7 +239,6 @@ class ProposalWritingService:
         self, title: str, specialty: str, study_type: str,
         baseline: Dict[str, Any], sample_size_result: str,
         literature_evidence: str, template: str,
-        protocol_text: str = "",
     ) -> List[Dict[str, str]]:
         """逐章调用 LLM，章节结构严格取自 PROPOSAL_OUTLINE"""
         bl_ctx = self._baseline_context(baseline, sample_size_result)
@@ -282,16 +252,6 @@ class ProposalWritingService:
             "参考文献一章只写「见文献检索结果」，"
             "严禁编造作者、期刊、年份或效应量。\n"
         )
-        # 用户上传的研究方案：作为「研究方案」章的事实依据，各章须与其设计
-        # 口径保持一致（人群、干预、终点、样本量）。超长时截断，避免挤占预算。
-        proto_block = ""
-        if protocol_text:
-            _cap = 6000
-            _body = protocol_text[: _cap] + ("…" if len(protocol_text) > _cap else "")
-            proto_block = (
-                "【用户上传的研究方案（事实依据，须与其保持一致）】\n"
-                + _body + "\n"
-            )
 
         sections: List[Dict[str, str]] = []
         for lv, chap in PROPOSAL_OUTLINE:
@@ -310,7 +270,6 @@ class ProposalWritingService:
                 f"【申请书完整结构（仅供定位，不要越章撰写）】\n{skeleton}\n\n"
                 f"【本章标题】{chap}\n{sub_block}\n"
                 f"{bl_ctx}\n"
-                f"{proto_block}\n"
                 f"{lit_block}\n"
                 "【撰写要求】\n"
                 "1. 研究问题、人群、分组、终点、随访、样本量等项目事实"

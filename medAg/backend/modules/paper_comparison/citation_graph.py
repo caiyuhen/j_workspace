@@ -477,13 +477,9 @@ class CitationGraphService:
             })
 
         if not nodes or not dedup_edges:
-            # 在线抓取失败/为空：回退离线伪图。build_for_papers_offline 会带
-            # mode="offline"，使调用方（如 /paper/citation-graph 端点）能区分
-            # 真实引用图与合成图，不再把伪图静默当作真实引用关系。
             return self.build_for_papers_offline(papers)
 
-        # 顶层 mode 标识数据来源：抓取成功为 "online"，供前端区分真实引用图。
-        return {"nodes": nodes, "edges": dedup_edges, "mode": "online"}
+        return {"nodes": nodes, "edges": dedup_edges}
 
     def build_for_papers_offline(
         self, papers: List[Dict[str, Any]]
@@ -491,13 +487,9 @@ class CitationGraphService:
         """
         离线兜底：根据 papers 的 title 关键词共现伪造 10-20 条弱边，
         保证 UI 永远有图可看。
-
-        注意：本方法产出的是**合成图**，其中的边与 citation_count 均非真实引用
-        数据。为避免被误信为真实引用关系，输出统一带 mode="offline" 顶层标识，
-        合成节点/边带 synthetic=True，且不冒充 type="cites"。
         """
         if not papers or not isinstance(papers, list):
-            return {"nodes": [], "edges": [], "mode": "offline"}
+            return {"nodes": [], "edges": []}
 
         stopwords = {
             "the", "a", "an", "of", "in", "and", "or", "for", "with", "to",
@@ -545,12 +537,8 @@ class CitationGraphService:
                     "doi": str(p.get("doi") or "").strip(),
                     "title": title,
                     "year": year_int,
-                    # 合成节点无真实被引数：不得用「按索引倒序」的伪值充当
-                    # citation_count（会误导排序与节点大小），一律置 0 并以
-                    # synthetic=True 明示其非真实数据。
-                    "citation_count": 0,
+                    "citation_count": max(1, len(papers) - idx),
                     "source": "offline",
-                    "synthetic": True,
                 }
             )
             paper_kw.append((nid, _keywords(title)))
@@ -581,11 +569,9 @@ class CitationGraphService:
             chosen.add(key)
             if rng.random() < 0.5:
                 a, b = b, a
-            # 合成边（关键词共现，非真实引用）：type 不冒充 "cites"，
-            # 并以 synthetic=True 明示，避免与真实引用边同构而误导用户。
             edges.append({
-                "source_id": a, "target_id": b, "label": "related",
-                "type": "synthetic", "weight": max(1, score), "synthetic": True,
+                "source_id": a, "target_id": b, "label": "cites",
+                "type": "cites", "weight": max(1, score),
             })
 
         if len(edges) < 10 and len(nodes) >= 2:
@@ -601,9 +587,9 @@ class CitationGraphService:
                     continue
                 chosen.add(key)
                 edges.append({
-                    "source_id": a, "target_id": b, "label": "related",
-                    "type": "synthetic", "weight": 1, "synthetic": True,
+                    "source_id": a, "target_id": b, "label": "cites",
+                    "type": "cites", "weight": 1,
                 })
 
-        return {"nodes": nodes, "edges": edges, "mode": "offline"}
+        return {"nodes": nodes, "edges": edges}
 

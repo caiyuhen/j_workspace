@@ -20,7 +20,6 @@ from backend.core.agents.base_agent import (
     CHAT_LLM_MAX_TOKENS,
 )
 from backend.core.llm_service import LLMService, LLM_UNAVAILABLE_PREFIX
-from backend.core.reasoning_stream import emit_reasoning
 
 logger = logging.getLogger(__name__)
 
@@ -92,93 +91,6 @@ def _intervention_title_coverage(title: str, intervention: str) -> tuple:
     return (covered, len(concepts), missing)
 
 
-# 补充循环的改写粒度升级标签，与 _generate_supplement_edits 的 escalate 参数一一对应。
-# 连续未净减时逐级上调，避免在同一策略上原地重试耗尽轮次。
-_ESCALATE_LABEL = {0: "定点编辑", 1: "整段重写", 2: "整章重写"}
-
-# 「口径类」缺陷的特征词。这类缺陷的共同点是：需要同一章内**多处**（定义句、
-# 取值句、流程图节点等处）同时改写才能自洽，定点编辑/整段重写只会把矛盾搬家，
-# 实测表现为「改一处、别处仍不一致 → 缺陷数不降反升 → 触发回退」的空转。
-# 故一旦待补充项命中这些词，首轮即按「整章重写」处理（见 _run_deliverable_supplement_loop）。
-_CALIBER_DEFECT_MARKERS = (
-    "口径", "不一致", "自相矛盾", "无法自洽", "前后矛盾", "推导",
-    "冗余", "重复", "混用", "归类", "自洽",
-)
-
-# 工具参数解析时需忽略的「指令性」词，避免被误当成参数名
-_TOOL_PARAM_STOPWORDS = frozenset(
-    {"调用", "call", "工具", "tool", "参数", "mcp", "server", "执行", "run"}
-)
-
-
-def _coerce_tool_scalar(value: str) -> Any:
-    """把参数字符串还原为 bool / int / float / str（无法判定时保留原文）。"""
-    v = (value or "").strip()
-    if not v:
-        return v
-    low = v.lower()
-    if low in ("true", "false"):
-        return low == "true"
-    if low in ("null", "none"):
-        return None
-    if re.fullmatch(r"[+-]?\d+", v):
-        try:
-            return int(v)
-        except ValueError:
-            return v
-    if re.fullmatch(r"[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?", v):
-        try:
-            return float(v)
-        except ValueError:
-            return v
-    return v
-
-
-def _parse_tool_arguments(message: str) -> Dict[str, Any]:
-    """
-    从用户消息解析工具调用参数，供正则触发式工具调用使用。
-
-    解析优先级：
-      1) 消息中的 JSON 对象（``{...}``），完整还原嵌套结构；
-      2) ``key=value`` / ``key: value`` 键值对，支持引号包裹的含空格值；
-    并跳过 URL（如 ``https://...`` 中的 ``http`` 伪参数）与指令性词。
-    Fail-Safe：解析异常时返回已解析到的部分（可能为空 dict），绝不抛出。
-    """
-    args: Dict[str, Any] = {}
-    if not message:
-        return args
-    # 1) JSON 对象优先
-    try:
-        m = re.search(r"\{.*\}", message, re.S)
-        if m:
-            obj = json.loads(m.group(0))
-            if isinstance(obj, dict) and obj:
-                return {str(k): v for k, v in obj.items()}
-    except Exception:  # noqa: BLE001 - 非 JSON 时回退键值对解析
-        pass
-    # 2) key=value / key: value（带引号的值可含空格）
-    pattern = re.compile(
-        r"([A-Za-z_][\w\-]*)\s*[=:：]\s*"
-        r"(?:\"([^\"]*)\"|'([^']*)'|([^\s，,;；]+))"
-    )
-    try:
-        for m in pattern.finditer(message):
-            key = m.group(1)
-            if key.lower() in _TOOL_PARAM_STOPWORDS:
-                continue
-            value = (
-                m.group(2) if m.group(2) is not None
-                else m.group(3) if m.group(3) is not None
-                else m.group(4)
-            )
-            if value is None or value.startswith("//"):
-                continue  # 跳过 URL 中「协议://」造成的伪参数
-            args[key] = _coerce_tool_scalar(value)
-    except Exception:  # noqa: BLE001 - 部分参数解析失败不影响其余
-        pass
-    return args
-
-
 class ResearchAgent(BaseAgent):
     """科研通用 Agent：覆盖科研全流程，可智能路由到具体功能模块"""
 
@@ -198,30 +110,10 @@ class ResearchAgent(BaseAgent):
     # 整篇重吐会超出 max_tokens 触发无限续写，导致正文虚增、待补充项越补越多。
     SUPPLEMENT_LLM_BUDGET = 300.0
     SUPPLEMENT_LLM_MAX_TOKENS = 8192
-    # 传给模型用于生成「编辑指令」的正文视图上限（字符）。质量检查只看正文前
-    # 12000 字的「目录 + 开头」视图，但待补充项常指向中后部章节，故此处给足冗余，
-    # 并由 _supplement_view 构造「目录 + 开头概览 + 缺陷相关片段」的三段式视图，
-    # 避免把 10 万+ 字整篇塞进上下文（既慢又贵，且与给出的 max_tokens 不匹配）。
+    # 传给模型用于生成「编辑指令」的正文上限（字符）。质量检查只看正文前
+    # 12000 字，故定位片段必然落在该范围内；此处给足冗余即可，避免把 10 万+
+    # 字整篇塞进上下文（既慢又贵，且与给出的 max_tokens 不匹配）。
     SUPPLEMENT_REVISION_INPUT_LIMIT = 24000
-    # 生成「编辑指令」的最大尝试次数：模型偶尔会返回带解释文字/结构损坏的
-    # 非 JSON 内容，直接丢弃会白白耗掉一轮修订机会（实测曾出现整轮空跑），
-    # 故解析失败后追加更强的「只输出 JSON」约束再试一次。
-    SUPPLEMENT_EDIT_ATTEMPTS = 2
-    # 对话单篇「补充到满分」循环的最大轮数。比 auto_complete 的
-    # DELIVERABLE_IMPROVE_MAX_ROUNDS(3) 更宽：本循环是后台任务、无挂钟截止，
-    # 且实测每轮约能消除 40%~60% 的待补充项，5 轮足以收敛。
-    SUPPLEMENT_MAX_ROUNDS = 5
-    # 连续多少轮「待补充项没有净减少」即提前停止。LLM 审核器在文档已合规时仍会
-    # 继续产出新的可选建议，待补充项不再下降时继续空转没有意义。
-    # 取 3：需容纳完整的改写粒度升级链（定点编辑 → 整段重写 → 整章重写），
-    # 否则前两级用尽后就直接停止，最有希望突破「定位不上」的整章重写根本跑不到。
-    # 实际总轮数仍受 SUPPLEMENT_MAX_ROUNDS(5) 约束，最坏仅多一轮调用。
-    SUPPLEMENT_MAX_STALL_ROUNDS = 3
-    # 同一缺陷项连续多少轮「改写后仍未消除」即降级为「需人工确认」，移出阻塞清单。
-    # 个别缺陷可能因审核口径或改写能力所限始终无法被正文改写消除（如审核器反复
-    # 指认某处），若不降级就会长期占用轮次、使待补充项永远无法清零。取 2：给足
-    # 两轮改写机会（含升级到「整段重写」）后再判定其非改写所能消除。
-    SUPPLEMENT_DEFER_AFTER_ROUNDS = 2
 
     # ============================================================
     # 模块知识库
@@ -266,8 +158,7 @@ class ResearchAgent(BaseAgent):
                 "PubMed和Embase检索有什么区别？",
                 "如何提高文献检索的查全率？",
             ],
-            # 加入「推荐」等荐读/推荐类词，使用户说「推荐几篇文献」也能路由到检索模块
-            "keywords": ["文献", "检索", "搜索", "pubmed", "embase", "mesh", "去重", "查全", "查准", "检索式", "推荐"],
+            "keywords": ["文献", "检索", "搜索", "pubmed", "embase", "mesh", "去重", "查全", "查准", "检索式"],
         },
         "paper_reading": {
             "system_prompt": (
@@ -325,9 +216,7 @@ class ResearchAgent(BaseAgent):
                 "1. 引用指南/共识时必须包含发布机构与年份（如《中国急性冠脉综合征诊疗指南 2023》）；\n"
                 "2. 样本量计算须给出 α、β、效应量、失访率等参数及最终样本量数值；\n"
                 "3. 文末附「参考文献」章节，列出所有引用的指南与文献；\n"
-                "4. 不确定的信息不得编造，用保守措辞就地表述，并在文末输出系统提示词"
-                "【确认事项结构化输出】约定的 medag-confirm 结构化确认块，"
-                "不要在正文使用「待补充」这类方括号占位符。"
+                "4. 不确定的信息使用【待补充】占位，不得编造。"
             ),
             "suggestions": [
                 "RCT和队列研究各有什么优缺点？",
@@ -490,10 +379,7 @@ class ResearchAgent(BaseAgent):
                 "2. 受试者 disposition 表须给出各阶段例数且分组之和等于总例数；\n"
                 "3. 引用指南/文献须给出发布机构与年份；\n"
                 "4. 文末附「参考文献」章节，引用编号须与正文一一对应；\n"
-                "5. 如某数据尚未产生，不得编造，用「数据以后续统计结果为准」等措辞"
-                "就地说明，并在文末输出系统提示词【确认事项结构化输出】约定的"
-                "medag-confirm 结构化确认块中列出，不要使用"
-                "「待补充」这类占位符。"
+                "5. 如某数据尚未产生，须明确标注「数据待补充」，不得编造。"
             ),
             "suggestions": [
                 "ICH E3报告包含哪些核心内容？",
@@ -559,12 +445,9 @@ class ResearchAgent(BaseAgent):
                 "项目进度概览",
                 "我的研究进展如何？",
             ],
-            # D6：移除泛用裸词「统计/进度/进展/全流程」——它们大量匹配日常语言
-            # （如「统计数据计划里分析人群怎么划分」），会把普通提问路由成看板；
-            # 只保留明确指向仪表盘的词与复合短语。
             "keywords": [
-                "仪表盘", "概览", "dashboard", "看板", "总览",
-                "研究进展", "项目进度", "进度概览",
+                "仪表盘", "概览", "dashboard", "进度", "进展",
+                "全流程", "统计", "总览", "看板", "研究进展",
             ],
         },
         "grade_assessment": {
@@ -635,37 +518,6 @@ class ResearchAgent(BaseAgent):
         "R016": "csr_generation",
     }
 
-    # 组合提问（docx 项 1）用：可在同一句话中被拆出并实际执行的模块。
-    # 与 _dispatch_module_action 的分支一一对应；general 不在其中（无实际操作）。
-    _ACTIONABLE_MODULES = frozenset({
-        "extensions", "project_management", "dashboard", "grade_assessment",
-        "meta_analysis", "sample_size", "ecrf_design", "protocol_generation",
-        "sap_generation", "data_plan", "data_suitability", "csr_generation",
-        "literature_search", "paper_reading", "paper_comparison",
-        "proposal_writing", "data_management",
-    })
-
-    # 组合结果分节标题用的中文模块名（与前端 TASK_MODULE_LABELS 口径一致）。
-    _MODULE_LABELS = {
-        "literature_search": "文献检索",
-        "sample_size": "样本量计算",
-        "protocol_generation": "研究方案",
-        "proposal_writing": "课题标书",
-        "ecrf_design": "eCRF 设计",
-        "data_plan": "数据管理计划",
-        "data_suitability": "数据源适用性",
-        "sap_generation": "SAP 统计计划",
-        "csr_generation": "CSR 报告",
-        "data_management": "数据管理",
-        "meta_analysis": "Meta 分析",
-        "grade_assessment": "GRADE 评价",
-        "paper_reading": "论文阅读",
-        "paper_comparison": "论文对比",
-        "project_management": "项目管理",
-        "dashboard": "仪表盘",
-        "extensions": "扩展管理",
-    }
-
     def __init__(
         self,
         name: str = "科研助手",
@@ -687,73 +539,6 @@ class ResearchAgent(BaseAgent):
     # 字母或数字开头且长度≥3，避免把「10.5000/月」这类中文单价写法误判成论文。
     # 由于本正则是解析用正则的子集，识别层放行的一定能被解析层取出 DOI。
     _DOI_IN_TEXT = r'10\.\d{4,9}/[A-Za-z0-9][^\s,，。；;、]{2,}'
-
-    # 「否定的模块意图」判定用否定词：紧邻某模块关键词时，该关键词不足以作为路由依据。
-    # 仅收录多字、歧义低的否定词；刻意不含单字「别」（在「特别/区别/性别/类别」中误报率高）。
-    _MODULE_NEGATIONS = (
-        "不要", "不用", "不必", "无需", "不需要", "禁止", "勿",
-        "不做", "不搞", "不进行", "排除", "除了",
-    )
-
-    def _keyword_hit(self, text: str, kw: str) -> bool:
-        """
-        关键词命中判断（否定感知，用于模块路由）。
-
-        只有当关键词的某次出现「未被紧邻（前 6 字内）的否定词否定」时才视为命中：
-        - 「不要做 meta 分析」→ meta 关键词被否定，不再路由到 meta_analysis；
-        - 「不做 meta，改做样本量计算」→ 仍能正常命中样本量模块。
-        Fail-Safe：任意异常时退化为朴素包含判断，不影响既有行为。
-        """
-        if not kw:
-            return False
-        k = str(kw).lower()
-        try:
-            start = 0
-            while True:
-                idx = text.find(k, start)
-                if idx < 0:
-                    return False
-                window = text[max(0, idx - 6):idx]
-                if not any(neg in window for neg in self._MODULE_NEGATIONS):
-                    return True  # 存在一处未被否定的出现
-                start = idx + len(k)
-        except Exception:  # noqa: BLE001 - 退化为朴素判断
-            return k in text
-
-    # 「生成/撰写某类交付物」时命中的交付物名词 -> 模块名（表内顺序即优先级）。
-    # 用于把「样本量」这类**子环节**词与交付物关键词共现的复合请求，归还给真正
-    # 要产出的那个交付物模块，而不是劫持成单点子任务（见 _deliverable_module_for_message）。
-    _DELIVERABLE_MODULE_NOUNS = (
-        ("研究方案", "protocol_generation"),
-        ("试验方案", "protocol_generation"),
-        ("试验协议", "protocol_generation"),
-        ("研究设计", "protocol_generation"),
-        ("protocol", "protocol_generation"),
-        ("标书", "proposal_writing"),
-        ("统计分析计划", "sap_generation"),
-        ("统计计划", "sap_generation"),
-        ("sap", "sap_generation"),
-        ("csr", "csr_generation"),
-        ("研究报告", "csr_generation"),
-        ("ecrf", "ecrf_design"),
-        ("数据管理计划", "data_plan"),
-    )
-
-    def _deliverable_module_for_message(self, text: str) -> Optional[str]:
-        """整条消息是否在「生成/撰写某类交付物」；是则返回对应交付物模块名。
-
-        仅当既有明确的生成/撰写动作意图（``_has_generation_intent``，含写类动词），
-        又命中交付物名词时才返回模块名，否则返回 None。这样「撰写研究方案大纲，
-        含…样本量估算逻辑…」这类复合请求会归属方案模块，而不是被裸词「样本量」
-        劫持成单点样本量计算。
-        """
-        if not self._has_generation_intent(text, allow_write=True):
-            return None
-        low = (text or "").lower()
-        for noun, module in self._DELIVERABLE_MODULE_NOUNS:
-            if noun in low:
-                return module
-        return None
 
     def identify_module(self, message: str) -> str:
         """
@@ -784,56 +569,50 @@ class ResearchAgent(BaseAgent):
         # 优先检查 extensions 模块（skill/mcp 相关关键词具有高优先级）
         ext_keywords = self.MODULE_KNOWLEDGE.get("extensions", {}).get("keywords", [])
         for kw in ext_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "extensions"
 
         # 优先检查 grade_assessment 模块（GRADE 关键词优先级高于 RCT 等通用词）
         grade_keywords = self.MODULE_KNOWLEDGE.get("grade_assessment", {}).get("keywords", [])
         for kw in grade_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "grade_assessment"
 
         # 优先检查 meta_analysis 模块（Meta 关键词优先级高于对比/综述等通用词）
         meta_keywords = self.MODULE_KNOWLEDGE.get("meta_analysis", {}).get("keywords", [])
         for kw in meta_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "meta_analysis"
 
-        # 优先检查 sample_size 模块（样本量计算关键词优先级高于"比较"等通用词）。
-        # 例外：「撰写研究方案/标书/大纲」这类交付物请求常把样本量作为其中一个
-        # 环节（如「撰写研究方案大纲，含…样本量估算逻辑…」），此时不能把整条请求
-        # 劫持成单点样本量计算；应让交付物模块接管，样本量小节在大纲里以「待补
-        # 参数」占位说明内嵌（见 _build_protocol_outline_reply）。
+        # 优先检查 sample_size 模块（样本量计算关键词优先级高于"比较"等通用词）
         ss_keywords = self.MODULE_KNOWLEDGE.get("sample_size", {}).get("keywords", [])
-        if any(self._keyword_hit(text, kw) for kw in ss_keywords):
-            deliverable_module = self._deliverable_module_for_message(text)
-            if deliverable_module:
-                return deliverable_module
-            return "sample_size"
+        for kw in ss_keywords:
+            if kw.lower() in text:
+                return "sample_size"
 
         # 优先检查 project_management 模块（自动完成/进度查询关键词优先级高于 dashboard 的"进度"等通用词）
         proj_keywords = self.MODULE_KNOWLEDGE.get("project_management", {}).get("keywords", [])
         for kw in proj_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "project_management"
 
         # 优先检查 ecrf_design 模块（eCRF 关键词优先级高于 protocol_generation 的"研究方案/rct"等通用词）
         ecrf_keywords = self.MODULE_KNOWLEDGE.get("ecrf_design", {}).get("keywords", [])
         for kw in ecrf_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "ecrf_design"
 
         # 优先检查 data_plan 模块（数据管理计划/数据治理计划关键词优先级高于 data_management 的"数据管理"等通用词）
         dp_keywords = self.MODULE_KNOWLEDGE.get("data_plan", {}).get("keywords", [])
         for kw in dp_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "data_plan"
 
         # 优先检查 data_suitability 模块（适用性/相关性与可靠性关键词优先级高于
         # paper_reading 的"理解/解读"等通用词，避免"…怎么理解"句式被论文阅读抢走）
         ds_keywords = self.MODULE_KNOWLEDGE.get("data_suitability", {}).get("keywords", [])
         for kw in ds_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "data_suitability"
 
         # 优先检查 paper_reading 模块（其关键词已收窄为"论文阅读/文献解读"等复合词，
@@ -841,7 +620,7 @@ class ResearchAgent(BaseAgent):
         # 的裸词"文献"抢走；纯检索类提问不含这些复合词，仍会正常落到 literature_search）
         pr_keywords = self.MODULE_KNOWLEDGE.get("paper_reading", {}).get("keywords", [])
         for kw in pr_keywords:
-            if self._keyword_hit(text, kw):
+            if kw.lower() in text:
                 return "paper_reading"
 
         # 裸 DOI 号视同论文精读意图：用户直接粘一个 DOI（不含"论文/解读"等字样）时，
@@ -858,7 +637,7 @@ class ResearchAgent(BaseAgent):
                 continue
             keywords = knowledge.get("keywords", []) or []
             for kw in keywords:
-                if self._keyword_hit(text, kw):
+                if kw.lower() in text:
                     return module_name
         return "general"
 
@@ -917,12 +696,7 @@ class ResearchAgent(BaseAgent):
         module = perceived.get("module", "general")
         knowledge = self._get_knowledge(module)
         # 获取当前活跃项目上下文
-        # D7：先抽取本会话（含多轮历史）显式声明的研究要素，连同默认项目
-        # 一起交给 _build_project_context，冲突时以会话声明为准。
-        session_indication = self._extract_session_indication(
-            message, *self._session_history_texts()
-        )
-        project_context = self._build_project_context(session_indication)
+        project_context = self._build_project_context()
         self._reasoning = {
             "intent": module,
             "message": message,
@@ -945,43 +719,6 @@ class ResearchAgent(BaseAgent):
         }
         return self._decision
 
-    def _build_pretrace_facts(self, ctx: Any, module: str) -> str:
-        """构造「系统预处理」真实步骤文本（写入思考面板，不含推断成分）。"""
-        _ctx = ctx if isinstance(ctx, dict) else {}
-        hist = _ctx.get("_history_messages")
-        history_rounds = len(hist) if isinstance(hist, list) else 0
-        vision = _ctx.get("_vision_parts")
-        model_name = (
-            getattr(self.llm_service, "model_name", None)
-            or getattr(self.llm_service, "default_model", None)
-            or "未知"
-        )
-        lines = [f"【系统】已注入历史对话 {history_rounds} 轮；当前模型：{model_name}"]
-        if isinstance(vision, list) and vision:
-            lines.append(f"；随附图片 {len(vision)} 张")
-        lines.append("。")
-        return "".join(lines)
-
-    def _build_thinking_facts(self, ctx: Any, module: str) -> str:
-        """构造注入提示词的真实处理事实（供模型在「信息检索」等环节如实陈述）。"""
-        _ctx = ctx if isinstance(ctx, dict) else {}
-        hist = _ctx.get("_history_messages")
-        history_rounds = len(hist) if isinstance(hist, list) else 0
-        vision = _ctx.get("_vision_parts")
-        model_name = (
-            getattr(self.llm_service, "model_name", None)
-            or getattr(self.llm_service, "default_model", None)
-            or "未知"
-        )
-        rows = [
-            f"- 当前模型：{model_name}",
-            f"- 已注入历史对话：{history_rounds} 轮",
-        ]
-        if isinstance(vision, list) and vision:
-            rows.append(f"- 随附图片：{len(vision)} 张")
-        rows.append("- 外部检索工具：本次 LLM 问答未启用（请如实写明「基于模型内置知识」）")
-        return "\n".join(rows)
-
     async def act(self) -> Dict[str, Any]:
         """执行：调用 LLM 或返回不可用提示"""
         message = self._perceived.get("message", "")
@@ -989,70 +726,205 @@ class ResearchAgent(BaseAgent):
         suggestions = self._decision.get("suggestions", [])
         knowledge = self._get_knowledge(module)
 
-        # 组合提问（docx 项 1）：一句话含多个可执行意图时，逐个子意图派发并合并结果。
-        combined = await self._handle_combined_intents(message, suggestions)
-        if combined:
-            return combined
+        # 扩展管理模块：优先执行实际操作（无论 LLM 是否可用）
+        if module == "extensions":
+            ext_result = await self._handle_extensions_action(message)
+            if ext_result:
+                return {
+                    "reply": ext_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": ext_result.get("data"),
+                    "module": module,
+                }
 
-        # 单意图：按模块执行对应的实际操作 handler（详见 _dispatch_module_action）。
-        dispatched = await self._dispatch_module_action(module, message, suggestions)
-        if dispatched:
-            return dispatched
+        # 项目管理模块：优先执行实际操作
+        if module == "project_management":
+            proj_result = await self._handle_project_action(message)
+            if proj_result:
+                return {
+                    "reply": proj_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": proj_result.get("data"),
+                    "module": module,
+                }
+
+        # 仪表盘模块：优先执行实际操作
+        if module == "dashboard":
+            dash_result = await self._handle_dashboard_action(message)
+            if dash_result:
+                return {
+                    "reply": dash_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": dash_result.get("data"),
+                    "module": module,
+                }
+
+        # GRADE 证据评价模块：优先执行实际操作
+        if module == "grade_assessment":
+            grade_result = await self._handle_grade_action(message)
+            if grade_result:
+                return {
+                    "reply": grade_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": grade_result.get("data"),
+                    "module": module,
+                }
+
+        # Meta 分析模块：优先执行实际操作
+        if module == "meta_analysis":
+            meta_result = await self._handle_meta_action(message)
+            if meta_result:
+                return {
+                    "reply": meta_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": meta_result.get("data"),
+                    "module": module,
+                }
+
+        # 样本量计算模块：尝试执行实际计算
+        if module == "sample_size":
+            ss_result = self._handle_sample_size_action(message)
+            if ss_result:
+                return {
+                    "reply": ss_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": ss_result.get("data"),
+                    "module": module,
+                }
+
+        # eCRF 设计模块：尝试执行实际生成
+        if module == "ecrf_design":
+            ecrf_result = await self._handle_ecrf_action(message)
+            if ecrf_result:
+                return {
+                    "reply": ecrf_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": ecrf_result.get("data"),
+                    "module": module,
+                }
+
+        # 研究方案生成模块：尝试执行实际生成
+        if module == "protocol_generation":
+            proto_result = await self._handle_protocol_action(message)
+            if proto_result:
+                return {
+                    "reply": proto_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": proto_result.get("data"),
+                    "module": module,
+                }
+
+        # SAP 统计分析计划生成模块：尝试执行实际生成
+        if module == "sap_generation":
+            sap_result = await self._handle_sap_action(message)
+            if sap_result:
+                return {
+                    "reply": sap_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": sap_result.get("data"),
+                    "module": module,
+                }
+
+        # 数据管理计划（RCT）/ 数据治理计划（RWE）生成模块
+        if module == "data_plan":
+            dp_result = await self._handle_data_plan_action(message)
+            if dp_result:
+                return {
+                    "reply": dp_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": dp_result.get("data"),
+                    "module": module,
+                }
+
+        # 数据源适用性评估（回顾性 RWE 流程第 4 步）
+        if module == "data_suitability":
+            ds_result = await self._handle_data_suitability_action(message)
+            if ds_result:
+                return {
+                    "reply": ds_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": ds_result.get("data"),
+                    "module": module,
+                }
+
+        # CSR 临床研究报告生成模块：尝试执行实际生成
+        if module == "csr_generation":
+            csr_result = await self._handle_csr_action(message)
+            if csr_result:
+                return {
+                    "reply": csr_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": csr_result.get("data"),
+                    "module": module,
+                }
+
+        # 文献检索模块：尝试执行实际检索
+        if module == "literature_search":
+            lit_result = await self._handle_literature_action(message)
+            if lit_result:
+                return {
+                    "reply": lit_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": lit_result.get("data"),
+                    "module": module,
+                }
+
+        # 论文阅读理解模块：尝试执行实际分析
+        if module == "paper_reading":
+            pr_result = await self._handle_paper_reading_action(message)
+            if pr_result:
+                return {
+                    "reply": pr_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": pr_result.get("data"),
+                    "module": module,
+                }
+
+        # 多论文对比模块：尝试执行实际对比
+        if module == "paper_comparison":
+            pc_result = await self._handle_paper_comparison_action(message)
+            if pc_result:
+                return {
+                    "reply": pc_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": pc_result.get("data"),
+                    "module": module,
+                }
+
+        # 课题标书撰写模块：尝试执行实际生成
+        if module == "proposal_writing":
+            pw_result = await self._handle_proposal_writing_action(message)
+            if pw_result:
+                return {
+                    "reply": pw_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": pw_result.get("data"),
+                    "module": module,
+                }
+
+        # 临床数据管理模块：尝试执行实际评估
+        if module == "data_management":
+            dm_result = await self._handle_data_management_action(message)
+            if dm_result:
+                return {
+                    "reply": dm_result.get("reply", ""),
+                    "suggestions": suggestions,
+                    "data": dm_result.get("data"),
+                    "module": module,
+                }
 
         # 检查是否有匹配的已安装技能，注入技能提示词
         skill_context = self._build_skill_context(message)
 
         if self._decision.get("use_llm"):
-            # 系统提示词由 Prompt 组装流水线生成
-            # （SOUL 人格 + USER 偏好 + AGENTS 模块知识 + 项目上下文 + Skills + Tools + 质量规约）
-            from backend.core.prompt_assembly import PromptAssemblyPipeline, PromptContext
-
-            _perceived_ctx = self._perceived.get("context") or {}
-            _trace = str((_perceived_ctx.get("trace_id") if isinstance(_perceived_ctx, dict) else "") or "")
-            _show_reasoning = (
-                bool(_perceived_ctx.get("_show_reasoning"))
-                if isinstance(_perceived_ctx, dict) else False
-            )
-            # 结构化标记协议（§4–§6）只用于「不支持原生推理」的通道；维塔有上游
-            # 原生推理链（§10），若再注入该协议，模型会在答案里重复输出
-            # 【思考过程】/【最终回答】，而维塔通道不做切分 → 正文带标记。
-            _use_protocol = _show_reasoning and not getattr(
-                self.llm_service, "_vita", False
-            )
-            # 对话通道执行时限（秒），由 _chat_core 注入 context；用于向模型
-            # 明确本次时限、约束推理篇幅，避免推理型模型把预算花光仍无结论。
-            try:
-                _reason_budget = float(
-                    (_perceived_ctx.get("_reasoning_budget_s") or 0)
-                    if isinstance(_perceived_ctx, dict) else 0
-                )
-            except Exception:
-                _reason_budget = 0.0
-            pipe_ctx = PromptContext(
-                module=module,
-                message=message,
-                user_id=self._scope_user_id(),
-                scope_user_id=self._scope_user_id(),
-                active_scope_id=self._active_scope_id(),
-                # 多轮历史作为独立 messages 传入（不拼进系统提示词），
-                # 保持与改造前一致的消息结构
-                history_messages=None,
-                include_quality_charter=self._should_apply_quality_charter(module, message),
-                project_context=self._reasoning.get("project_context", ""),
-                skill_context=skill_context,
-                module_system_prompt=(
-                    self._decision.get("system_prompt") or knowledge.get("system_prompt", "")
-                ),
-                include_thinking_protocol=_use_protocol,
-                thinking_facts=(
-                    self._build_thinking_facts(_perceived_ctx, module)
-                    if _use_protocol else ""
-                ),
-                reasoning_budget_seconds=_reason_budget,
-            )
-            enhanced_prompt = PromptAssemblyPipeline().build(
-                pipe_ctx, trace_id=_trace,
-            ).content
+            # 构建 LLM 消息：系统提示词 + 项目上下文 + 技能上下文 + MCP 工具描述 + 用户消息
+            system_prompt = self._decision.get("system_prompt") or knowledge.get("system_prompt", "")
+            # 注入当前科研项目上下文
+            project_ctx = self._reasoning.get("project_context", "")
+            if project_ctx:
+                system_prompt = system_prompt + project_ctx
+            # 注入技能与 MCP 工具上下文
+            enhanced_prompt = self._enhance_system_prompt(system_prompt, skill_context)
             messages = [{"role": "system", "content": enhanced_prompt}]
             # 多轮历史注入（已经 token 压缩，见 main.py _inject_history_into_request）
             _ctx = self._perceived.get("context") or {}
@@ -1067,19 +939,8 @@ class ResearchAgent(BaseAgent):
                 from backend.modules.attachments.service import inject_images_into_messages
 
                 messages = inject_images_into_messages(messages, _vision_parts)
-            if _show_reasoning:
-                # 真实步骤（预处理）：历史注入轮数、当前模型、随附图片数
-                emit_reasoning(self._build_pretrace_facts(_perceived_ctx, module))
             reply = await self.llm_service.chat_completion(
-                messages, budget=CHAT_LLM_BUDGET, max_tokens=CHAT_LLM_MAX_TOKENS,
-                # 主回答调用：显式声明「本次要展示思考」。非维塔据此启用结构化
-                # 切分；维塔据此开启上游原生思考（其上游自行切分，走不到切分分支）。
-                # 自校验/附件压缩等子调用不传该参数，不会白白多跑一轮长推理。
-                structured_thinking=_show_reasoning,
-                # 主回答调用：声明本次是「生成给用户看的正文」。SSE 场景（绑定了
-                # content sink）下据此向上游请求真流式并实时下发正文增量，气泡正文
-                # 随生成逐段出现；子调用不传该参数，其输出不会混进正文流。
-                stream_answer=True,
+                messages, budget=CHAT_LLM_BUDGET, max_tokens=CHAT_LLM_MAX_TOKENS
             )
             # 后处理：自动修正训练数据截止日期引用等问题表述
             reply = self._post_process_reply(reply)
@@ -1098,9 +959,6 @@ class ResearchAgent(BaseAgent):
             }
             if module in _DELIVERABLE_MODULES:
                 reply = await self._self_check_content(reply)
-                if _show_reasoning:
-                    # 真实步骤（校验）：确实执行了反幻觉自校验
-                    emit_reasoning("【系统】已完成反幻觉自校验（Self-Check）。")
             # LLM 回复已为真实内容
             # _fallback_qa：标记本次走的是「通用问答回落」路径，而非交付物生成路径。
             # 背景：识别层（identify_module）刻意放宽，用户问「适用性有哪些要求」也会
@@ -1139,207 +997,6 @@ class ResearchAgent(BaseAgent):
                 "provider_info": self.llm_service.get_provider_info(),
             },
             "module": module,
-            "_fallback_qa": True,
-        }
-
-    async def _dispatch_module_action(
-        self, module: str, message: str, suggestions: List[Any],
-    ) -> Optional[Dict[str, Any]]:
-        """
-        单意图分派：把原 act() 里的「模块 -> 实际操作 handler」分派链抽出为独立
-        方法，供 act() 与组合提问 _handle_combined_intents 复用同一套分派逻辑。
-
-        返回统一的 {reply, suggestions, data, module}；handler 未命中时返回 None
-        （交回通用问答 / LLM 路径）。
-        """
-        def _wrap(result: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-            if not result:
-                return None
-            return {
-                "reply": result.get("reply", ""),
-                "suggestions": suggestions,
-                "data": result.get("data"),
-                "module": module,
-            }
-
-        if module == "extensions":
-            return _wrap(await self._handle_extensions_action(message))
-        if module == "project_management":
-            return _wrap(await self._handle_project_action(message))
-        if module == "dashboard":
-            return _wrap(await self._handle_dashboard_action(message))
-        if module == "grade_assessment":
-            return _wrap(await self._handle_grade_action(message))
-        if module == "meta_analysis":
-            return _wrap(await self._handle_meta_action(message))
-        if module == "sample_size":
-            return _wrap(self._handle_sample_size_action(message))
-        if module == "ecrf_design":
-            return _wrap(await self._handle_ecrf_action(message))
-        if module == "protocol_generation":
-            # docx 项 3-2：上传方案上的修改请求优先于从零生成。
-            return _wrap(await self._handle_protocol_revise_action(message)) or \
-                _wrap(await self._handle_protocol_action(message))
-        if module == "sap_generation":
-            return _wrap(await self._handle_sap_action(message))
-        if module == "data_plan":
-            return _wrap(await self._handle_data_plan_action(message))
-        if module == "data_suitability":
-            return _wrap(await self._handle_data_suitability_action(message))
-        if module == "csr_generation":
-            return _wrap(await self._handle_csr_action(message))
-        if module == "literature_search":
-            return _wrap(await self._handle_literature_action(message))
-        if module == "paper_reading":
-            return _wrap(await self._handle_paper_reading_action(message))
-        if module == "paper_comparison":
-            return _wrap(await self._handle_paper_comparison_action(message))
-        if module == "proposal_writing":
-            return _wrap(await self._handle_proposal_writing_action(message))
-        if module == "data_management":
-            return _wrap(await self._handle_data_management_action(message))
-        return None
-
-    # 组合提问的连接词（并列/顺承）：出现这些词才认为用户在同一句里表达了多个意图。
-    _MULTI_INTENT_CONNECTORS = (
-        "并且", "同时", "然后", "接着", "以及", "另外", "顺便", "还有", "再有",
-    )
-    # 含「并」的常见复合词：拆分前先保护，避免「合并/并发」等被误当作连接词。
-    _BING_COMPOUNDS = (
-        "合并", "并发", "并列", "并非", "一并", "兼并", "吞并", "并行", "归并",
-        "并集", "并线", "并排",
-    )
-    # 「交付物请求 + 内容要求清单」的清单引导语：出现它说明用户是在给某一交付物
-    # 列**构成小节**（如「研究方案…请明确以下要素：1.背景…4.样本量…」），而非另起
-    # 多个请求。此时不得按子句拆成组合提问（见 _handle_combined_intents）。
-    _ENUMERATED_SPEC_MARKERS = (
-        "以下要素", "以下要求", "以下内容", "以下方面", "以下要点", "以下几个",
-        "以下几点", "需要包含", "需包含", "应包含", "请包含", "包含以下", "包括以下",
-    )
-    # 交付物的「内嵌环节」模块：这些词与「生成/撰写某交付物」共现时，通常是在罗列
-    # 该交付物应包含的小节（如研究方案里的样本量估算依据），而非另起一个独立请求。
-    # 反之 literature_search / meta_analysis / 另一类交付物等属于独立模块，应照常
-    # 按组合提问分别处理（见 _handle_combined_intents）。
-    _DELIVERABLE_EMBEDDED_MODULES = frozenset({"sample_size"})
-
-    def _split_intent_clauses(self, text: str) -> List[str]:
-        """把一句「组合提问」按标点与连接词拆成若干子句。"""
-        normalized = text or ""
-        # 先保护含「并」的复合词，避免被下面的「并」连接词切分误伤
-        placeholders: Dict[str, str] = {}
-        for i, word in enumerate(self._BING_COMPOUNDS):
-            if word in normalized:
-                ph = f"\u0000{i}\u0000"
-                placeholders[ph] = word
-                normalized = normalized.replace(word, ph)
-        # 多字连接词直接作为切分点
-        for c in self._MULTI_INTENT_CONNECTORS:
-            normalized = normalized.replace(c, "\n")
-        # 裸「并」：仅当前后均为中文/字母数字时作为连接词（此时复合词已保护）
-        normalized = re.sub(
-            r"(?<=[\u4e00-\u9fffA-Za-z0-9])并(?=[\u4e00-\u9fffA-Za-z0-9])",
-            "\n", normalized,
-        )
-        parts = re.split(r"[，,；;。\n]+", normalized)
-        clauses: List[str] = []
-        for p in parts:
-            for ph, word in placeholders.items():
-                p = p.replace(ph, word)
-            p = p.strip()
-            if p:
-                clauses.append(p)
-        return clauses
-
-    async def _handle_combined_intents(
-        self, message: str, suggestions: List[Any],
-    ) -> Optional[Dict[str, Any]]:
-        """
-        组合提问（docx 项 1）：用户在同一句里提出多个可执行请求时，
-        逐个子意图分派并合并结果。
-
-        触发条件（全部满足）：
-        - 用户实际提问（【用户问题】之后）含并列/顺承连接词；
-        - 按子句识别出 ≥2 个不同的「可执行模块」。
-
-        返回合并后的 {reply, suggestions, data, module}；不满足条件时返回 None，
-        交回 act() 的单意图分派 / 通用问答路径。
-        """
-        user_query = self._extract_user_query(message)
-        if not user_query:
-            return None
-        if self._has_negation_or_exclusion(message):
-            return None
-        if not any(c in user_query for c in self._MULTI_INTENT_CONNECTORS) \
-                and "并" not in user_query:
-            return None
-
-        modules: List[str] = []
-        for clause in self._split_intent_clauses(user_query):
-            m = self.identify_module(clause)
-            if m in self._ACTIONABLE_MODULES and m not in modules:
-                modules.append(m)
-        if len(modules) < 2:
-            return None
-
-        # 交付物请求特例：整条消息其实是「生成/撰写某类交付物」（如「制定研究方案」），
-        # 却因行文里的「并」（如「…并指出潜在偏倚」）被误判成组合提问。此时子句多是该
-        # 交付物的**内容要求**（样本量估算依据…），逐条派发会把「样本量估算依据」当成
-        # 单点样本量计算，因参数不足而整条阻断、连方案主体都拿不到。
-        # 仅当旁支子句**全是交付物的内嵌环节**（或用户显式列了内容清单）时才交回单意图
-        # 路径，由交付物模块接管整条请求，样本量等小节在其大纲中以内嵌占位呈现
-        # （见 _build_protocol_outline_reply）。若旁支是真正独立的模块请求
-        # （literature_search / meta_analysis / 另一类交付物…），仍按组合提问分别处理。
-        deliverable = self._deliverable_module_for_message(user_query)
-        if deliverable:
-            _others = [m for m in modules if m != deliverable]
-            _enumerated_spec = any(k in user_query for k in self._ENUMERATED_SPEC_MARKERS)
-            _all_embedded = bool(_others) and all(
-                m in self._DELIVERABLE_EMBEDDED_MODULES for m in _others
-            )
-            if _enumerated_spec or _all_embedded:
-                return None
-
-        parts: List[str] = []
-        merged_data: Dict[str, Any] = {"_combined_modules": modules}
-        promoted_module: Optional[str] = None
-        promoted_content: Optional[str] = None
-        for m in modules:
-            res = await self._dispatch_module_action(m, message, suggestions)
-            if not res or not res.get("reply"):
-                continue
-            label = self._MODULE_LABELS.get(m, m)
-            parts.append(f"## {label}\n\n{res['reply']}")
-            sub_data = res.get("data")
-            if sub_data:
-                merged_data[m] = sub_data
-                if promoted_content is None and isinstance(sub_data, dict):
-                    dc = sub_data.get("_deliverable_content")
-                    if isinstance(dc, str) and dc.strip():
-                        promoted_module = m
-                        promoted_content = dc
-        if not parts:
-            return None
-
-        merged_reply = (
-            "> 已识别到多个请求，以下按顺序分别处理：\n\n"
-            + "\n\n---\n\n".join(parts)
-        )
-        if promoted_module and promoted_content:
-            # 含完整交付物正文（如研究方案）：顶层透出供 feedback() 质检与落盘，
-            # 避免只保存对话摘要；module 同步为该交付物模块。
-            merged_data["_deliverable_content"] = promoted_content
-            return {
-                "reply": merged_reply,
-                "suggestions": suggestions,
-                "data": merged_data,
-                "module": promoted_module,
-            }
-        # 纯轻量子结果合并：标记为非交付物路径，避免按交付物规格误判为失败。
-        return {
-            "reply": merged_reply,
-            "suggestions": suggestions,
-            "data": merged_data,
-            "module": modules[0],
             "_fallback_qa": True,
         }
 
@@ -1478,17 +1135,6 @@ class ResearchAgent(BaseAgent):
             except Exception:
                 pass
 
-        # 用户在本轮显式选择的研究设计类型（前端向导追加的「补充信息」块）
-        # 优先级最高：用户显式选择 > 活跃项目 > 默认值。此前该选择被整体丢弃，
-        # 用户在向导里选了「回顾性 RWE」，生成结果却恒为默认 RCT，与选择不符。
-        try:
-            _design_choice = self._extract_study_design_choice(
-                self._perceived.get("message") or "")
-        except Exception:
-            _design_choice = ""
-        if _design_choice:
-            facts["study_type"] = _design_choice
-
         if not facts["specialty"]:
             facts["specialty"] = default_specialty
         if not facts["study_type"]:
@@ -1538,95 +1184,6 @@ class ResearchAgent(BaseAgent):
             return False
         return any(k in msg for k in self._CONSULT_INTENT_MARKERS)
 
-    # ---- 语义路由辅助：生成意图 / 否定排除 / 输出约束 检测 ----
-    # 明确的「生成/产出交付物」动作词。裸名词（如 ecrf/crf/病例报告）不在此列，
-    # 否则「帮我写一封…邮件说明 eCRF 里 query 太多」会被劫持成 eCRF 生成请求。
-    _GENERATION_ACTION_MARKERS = (
-        "生成", "设计", "创建", "制作", "构建", "搭建", "执行",
-        "generate", "design", "create",
-    )
-    # 「写/撰写」类动词语义较泛（如「写邮件」），默认不认；
-    # 仅当调用方已另行要求领域名词时（allow_write=True）才纳入，避免误触发。
-    _GENERATION_WRITE_MARKERS = (
-        "写", "撰写", "编制", "起草", "拟定", "制定",
-    )
-    # 否定词：与动作词共现时表示「不要执行该动作」。
-    _NEGATION_MARKERS = ("不要", "别", "不用", "不必", "无需", "不需要", "禁止", "勿")
-    # 单字「别」常出现在「特别/分别/区别/个别/级别/性别/类别/告别/离别」等词中，
-    # 这些前置字出现时不视为否定。
-    _NEGATION_BIES_PREFIX = "特分区告个级性类差离派"
-    # 可被否定的动作词（生成类 + 计算/执行类）。
-    _NEGATED_ACTION_MARKERS = (
-        "生成", "设计", "创建", "制作", "构建", "搭建", "算", "计算", "执行", "跑",
-        "制定", "撰写", "编制", "起草", "拟定",
-    )
-    # 显式「只要解释/只对比区别」的排除意图。
-    _EXCLUSION_INTENT_MARKERS = (
-        "只说说区别", "只说区别", "只解释", "只回答", "只要解释",
-        "区别是什么", "有什么不同", "有什么区别", "区别在哪",
-    )
-    # 用户显式限制输出长度/格式的约束词（命中则不得追加任何自动生成段）。
-    _OUTPUT_CONSTRAINT_MARKERS = (
-        "只输出", "只回答", "一句话", "仅返回", "不要解释", "不超过",
-    )
-
-    def _has_generation_intent(self, message: str, allow_write: bool = False) -> bool:
-        """判断消息是否包含明确的「生成/产出交付物」动作意图。
-
-        只认动作词，裸名词（如 ecrf/crf/病例报告）不算。``allow_write=True``
-        时额外认「写/撰写/编制/起草/拟定」——仅供已要求领域名词的 handler 使用
-        （写邮件等泛用表达因缺少领域名词，本就不会到达这些 handler）。
-        """
-        text = (message or "").lower()
-        markers = self._GENERATION_ACTION_MARKERS
-        if allow_write:
-            markers = markers + self._GENERATION_WRITE_MARKERS
-        return any(k in text for k in markers)
-
-    def _has_negation_or_exclusion(self, message: str) -> bool:
-        """判断消息是否含「不要执行某动作」或「只要解释/对比」的否定/排除意图。
-
-        命中后调用方应返回 None，交回通用问答路径，不得执行交付物生成或计算。
-        """
-        text = (message or "").lower()
-        # 显式排除意图（只要解释/只对比区别）直接命中
-        if any(k in text for k in self._EXCLUSION_INTENT_MARKERS):
-            return True
-        # 否定词后 8 字窗口内出现动作词，即视为否定了该动作
-        for neg in self._NEGATION_MARKERS:
-            start = 0
-            while True:
-                idx = text.find(neg, start)
-                if idx < 0:
-                    break
-                # 单字「别」位于"特别/分别/区别"等词中时不作否定处理
-                if neg == "别" and idx > 0 and text[idx - 1] in self._NEGATION_BIES_PREFIX:
-                    start = idx + 1
-                    continue
-                if any(a in text[idx:idx + 8] for a in self._NEGATED_ACTION_MARKERS):
-                    return True
-                start = idx + 1
-        return False
-
-    def _has_output_constraint(self, message: str) -> bool:
-        """判断消息是否显式限制输出长度/格式（只输出/只回答/一句话/不超过N字等）。"""
-        text = (message or "").lower()
-        return any(k in text for k in self._OUTPUT_CONSTRAINT_MARKERS)
-
-    def _should_apply_quality_charter(self, module: str, message: str) -> bool:
-        """该请求是否应注入交付物质量规约（交付物模块 + 生成请求）。
-
-        与 LoopChecker 的「质量规约」同源：让模型在生成阶段就按检查判据自检，
-        从源头减少 issue，而不是产出后靠后台补充循环事后返工。
-        复用 feedback() 的 DELIVERABLE_MODULES，确保「注入判据的模块」与
-        「会落盘并质检的模块」完全一致——否则两者漂移会再次出现
-        「生成时没拿到判据、检查时却被按交付物标准打分」。
-        咨询类提问（如「什么是敏感性分析」）不注入。
-        """
-        if module not in self.DELIVERABLE_MODULES:
-            return False
-        return not self._is_consultative_query(message)
-
     # 用户消息中「请/帮我 + 生成/撰写…」这类祈使前缀，仅用于剥离指令套话，
     # 保留其后真正的研究设想描述。
     _IDEA_LEAD_RE = re.compile(
@@ -1643,20 +1200,6 @@ class ResearchAgent(BaseAgent):
         re.IGNORECASE,
     )
 
-    # 「基于（上传的）附件/资料生成方案」这类请求：本身不含研究设想，研究设想
-    # 应由附件正文给出。命中则不把该句当作研究设想，返回空串交调用方回退。
-    _ATTACHMENT_REF_RE = re.compile(
-        r"(?:基于|根据|依据|参考|按照)[^。；;，,\n]{0,16}"
-        r"(?:附件|上传|文档|资料|文献|文件)"
-    )
-    # 用户列出的「方案应包含哪些内容」清单（非研究设想本体）：
-    #   ……研究方案，方案内容包括但不限于：1. 研究背景…；2. 研究设计…；……
-    _CONTENT_SPEC_RE = re.compile(
-        r"[，,。；;]?\s*(?:方案)?内容(?:应|需|须|要)?包括?"
-        r"(?:但不限于|以下|如下)?\s*[:：].*$",
-        re.S,
-    )
-
     def _derive_idea_from_message(self, message: str) -> str:
         """
         从用户本轮消息中提取研究设想。
@@ -1669,145 +1212,27 @@ class ResearchAgent(BaseAgent):
         仅当消息本身是明确的生成指令（命中 _EXPLICIT_GENERATE_MARKERS）且剥离
         指令套话后仍有足够实质内容时才返回，否则返回空串，交由原有的项目描述/
         名称回退逻辑处理。
-
-        清洗对象（此前的整段污染源）：
-          - 附件正文：只取【用户问题】之后的用户可见文本，附件正文不属于设想；
-          - 前端向导追加的「补充信息」块：结构化补充项，不是设想；
-          - 「内容包括但不限于：1.…；2.…」这类内容要求清单，不是设想本体。
         """
         if not message or not any(k in message for k in self._EXPLICIT_GENERATE_MARKERS):
             return ""
-        # 只用【用户问题】部分：附件正文（若有）会污染研究设想与最终标题
-        text = self._extract_user_query(message)
-        # 向导「补充信息」块是结构化补充项，不是研究设想
-        if self._WIZARD_SUPPLEMENT_MARK in text:
-            text = text.split(self._WIZARD_SUPPLEMENT_MARK, 1)[0]
-        text = self._IDEA_LEAD_RE.sub("", text.strip())
+        text = self._IDEA_LEAD_RE.sub("", message.strip())
         # 交付物名称可能套两层（如「……的 RCT 完整研究方案」）
         for _ in range(2):
             stripped = self._IDEA_TAIL_RE.sub("", text)
             if stripped == text:
                 break
             text = stripped
-        # 「……内容包括但不限于：1. ……；2. ……」是内容要求清单，不是研究设想
-        text = self._CONTENT_SPEC_RE.sub("", text)
         text = re.sub(r"\s+", " ", text).strip(" ，,。；;：:、-—")
         # 剥离后不足 6 个实义字符，说明只是「生成方案」这类空指令
         if len(re.sub(r"[\s\W_]", "", text)) < 6:
             return ""
-        # 纯「基于（上传的）附件生成方案」类指令：研究设想应由附件给出
-        if self._ATTACHMENT_REF_RE.search(text):
-            return ""
         return text
 
-    # 会话级研究要素抽取（D7）。
-    # 背景：账号有一个「活跃项目」，此前被无条件注入为「强制约束」，导致
-    # 「银屑病会话按 NSCLC 项目作答」的上下文串味（D7）。用户在对话里显式
-    # 声明的适应症/疾病等要素，应优先于账号默认项目。
-    _SESSION_INDICATION_PATTERNS = (
-        re.compile(r"适应症\s*(?:是|为|叫|：|:|=)\s*([^\s，,。；;、\n（(]{1,24})"),
-        re.compile(r"(?:疾病|病种|适应症)\s*(?:是|为|：|:)\s*([^\s，,。；;、\n（(]{1,24})"),
-        re.compile(r"(?:要|想|准备|计划)\s*(?:做|开展|研究)\s*(?:的)?\s*([^\s，,。；;、\n（(]{2,24}?(?:银屑病|湿疹|皮炎|哮喘|糖尿病|高血压|肿瘤|癌|癌|抑郁症|精神分裂症)[^\s，,。；;、\n（(]{0,12})"),
-    )
-
-    # 本会话历史中，最多回看多少条用户消息用于抽取会话级研究要素。
-    _SESSION_SCAN_HISTORY_LIMIT = 20
-
-    def _session_history_texts(self) -> List[str]:
-        """返回本会话历史中用户消息的文本（用于抽取会话级研究要素）。
-
-        历史由 main.py `_inject_history_into_request` 压缩后注入
-        `context['_history_messages']`，格式为 [{"role","content"}]。
-        仅取 user 角色，避免把助手回复里的项目名误当作用户声明。
-        """
-        ctx = self._perceived.get("context") or {}
-        history = ctx.get("_history_messages") if isinstance(ctx, dict) else None
-        texts: List[str] = []
-        if isinstance(history, list):
-            for m in history[-self._SESSION_SCAN_HISTORY_LIMIT:]:
-                if not isinstance(m, dict) or m.get("role") != "user":
-                    continue
-                c = m.get("content")
-                if isinstance(c, str) and c.strip():
-                    texts.append(c)
-                elif isinstance(c, list):
-                    for part in c:
-                        if isinstance(part, dict) and part.get("type") == "text":
-                            t = part.get("text")
-                            if isinstance(t, str) and t.strip():
-                                texts.append(t)
-        return texts
-
-    def _last_assistant_history_text(self) -> str:
-        """返回历史中最近一条助手消息的文本。
-
-        用于「确认事项」场景：确认消息本身只含事项标题与决策（如
-        「效应量假设来源 —— 同意」），并不携带参数数值；真正被确认的取值
-        写在**上一条助手回复**里。把这些取值并入解析来源，才能让已确立的
-        效应量/HR 等参数进入样本量计算，而不是因当前消息取不到值被误阻断。
-        """
-        ctx = self._perceived.get("context") or {}
-        history = ctx.get("_history_messages") if isinstance(ctx, dict) else None
-        if not isinstance(history, list):
-            return ""
-        for m in reversed(history):
-            if not isinstance(m, dict) or m.get("role") != "assistant":
-                continue
-            c = m.get("content")
-            if isinstance(c, str) and c.strip():
-                return c
-            if isinstance(c, list):
-                parts = [
-                    p.get("text") for p in c
-                    if isinstance(p, dict) and p.get("type") == "text"
-                    and isinstance(p.get("text"), str)
-                ]
-                joined = "\n".join(parts).strip()
-                if joined:
-                    return joined
-        return ""
-
-    @classmethod
-    def _extract_session_indication(cls, *texts: str) -> str:
-        """从本会话消息（含多轮历史）中抽取用户显式声明的适应症/疾病。
-
-        仅返回用户「显式声明」的适应症；未声明时返回空串（此时仍以账号
-        默认项目为准）。该结果用于与默认项目做冲突判定（D7）。
-        """
-        for text in texts:
-            if not text:
-                continue
-            for pat in cls._SESSION_INDICATION_PATTERNS:
-                m = pat.search(text)
-                if m:
-                    val = (m.group(1) or "").strip()
-                    if val:
-                        return val
-        return ""
-
-    def _session_context_block(self, session_indication: str) -> str:
-        """D7：会话内显式声明的研究要素块（优先于账号默认项目）。"""
-        if not session_indication:
-            return ""
-        return "\n".join([
-            "\n\n=== 本会话已声明的研究要素（强制约束，优先于账号默认项目）===",
-            f"适应症/疾病: {session_indication}",
-            "来源: 本会话用户输入（会话级上下文），非账号默认项目。",
-            "【强制要求】涉及适应症、目标人群、终点等内容，一律以本会话声明为准；",
-            "引用账号默认项目的名称/研究类型时，必须注明「来源：账号默认项目」，",
-            "不得默认用默认项目覆盖本会话声明；两者冲突时不采用默认项目名称命名交付物。",
-        ])
-
-    def _build_project_context(self, session_indication: str = "") -> str:
+    def _build_project_context(self) -> str:
         """
         构建当前活跃项目的上下文信息，用于注入 LLM 系统提示词。
         使 LLM 生成的所有内容都针对当前科研项目。
-
-        D7：区分「会话上下文」与「账号默认项目」。用户在会话内显式声明的
-        研究要素（如适应症）优先于账号的活跃项目；两者冲突时把默认项目
-        降级为「背景参考」，并要求回答引用项目参数时注明来源。
         """
-        session_block = self._session_context_block(session_indication)
         try:
             from backend.modules.project_management.service import get_project_service
             from backend.database.connection import SessionLocal
@@ -1816,28 +1241,18 @@ class ResearchAgent(BaseAgent):
             svc = get_project_service()
             active_id = svc.get_active_project_id(user_id=self._active_scope_id())
             if not active_id:
-                return session_block
+                return ""
 
             db = SessionLocal()
             try:
                 project = svc.get_project(db, active_id, user_id=self._scope_user_id())
                 if not project:
-                    return session_block
+                    return ""
 
                 now = datetime.now()
                 date_str = now.strftime("%Y年%m月%d日")
 
-                # 会话声明与默认项目冲突判定：会话声明的适应症未出现在项目
-                # 名称/描述/专科中，即视为「串味」，把默认项目降级为背景参考。
-                _project_text = " ".join(
-                    str(project.get(k, "") or "") for k in ("name", "description", "specialty")
-                )
-                _conflict = bool(session_indication) and session_indication not in _project_text
-
-                if _conflict:
-                    parts = ["\n\n=== 用户默认项目上下文（背景参考；与本会话声明冲突时以本会话为准）==="]
-                else:
-                    parts = ["\n\n=== 当前科研项目上下文（强制约束）==="]
+                parts = ["\n\n=== 当前科研项目上下文（强制约束）==="]
                 parts.append(f"当前日期: {date_str}")
                 parts.append(f"项目名称: {project.get('name', '')}")
 
@@ -1881,14 +1296,7 @@ class ResearchAgent(BaseAgent):
                 # 强制指令
                 parts.append("")
                 parts.append("【强制要求】")
-                if _conflict:
-                    parts.append(
-                        "1. 本会话用户已显式声明适应症/疾病，涉及适应症、目标人群、终点的内容"
-                        "一律以本会话声明为准；上述默认项目仅供参考，不得覆盖用户当轮声明，"
-                        "也不得用默认项目名称命名本会话生成的交付物。"
-                    )
-                else:
-                    parts.append("1. 所有生成的内容必须紧密围绕上述项目信息，不得偏离项目主题。")
+                parts.append("1. 所有生成的内容必须紧密围绕上述项目信息，不得偏离项目主题。")
                 parts.append("2. 研究方案、标书、eCRF 等文档中的研究设计必须与上述研究类型一致。")
                 parts.append(f"3. 文档日期统一使用当前日期: {date_str}。")
                 parts.append("4. 涉及专科内容时，必须基于上述所属专科的专业知识。")
@@ -1915,11 +1323,11 @@ class ResearchAgent(BaseAgent):
                 parts.append("    司美格鲁肽相关处方记录预计可检索到5000+例患者，适合进行PSM匹配分析。'")
                 parts.append("===")
 
-                return session_block + "\n".join(parts)
+                return "\n".join(parts)
             finally:
                 db.close()
         except Exception:
-            return session_block
+            return ""
 
     # ============================================================
     # 输出后处理：自动修正 LLM 回复中的问题表述
@@ -2121,15 +1529,11 @@ class ResearchAgent(BaseAgent):
     #   - any_keywords: 回复中至少出现一个的关键词（OR逻辑）
     #   - result_indicators: 已有结果指示词（出现任一则跳过，避免重复追加）
     #   - content: 追加的内容（列表形式，每行一个元素）
-    #   - auto_append: 是否允许自动追加（默认 True；D4 起，含未实际计算的
-    #     伪造统计或通用模板的条目须显式置 False，一律不自动追加，防止
-    #     把未经计算的数字/技能模板无条件贴到回答后面）
+    # 所有追加内容基于已发表文献的真实数据和方法学标准，不编造数据
     # ============================================================
     _METHOD_RESULT_KB: Dict[str, Dict[str, Any]] = {
         # 3. 偏倚风险评估方法 → 追加评估结论
         "bias_assessment": {
-            # D4：该块含伪造的"研究1/2/3/4"逐研究偏倚评级示例，默认不自动追加
-            "auto_append": False,
             "intent_keywords": [
                 "偏倚", "RoB", "ROB", "rob", "Cochrane", "质量评价",
                 "质量评估", "证据质量", "文献质量",
@@ -2162,9 +1566,6 @@ class ResearchAgent(BaseAgent):
         },
         # 4. 统计分析方法 → 追加示例结果
         "statistical_analysis": {
-            # D4：该块含未实际计算的伪造统计量（HR=0.72、OR=0.65、p=0.003 等），
-            # 默认不自动追加。
-            "auto_append": False,
             "intent_keywords": [
                 "统计", "分析方法", "PSM", "倾向性评分", "回归", "检验",
                 "效应量", "Cox", "Kaplan", "生存分析", "ANOVA", "样本量",
@@ -2292,8 +1693,6 @@ class ResearchAgent(BaseAgent):
         },
         # 7. 随访方案 → 追加随访计划表
         "followup_plan": {
-            # D4：随访计划表属通用技能模板，默认不自动追加（避免答非所问）。
-            "auto_append": False,
             "intent_keywords": [
                 "随访", "follow-up", "follow up", "Follow-up", "访视", "观察期",
             ],
@@ -2330,9 +1729,6 @@ class ResearchAgent(BaseAgent):
         },
         # 8. 亚组分析 → 追加示例结果
         "subgroup_analysis": {
-            # D4：该块含未实际计算的伪造亚组效应量（各亚组 HR/CI 与交互 p 值），
-            # 默认不自动追加。
-            "auto_append": False,
             "intent_keywords": ["亚组", "subgroup", "分层分析", "交互作用"],
             "required_keywords": [],
             "any_keywords": ["亚组分析", "subgroup", "亚组比较"],
@@ -2367,9 +1763,6 @@ class ResearchAgent(BaseAgent):
         },
         # 9. 模拟能力描述 → 追加示例输出（特殊模式：需检测数值结果缺失）
         "capability_description": {
-            # D4：【示例输出】块含伪造统计（样本量 n=120/118、HR=0.72、
-            # 应答率 65% vs 42% 等），默认不自动追加。
-            "auto_append": False,
             "intent_keywords": [
                 "怎么", "如何", "步骤", "流程", "能做什么", "支持哪些",
                 "帮我", "教我", "示例", "举例", "模板",
@@ -2414,17 +1807,15 @@ class ResearchAgent(BaseAgent):
     async def _augment_with_results(self, reply: str, original_message: str) -> str:
         """
         检测 LLM 回复中的方法描述，自动追加执行结果。
-
-        D4：只追加"实际计算/实际检索所得"的结果，绝不追加凭空推算的伪造数据。
-        当前仅保留：
-        1. 检测 PubMed/Embase 检索式 → 执行 PubMed 真实检索（检索失败则什么都不追加）
-
-        其余若干"自动补充"块（数据源可行性、偏倚评估结论、统计示例结果、
-        随访计划表、亚组示例结果、示例输出等）因含未实际计算的数字/模板，
-        已改为默认不追加（见 _detect_and_augment_pattern）。
-
-        另：用户显式限制输出（只输出/只回答/一句话/不要解释/仅返回/不超过）时，
-        不追加任何自动块。
+        1. 检测 PubMed/Embase 检索式 → 尝试PubMed真实检索；失败则追加领域知识预估
+        2. 检测数据源推荐 → 追加可行性评估
+        3. 检测偏倚风险评估方法 → 追加评估结论
+        4. 检测统计分析方法 → 追加示例结果
+        5. 检测研究设计描述 → 追加可行性分析
+        6. 检测数据质量管理 → 追加质量指标
+        7. 检测随访方案 → 追加随访计划表
+        8. 检测亚组分析 → 追加示例结果
+        9. 检测模拟能力描述（无数值结果）→ 追加示例输出
         """
         if not reply:
             return reply
@@ -2432,11 +1823,6 @@ class ResearchAgent(BaseAgent):
         # 用户真实提问（剔除附件参考资料块），所有追加行为都必须与它相关
         user_query = self._extract_user_query(original_message)
         if not user_query.strip():
-            return reply
-
-        # D4/D8：用户显式限制输出（只输出/只回答/一句话/不要解释/仅返回/不超过）时，
-        # 一律不追加任何自动生成块，避免覆盖用户的格式/长度约束。
-        if self._has_output_constraint(original_message):
             return reply
 
         # ----------------------------------------------------------
@@ -2459,6 +1845,12 @@ class ResearchAgent(BaseAgent):
         if search_matches and not has_results_already:
             # 提取关键检索词
             search_terms = [m for m in search_matches if len(m) > 2]
+
+            # 检测是否包含RWE/观察性研究过滤条件
+            has_rwe_filter = any(kw in reply for kw in [
+                "Real-World Evidence", "Real World", "Observational Study",
+                "Retrospective", "真实世界", "观察性", "回顾性"
+            ])
 
             # 从检索词中提取主要干预药物名（优先英文通用名）
             drug_term = ""
@@ -2520,14 +1912,47 @@ class ResearchAgent(BaseAgent):
                     augment_lines.append("> 以上为PubMed实时检索结果。")
 
                     reply = reply + "\n" + "\n".join(augment_lines)
-                # D4：PubMed 不可用时不再追加「预计检索量/研究类型分布」等
-                # 未经实际检索、凭空推算的数字与条目——未实际计算的数据一律不展示。
+                else:
+                    # PubMed不可用 → 追加基于领域知识的检索预估
+                    estimate = self._estimate_search_results(
+                        drug_term, disease_term, has_rwe_filter
+                    )
+                    if estimate:
+                        reply = reply + "\n" + estimate
 
         # ----------------------------------------------------------
-        # 2. 数据源推荐：D4 不再自动追加"数据源可行性评估"块。
-        #    该块会贴出各数据库的"数据规模/覆盖范围"等未经核实的数字，
-        #    属无条件伪造数据，故移除（数据源相关内容交回 LLM 正文回答）。
+        # 2. 检测数据源推荐 → 追加可行性评估
+        #    仅当用户确实在问数据源/可行性时才执行
         # ----------------------------------------------------------
+        datasource_intent = any(kw in user_query for kw in [
+            "数据源", "数据库", "可行性", "可及性", "数据量", "真实世界数据",
+            "用什么数据", "哪些数据", "数据来源",
+        ])
+        has_feasibility = "可行性评估" in reply or "可及性" in reply or "数据量" in reply
+
+        if datasource_intent and not has_feasibility:
+            found_sources = []
+            for ds_name, ds_info in self._DATASOURCE_KEYWORDS.items():
+                if ds_name in reply:
+                    found_sources.append((ds_name, ds_info))
+
+            if found_sources:
+                augment_lines = [
+                    "",
+                    "---",
+                    "**【数据源可行性评估】**（自动补充）",
+                    "",
+                    "| 数据源 | 数据规模 | 覆盖范围 | 适用场景 |",
+                    "| :--- | :--- | :--- | :--- |",
+                ]
+                for name, info in found_sources:
+                    augment_lines.append(
+                        f"| {name} | {info['scale']} | {info['coverage']} | {info['use_case']} |"
+                    )
+                augment_lines.append("")
+                augment_lines.append("> 以上为系统自动补充的数据源可行性评估，请结合实际可及性选择。")
+
+                reply = reply + "\n" + "\n".join(augment_lines)
 
         # ----------------------------------------------------------
         # 3-9. 检测其他"只有方法没有结果"的模式 → 自动追加示例结果
@@ -2555,10 +1980,7 @@ class ResearchAgent(BaseAgent):
         所有关键词均针对"原始回复快照"判断，不受本轮已追加内容影响，
         避免出现「A 段追加文本触发 B 段追加」的级联误触发。
 
-        D4：含未实际计算数字（伪造统计）或通用技能模板的条目已置
-        auto_append=False，一律不自动追加；此外，用户显式限制输出
-        （只输出/只回答/一句话/不要解释/仅返回/不超过）时整体直接返回，
-        不追加任何"（自动补充）"块。
+        所有追加内容标注"（自动补充）"，基于已发表文献的真实数据和方法学标准。
         """
         if not reply:
             return reply
@@ -2569,11 +1991,6 @@ class ResearchAgent(BaseAgent):
         user_query = self._extract_user_query(original_message)
         # 若无法识别用户提问，则不做任何追加（宁缺勿错）
         if not user_query.strip():
-            return reply
-
-        # D4/D8：用户显式限制输出（只输出/只回答/一句话/不要解释/仅返回/不超过）时，
-        # 不追加任何自动模板块，避免技能模板覆盖用户的格式/长度约束。
-        if self._has_output_constraint(original_message):
             return reply
 
         # 原始回复快照：所有触发判断都基于它，防止追加内容自我级联触发
@@ -2591,13 +2008,6 @@ class ResearchAgent(BaseAgent):
                 project_name = m.group(1).strip()
 
         for pattern_key, pattern_info in self._METHOD_RESULT_KB.items():
-            # ---- D4 门控：含未实际计算数字/模板的条目关闭自动追加 ----
-            # 这些"（自动补充）"块会把伪造的示例统计（HR/p/CI/样本量等）
-            # 或通用技能模板无条件贴到回答后面。凡声明 auto_append=False 的
-            # 条目一律跳过（默认 True 以保持其它条目的既有行为）。
-            if not pattern_info.get("auto_append", True):
-                continue
-
             # ---- 门控 0：用户提问意图（所有模式共用，最高优先级）----
             intent_kws = pattern_info.get("intent_keywords", [])
             if not intent_kws:
@@ -2680,152 +2090,6 @@ class ResearchAgent(BaseAgent):
         if marker in original_message:
             return original_message.rsplit(marker, 1)[-1].strip()
         return original_message.strip()
-
-    # 附件参考资料块的正文列（与 attachments.service.build_reference_block 一致）：
-    #   ### 资料 N｜文件：标题
-    #   来源：...
-    #   <正文>
-    _REF_BLOCK_ITEM_RE = re.compile(r"### 资料 \d+｜")
-
-    def _extract_attached_protocol(self, message: str) -> str:
-        """
-        从注入后的 message 里提取「上传的研究方案正文」。
-
-        用途：docx 反馈项 3(2)——用户上传研究方案附件后，希望在原方案基础上直接
-        修改并输出优化版。附件正文只存在于被注入的参考资料块中（位于【用户问题】
-        之前），这里解析各资料条目：优先返回标题含「方案/protocol/研究设计」的
-        条目正文；没有这类标记时退回全部附件正文；未携带附件（或全是无文本的
-        图片占位）时返回空串。
-        """
-        if not message or "随本次提问附带的参考资料" not in message:
-            return ""
-        # 参考资料块位于【用户问题】之前，截掉用户问题及其后的内容
-        body = message.split(self._USER_QUERY_MARKER, 1)[0]
-        chunks = self._REF_BLOCK_ITEM_RE.split(body)[1:]
-
-        def _clean(chunk: str) -> str:
-            # 第 1 行是「<kind>：<title>」；「来源：」行不是正文
-            lines = [
-                ln for ln in chunk.split("\n")[1:] if not ln.startswith("来源：")
-            ]
-            return "\n".join(lines).strip()
-
-        all_docs: List[str] = []
-        protocol_docs: List[str] = []
-        for chunk in chunks:
-            head = (chunk.split("\n", 1)[0] if chunk else "").lower()
-            text = _clean(chunk)
-            if not text or "未提取到文本内容" in text or "图片附件" in text:
-                continue
-            all_docs.append(text)
-            if any(k in head for k in ("方案", "protocol", "研究设计")):
-                protocol_docs.append(text)
-        if protocol_docs:
-            return "\n\n".join(protocol_docs)
-        return "\n\n".join(all_docs)
-
-    # 前端向导在提示词尾部追加的「补充信息」块（与 app.js 的
-    # WIZARD_AUGMENT_MARKER 一致）：
-    #   \n\n--- 补充信息 ---\n- <标题>：<取值>\n- <标题>：<取值>\n
-    _WIZARD_SUPPLEMENT_MARK = "--- 补充信息 ---"
-    _WIZARD_ITEM_RE = re.compile(r"^[-*]?\s*(?P<title>[^：:\n]+)[：:]\s*(?P<value>.+?)\s*$")
-    # 补充信息中「研究设计类型」项的标题关键词（按覆盖度从具体到宽泛排列）。
-    _DESIGN_TYPE_TITLE_KEYS = ("研究设计类型", "设计类型", "研究类型", "研究设计")
-    # 提示词**内联**声明的研究设计类型，覆盖三种写法：
-    #   括号：研究设计类型（RWE）
-    #   为/是：研究设计类型为真实世界研究 / 研究类型是 RCT
-    #   冒号：研究类型：真实世界研究
-    _DESIGN_PREFIX = r"(?:研究设计类型|设计类型|研究类型|研究设计)"
-    _DESIGN_VALUE = r"([^\n；;，,]{1,30})"
-    _INLINE_DESIGN_PATTERNS = (
-        re.compile(
-            _DESIGN_PREFIX + r"\s*(?:为|是)?\s*[:：]?\s*[（(]\s*([^)）\n]{1,30}?)\s*[)）]"
-        ),
-        re.compile(_DESIGN_PREFIX + r"\s*(?:为|是)\s*[:：]?\s*" + _DESIGN_VALUE),
-        re.compile(_DESIGN_PREFIX + r"\s*[:：]\s*" + _DESIGN_VALUE),
-    )
-    # 设计类型关键词白名单：只有命中这些词才认定为「真的声明了设计类型」，
-    # 从而把「研究设计类型（如 RCT、观察性研究等）」这类**举例/待选**写法排除掉。
-    _DESIGN_KEYWORD_RE = re.compile(
-        r"(RWE|RWS|真实世界|观察性|回顾|前瞻|队列|病例对照|横断面|现况|"
-        r"RCT|随机对照|随机|单臂|干预性|"
-        r"COHORT|OBSERVATION|CASE[- ]?CONTROL|CROSS[- ]?SECTIONAL|"
-        r"RETROSPECTIVE|PROSPECTIVE|REAL[- ]?WORLD)",
-        re.I,
-    )
-    _DESIGN_EXAMPLE_MARKERS = ("如", "等", "或", "举例", "例如", "待定", "？", "?")
-
-    def _normalize_design_choice(self, raw: str) -> str:
-        """校验设计类型取值：剔除「举例/待选」写法，只保留真正的声明。"""
-        v = (raw or "").strip().strip("，,。；;：:、-— ")
-        if not v:
-            return ""
-        if any(m in v for m in self._DESIGN_EXAMPLE_MARKERS):
-            return ""
-        if not self._DESIGN_KEYWORD_RE.search(v):
-            return ""
-        return v
-
-    def _extract_wizard_supplements(self, message: str) -> Dict[str, str]:
-        """解析向导追加的「补充信息」块，返回 {标题: 取值}。
-
-        只解析【用户问题】之后的用户可见文本，避免附件正文中的同名字符串误命中。
-        """
-        text = self._extract_user_query(message)
-        if self._WIZARD_SUPPLEMENT_MARK not in text:
-            return {}
-        block = text.split(self._WIZARD_SUPPLEMENT_MARK, 1)[1]
-        out: Dict[str, str] = {}
-        for line in block.splitlines():
-            m = self._WIZARD_ITEM_RE.match(line.strip())
-            if not m:
-                continue
-            title = (m.group("title") or "").strip()
-            value = (m.group("value") or "").strip()
-            if title and value:
-                out[title] = value
-        return out
-
-    def _extract_study_design_choice(self, message: str) -> str:
-        """取用户**显式**选择/声明的研究设计类型（优先级最高）。
-
-        两个来源：
-          1. 前端向导追加的「补充信息」块（用户点了向导选项）；
-          2. 用户提示词里内联写明的「研究设计类型（RWE）」等。
-        此前两者都未被解析：用户明明写了 RWE，生成结果却恒为默认 RCT。
-        """
-        # 1) 向导「补充信息」块（用户显式点击的选择）
-        for title, value in self._extract_wizard_supplements(message).items():
-            if any(k in title for k in self._DESIGN_TYPE_TITLE_KEYS):
-                v = self._normalize_design_choice(value)
-                if v:
-                    return v
-        # 2) 提示词内联声明（只看【用户问题】，避免附件正文里的同名字符串误命中）
-        query = self._extract_user_query(message)
-        for rx in self._INLINE_DESIGN_PATTERNS:
-            for m in rx.finditer(query):
-                v = self._normalize_design_choice(m.group(1))
-                if v:
-                    return v
-        return ""
-
-    def _idea_from_source_material(self, text: str) -> str:
-        """从附件正文提取一个可作为研究设想的主题句（文档标题或首个实质行）。
-
-        用于「基于附件生成方案」这类本身不含研究设想的请求：附件主题即设想本体，
-        否则只能退回项目名或报「无法确定研究设想」。
-        """
-        if not text:
-            return ""
-        for raw in text.splitlines():
-            line = raw.strip().lstrip("#*>-\t ").strip()
-            line = re.sub(r"^[0-9]+[.、)）]\s*", "", line).strip()
-            if len(line) < 8:
-                continue
-            if any(k in line for k in ("目录", "参考文献", "附录", "缩略语")):
-                continue
-            return line[:60]
-        return ""
 
     def _has_numerical_results(self, reply: str) -> bool:
         """
@@ -3015,12 +2279,8 @@ class ResearchAgent(BaseAgent):
             logging.getLogger(__name__).debug("构建技能上下文失败: %s", e)
             return ""
 
-    def _enhance_system_prompt(
-        self, base_prompt: str, skill_context: str,
-        include_quality_charter: bool = False,
-    ) -> str:
-        """增强系统提示词：注入技能/MCP 上下文、全局反幻觉约束，
-        并按需追加「交付物质量规约」（与 LoopChecker 共用同一份判据）。"""
+    def _enhance_system_prompt(self, base_prompt: str, skill_context: str) -> str:
+        """增强系统提示词，注入技能和 MCP 工具信息，并追加全局反幻觉约束"""
         parts = [base_prompt]
 
         # 注入技能上下文
@@ -3060,10 +2320,8 @@ class ResearchAgent(BaseAgent):
             "3. 统计结果（p 值、HR、OR、RR、置信区间）必须有依据，不得凭空生成；"
             "如为方法学示例，须明确标注「示例数据」；\n"
             "4. 药物剂量必须在临床合理范围内，不得超说明书用量；\n"
-            "5. 不确定的信息用留有余地的保守措辞就地表述（如「需进一步查证」"
-            "「以最终数据为准」），禁止用推测代替事实；确需集中提示的，在文末以"
-            "「附：待确认事项」纯文本小节列出。不要在正文使用「待补充」「待确认」"
-            "这类方括号占位符——质量检查会把占位符判为交付物缺陷；\n"
+            "5. 不确定的信息请明确说明「需进一步查证」或使用【待补充】占位，"
+            "禁止用推测代替事实；\n"
             "6. 避免绝对化表述（如「100%有效」「根治」「无任何副作用」），"
             "改用「显著降低风险」「在 XX 人群中观察到」等留有余地的措辞；\n"
             "7. 文末如引用文献，请附「参考文献」章节，确保引用编号与正文一一对应；\n"
@@ -3073,16 +2331,6 @@ class ResearchAgent(BaseAgent):
             "严禁猜测、编造，或套用训练数据中其他模型的名称与架构"
             "（说明自己的角色定位与能力范围不受此限，例如「我是一名临床科研智能助手」）。"
         )
-
-        # ===== 交付物质量规约（与 LoopChecker 共用同一份判据）=====
-        # 只有「生成正式交付物」的请求才注入：把检查器的五维度判据前置到生成阶段，
-        # 让模型一次写到位，而不是产出后靠后台补充循环返工。咨询类提问不注入。
-        if include_quality_charter:
-            try:
-                from backend.core.loop_checker import DELIVERABLE_QUALITY_CHARTER
-                parts.append(DELIVERABLE_QUALITY_CHARTER)
-            except Exception:  # 判据注入失败不应阻断生成
-                pass
 
         return "".join(parts)
 
@@ -3294,7 +2542,7 @@ class ResearchAgent(BaseAgent):
                 lines = [f"当前有 {result['count']} 个可用的 MCP 工具：\n"]
                 for t in result["tools"]:
                     lines.append(f"- **[{t['server']}] {t['name']}**: {t.get('description', '')[:100]}")
-                lines.append(f"\n如需调用工具，请说「调用工具 <工具名>，参数 key=value」，或直接给出 JSON：调用工具 <工具名> {{\"key\": \"value\"}}")
+                lines.append(f"\n如需调用工具，请说「调用工具 <工具名>，参数 key=value」")
                 return {"reply": "\n".join(lines), "data": result}
             else:
                 return {"reply": "当前没有可用的 MCP 工具。请先启动 MCP Server，如「启动 MCP Server github」", "data": result}
@@ -3316,40 +2564,30 @@ class ResearchAgent(BaseAgent):
                     tool_name = m.group(1).strip()
 
             if tool_name:
-                # 解析参数（JSON 优先，其次 key=value / key: value）
-                arguments = _parse_tool_arguments(message)
+                # 解析参数
+                arguments = {}
+                # 匹配 key=value 或 key: value 格式
+                param_matches = re.findall(r"(\w+)\s*[=:：]\s*([^\s，,]+)", message)
+                for key, value in param_matches:
+                    if key.lower() not in ("调用", "call", "工具", "tool", "参数", "mcp", "server"):
+                        # 尝试转换为数字
+                        try:
+                            if "." in value:
+                                arguments[key] = float(value)
+                            else:
+                                arguments[key] = int(value)
+                        except ValueError:
+                            arguments[key] = value
 
-                # 尝试自动调用（在所有运行中的 MCP Server 中查找），失败时重试一次
+                # 尝试自动调用（在所有运行中的 MCP Server 中查找）
                 result = await svc.call_mcp_tool_auto(tool_name, arguments)
-                if not result.get("success"):
-                    await asyncio.sleep(0.5)
-                    retry = await svc.call_mcp_tool_auto(tool_name, arguments)
-                    if retry.get("success"):
-                        result = retry
                 if result.get("success"):
-                    raw = result.get("result", "")
-                    raw_str = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
-                    if len(raw_str) > 3000:
-                        raw_str = raw_str[:3000] + "\n…（结果过长，已截断；如需完整结果请说明）"
-                    arg_note = (
-                        f"**参数：** {json.dumps(arguments, ensure_ascii=False)}\n\n"
-                        if arguments else "**参数：** （未解析到显式参数，已按默认/空参数调用）\n\n"
-                    )
-                    reply_text = f"✅ 工具 '{tool_name}' 调用成功\n\n{arg_note}"
-                    reply_text += f"**结果：**\n```\n{raw_str}\n```"
+                    reply_text = f"✅ 工具 '{tool_name}' 调用成功\n\n"
+                    reply_text += f"**参数：** {json.dumps(arguments, ensure_ascii=False)}\n\n"
+                    reply_text += f"**结果：**\n```\n{result.get('result', '')[:3000]}\n```"
                     return {"reply": reply_text, "data": result}
                 else:
-                    err = result.get("error", "未知错误")
-                    return {
-                        "reply": (
-                            f"❌ 工具 '{tool_name}' 调用失败：{err}\n\n"
-                            "可尝试：\n"
-                            "1) 输入「MCP 工具列表」确认工具名与可用参数；\n"
-                            "2) 确认对应 MCP Server 已启动（「启动 MCP Server <名称>」）；\n"
-                            "3) 重新表述参数（支持 `参数 key=value` 或直接给出 JSON）。"
-                        ),
-                        "data": result,
-                    }
+                    return {"reply": f"❌ 工具调用失败: {result.get('error', '未知错误')}\n\n请确保 MCP Server 已启动且工具名正确。可输入「MCP 工具列表」查看可用工具。", "data": result}
 
         # MCP 运行状态
         if any(kw in text_nospace for kw in ["mcp状态", "mcpstatus", "mcp运行", "运行状态"]):
@@ -4418,18 +3656,9 @@ class ResearchAgent(BaseAgent):
         text = message.lower().strip()
         text_nospace = text.replace(" ", "").replace(" ", "")
 
-        # D6：严格闸门——只有当用户显式请求仪表盘/概览时才生成看板，
-        # 否则返回 None 交回通用问答路径（避免「统计/进度」等泛词把普通
-        # 提问路由成看板，例如「统计数据计划里分析人群怎么划分」）。
-        if not any(k in text_nospace for k in [
-            "仪表盘", "看板", "总览", "概览", "dashboard",
-            "研究进展", "项目进度", "项目概览", "进度概览",
-            "全流程进度", "我的研究进展", "进度如何",
-        ]):
-            return None
-
         db = SessionLocal()
         try:
+            # 任何包含仪表盘关键词的请求都生成仪表盘
             dash_data = svc.get_global_dashboard(
                 db, user_id=self._scope_user_id(), active_key=self._active_scope_id()
             )
@@ -4865,114 +4094,6 @@ class ResearchAgent(BaseAgent):
             },
         }
 
-    # 设计类型 -> 必需参数（key, 人类可读名）。用于参数缺失时列出待补项。
-    _SAMPLE_SIZE_REQUIRED_PARAMS = {
-        "two_means": [
-            ("effect_size", "标准化效应量 d（或同时给出下列三项）"),
-            ("mean1", "试验组均值"), ("mean2", "对照组均值"), ("std", "标准差 σ"),
-        ],
-        "two_proportions": [
-            ("p1", "对照组预期发生率 p1（0~1，或百分数）"),
-            ("p2", "试验组预期发生率 p2（0~1，或百分数）"),
-        ],
-        # 单臂设计没有平行对照组：只要单组预期发生率；外部参照值可选，
-        # 不给则按估计精度法（默认半宽 0.10）估算。
-        "single_proportion": [
-            ("p_expected", "单组预期发生率（0~1，或百分数）"),
-        ],
-        "survival": [
-            ("hazard_ratio", "预期风险比 HR"),
-            ("median_control", "对照组中位生存期"),
-            ("accrual_time", "入组期（月）"),
-            ("follow_up", "随访期（月）"),
-        ],
-        "correlation": [("r", "预期相关系数 r")],
-        "anova": [
-            ("f_effect", "效应量 f（必需；依据既往研究/预实验估算，Cohen 参考：小 0.10 / 中 0.25 / 大 0.40）"),
-            ("num_groups", "组数 k（默认 3）"),
-        ],
-    }
-
-    # 阻断回复中附加的「未显式给出即采用惯例默认值」的参数口径。所有设计类型
-    # 都会用到 α / 把握度 / 脱落率，统一说明可让用户看到完整参数清单，而不是
-    # 只看到「缺哪个」。设计类型特有的默认值见下方 DESIGN 表。
-    _SAMPLE_SIZE_PARAM_DEFAULTS = [
-        "显著性水平 α：默认 0.05（双侧）；确证性试验常用单侧 0.025",
-        "把握度 1-β：默认 0.80；关键终点常要求 0.90",
-        "预计脱落率：默认 0（不膨胀）；给出后按 n_adj = n / (1 - 脱落率) 上调",
-    ]
-    _SAMPLE_SIZE_DESIGN_PARAM_DEFAULTS = {
-        "anova": ["组数 k：默认 3；请按实际分组数给出"],
-        "single_proportion": [
-            "外部参照值 p₀：未给出时按估计精度法估算，"
-            "允许的绝对误差半宽取 0.10（95% 置信区间半宽约 ±10 个百分点）",
-        ],
-    }
-
-    def _build_missing_params_reply(
-        self,
-        design_type: str,
-        result: Dict[str, Any],
-        section_label: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """D5：关键参数缺失时的「阻断计算 + 列出待补参数」回复。
-
-        对临床研究而言，「凭默认中等效应量给出每组例数」会被误当成已核实的
-        结果，风险远大于不给数值。因此这里明确不给出任何样本量数值，只列出
-        需要补充的参数，交用户补齐后重试（不得转交 LLM 编造数值）。
-        """
-        design_names = {
-            "two_means": "两组均数比较",
-            "two_proportions": "两组率比较",
-            "single_proportion": "单臂单组率",
-            "survival": "生存分析",
-            "correlation": "相关分析",
-            "anova": "方差分析",
-        }
-        missing = result.get("missing_params") or []
-        req_params = self._SAMPLE_SIZE_REQUIRED_PARAMS.get(design_type, [])
-        label_map = dict(req_params)
-        need = [label_map[m] for m in missing if m in label_map] or [
-            name for _k, name in req_params
-        ]
-
-        title = "## 样本量计算：参数不足，已阻断计算"
-        if section_label:
-            title += f"（{section_label}）"
-        lines = [
-            title,
-            "",
-            f"**研究设计：** {design_names.get(design_type, design_type)}",
-            "",
-            "为避免给出未经计算的样本量数值，本次**未执行计算**。请补充以下必需参数后重试：",
-            "",
-        ]
-        lines += [f"- {name}" for name in need]
-        defaults = (
-            self._SAMPLE_SIZE_DESIGN_PARAM_DEFAULTS.get(design_type, [])
-            + self._SAMPLE_SIZE_PARAM_DEFAULTS
-        )
-        if defaults:
-            lines += [
-                "",
-                "未显式给出的下列参数将采用惯例默认值（如与你的设计不符，请一并给出）：",
-            ]
-            lines += [f"- {d}" for d in defaults]
-        lines += [
-            "",
-            f"> 说明：{result.get('error') or '关键参数缺失'}",
-            "> 用户显式给出的参数（如把握度 90%）会覆盖默认值；未提供的关键参数不会被默认值替代。",
-        ]
-        return {
-            "reply": "\n".join(lines),
-            "data": {
-                "blocked": True,
-                "reason": "missing_params",
-                "design_type": design_type,
-                "missing_params": missing,
-            },
-        }
-
     def _wants_recalc(self, message: str) -> bool:
         """用户是否明确要求对样本量做「重新推算/二次推算」。
 
@@ -4982,10 +4103,6 @@ class ResearchAgent(BaseAgent):
         return any(h in text for h in _SAMPLE_SIZE_RECALC_HINTS)
 
     def _handle_sample_size_action(self, message: str) -> Optional[Dict[str, Any]]:
-        # D2：用户明确否定/排除计算（如「不要算数，只回答调哪个参数」）时，
-        # 不执行完整样本量计算，返回 None 交回通用问答路径。
-        if self._has_negation_or_exclusion(message):
-            return None
         wants_recalc = self._wants_recalc(message)
         substudies = self._extract_sample_size_substudies(message)
         if len(substudies) >= 2:
@@ -5047,20 +4164,6 @@ class ResearchAgent(BaseAgent):
 
         msg = message.lower().replace("，", ",").replace("（", "(").replace("）", ")")
 
-        # ---- 取值参考文本 ----
-        # 确认消息（【确认事项处理】）本身只含事项标题与决策（如「效应量假设来源
-        # —— 同意」），不含任何参数数值；被确认的取值写在**上一条助手回复**里。
-        # 若不并入该回复，确认后重算样本量会因「当前消息取不到效应量」而被误阻断。
-        # 故确认消息额外并入最近一条助手回复，使已确立的效应量/HR 等参数进入计算。
-        _ref = msg
-        if message.strip().startswith("【确认事项处理】"):
-            _prev_ai = self._last_assistant_history_text()
-            if _prev_ai:
-                _ref = msg + "\n" + (
-                    _prev_ai.lower()
-                    .replace("，", ",").replace("（", "(").replace("）", ")")
-                )
-
         # ---- 优先采信「研究设计基线」----
         # 基线在所有交付物之前确定，其 design_type 由主要终点的数据类型推导。
         # 若仅依赖消息正则，会出现「方案主要终点是连续变量、样本量却按率比较算」
@@ -5078,31 +4181,12 @@ class ResearchAgent(BaseAgent):
         #    因此先把这些噪声词从判定文本中剔除。
         # 2) 「生存率」同时含「生存」与「率」，生存分析的语义更具体，
         #    因此必须先判生存，再判率。
-        _msg_for_design = _ref
+        _msg_for_design = msg
         for _noise in (
             "失访率", "脱落率", "退出率", "缺失率", "入组率", "招募率",
             "随访率", "依从率", "保留率", "dropout",
         ):
             _msg_for_design = _msg_for_design.replace(_noise, " ")
-
-        # 单臂/无平行对照组的表述。必须在「率」类关键词之前识别：
-        # 单臂研究没有对照组，若按 two_proportions 处理，会被迫填写
-        # 「对照组预期发生率 p1」——等于凭空造出一个不存在的对照臂，
-        # 与 study_baseline 中「单臂研究不能凭空补安慰剂」的既定原则冲突。
-        # 「外部对照/历史对照」同属单臂（对照来自外部数据，不在本研究内）。
-        _single_arm = any(
-            k in _msg_for_design
-            for k in (
-                "单臂", "单组", "single-arm", "single arm", "single-arm study",
-                "single-group", "single group", "无平行对照", "无对照组",
-                "外部对照", "历史对照", "external control", "historical control",
-            )
-        )
-        # 用户显式给出 p1 与 p2 两个参数名时，按其本意仍按两组率比较处理。
-        _explicit_two_prop = bool(
-            re.search(r'(?:^|\W)p1\s*[=:]', _msg_for_design)
-            and re.search(r'(?:^|\W)p2\s*[=:]', _msg_for_design)
-        )
 
         design_type = _bl.get("design_type")
         if not design_type:
@@ -5116,10 +4200,7 @@ class ResearchAgent(BaseAgent):
                 design_type = "survival"
             elif re.search(r'(?:相关系数|correlation|(?:^|\W)r\s*[=:])', _msg_for_design):
                 design_type = "correlation"
-            # 注意：不能用裸词「效应量」判方差分析——「效应量」是各设计通用的
-            # 参数概念（如确认事项标题「效应量假设来源」），会使确认消息被误判成
-            # 方差分析并阻断计算。仅显式的方差分析标志词才判 anova。
-            elif re.search(r'(?:f_effect|f检验|方差分析|单因素方差|anova)', _msg_for_design):
+            elif re.search(r'(?:f_effect|效应量|anova|方差)', _msg_for_design):
                 design_type = "anova"
         if not design_type:
             if any(k in _msg_for_design for k in ["均数", "均值", "mean", "t检验"]):
@@ -5133,25 +4214,8 @@ class ResearchAgent(BaseAgent):
                 design_type = "two_proportions"
             elif any(k in _msg_for_design for k in ["相关", "correlation", "相关系数"]):
                 design_type = "correlation"
-            # 同上：裸词「方差」在「方差膨胀因子」等语境下并非方差分析，须用显式标志词。
-            elif any(k in _msg_for_design for k in ["方差分析", "f检验", "anova"]):
+            elif any(k in msg for k in ["方差", "anova", "f检验"]):
                 design_type = "anova"
-
-        # 单臂/无平行对照 → 单组率单臂设计，覆盖由二分类终点自动映射出的
-        # two_proportions（ENDPOINT_TYPE_TO_DESIGN: binary → two_proportions）。
-        # 仅当原判为两组率比较、或虽无判据但文本含「率」时才改写，
-        # 避免把单臂均数/生存研究误改为单组率；用户显式给出 p1/p2 时不改写。
-        _rate_hint = any(
-            k in _msg_for_design
-            for k in ["率", "比例", "proportion", "卡方", "应答", "缓解", "有效"]
-        )
-        if (
-            _single_arm
-            and not _explicit_two_prop
-            and (design_type == "two_proportions"
-                 or (design_type is None and _rate_hint))
-        ):
-            design_type = "single_proportion"
 
         if not design_type:
             if force_llm:
@@ -5166,10 +4230,8 @@ class ResearchAgent(BaseAgent):
             return None  # 无法识别设计类型，交由 LLM
 
         # 提取数值参数
-        # text 默认取当前消息；设计特定参数改传 _ref，以便确认消息也能复用
-        # 上一条助手回复中已确立的取值（如 HR、中位生存期）。
-        def extract_num(pattern_str, text=None):
-            m = re.search(pattern_str, msg if text is None else text)
+        def extract_num(pattern_str):
+            m = re.search(pattern_str, msg)
             return float(m.group(1)) if m else None
 
         # 检验参数同样以基线为准，保证与方案、SAP 中的表述一致
@@ -5195,15 +4257,6 @@ class ResearchAgent(BaseAgent):
                 or 0.0
             )
         )
-        # D5：用户以百分数表述（如「把握度 90%」「显著性 5%」）时，
-        # 正则取到的是 90 / 5，必须归一化为 0.90 / 0.05，否则会被
-        # statsmodels 视为非法概率而静默回退公式，甚至算出错误例数。
-        # 显式给出的参数优先于默认值，不得被 0.05 / 0.80 覆盖。
-        if alpha > 1:
-            alpha = alpha / 100.0
-        if power > 1:
-            power = power / 100.0
-        dropout = dropout / 100.0 if dropout > 1 else dropout
 
         # ---- 研究类型分流：RCT 与观察性研究的样本量口径不同 ----
         # RCT 依靠随机化消除混杂，公式只需覆盖抽样误差；
@@ -5250,14 +4303,13 @@ class ResearchAgent(BaseAgent):
                 params["confounder_r2"] = _r2
 
         # 根据设计类型提取特定参数
-        # 均以 _ref 为取值来源（非确认消息时 _ref 即当前消息，行为不变）。
         if design_type == "two_means":
-            params["mean1"] = extract_num(r'(?:均值1|组1|试验组|mean1)[=:\s]*([0-9.-]+)', _ref)
-            params["mean2"] = extract_num(r'(?:均值2|组2|对照组|mean2)[=:\s]*([0-9.-]+)', _ref)
-            params["std"] = extract_num(r'(?:标准差|sd|std)[=:\s]*([0-9.]+)', _ref)
+            params["mean1"] = extract_num(r'(?:均值1|组1|试验组|mean1)[=:\s]*([0-9.-]+)')
+            params["mean2"] = extract_num(r'(?:均值2|组2|对照组|mean2)[=:\s]*([0-9.-]+)')
+            params["std"] = extract_num(r'(?:标准差|sd|std)[=:\s]*([0-9.]+)')
             # 尝试从"两组均数比较，均值1=10，均值2=12，标准差=3"格式提取
             if not params.get("mean1") or not params.get("mean2") or not params.get("std"):
-                nums = re.findall(r'([0-9]+\.?[0-9]*)', _ref)
+                nums = re.findall(r'([0-9]+\.?[0-9]*)', msg)
                 # 过滤掉 alpha, power 等已知数值
                 known = {str(alpha), str(power), str(dropout)}
                 candidates = [float(n) for n in nums if n not in known and float(n) > 0]
@@ -5267,16 +4319,16 @@ class ResearchAgent(BaseAgent):
                     params["std"] = params.get("std") or candidates[2]
         elif design_type == "two_proportions":
             # 组别约定与前端表单标签保持一致：下标 1 = 对照组，下标 2 = 试验组
-            params["p1"] = extract_num(r'(?:p1|率1|对照组率)[=:\s]*([0-9.]+)', _ref)
-            params["p2"] = extract_num(r'(?:p2|率2|试验组率)[=:\s]*([0-9.]+)', _ref)
+            params["p1"] = extract_num(r'(?:p1|率1|对照组率)[=:\s]*([0-9.]+)')
+            params["p2"] = extract_num(r'(?:p2|率2|试验组率)[=:\s]*([0-9.]+)')
             # 支持基线消息的百分号写法：
             # 「对照组预期发生率 20%，试验组预期发生率 35%」
             if not params.get("p1"):
-                m = re.search(r'对照组预期发生率\s*([0-9.]+)\s*%', _ref)
+                m = re.search(r'对照组预期发生率\s*([0-9.]+)\s*%', msg)
                 if m:
                     params["p1"] = float(m.group(1)) / 100.0
             if not params.get("p2"):
-                m = re.search(r'试验组预期发生率\s*([0-9.]+)\s*%', _ref)
+                m = re.search(r'试验组预期发生率\s*([0-9.]+)\s*%', msg)
                 if m:
                     params["p2"] = float(m.group(1)) / 100.0
             # 兜底：仅接受带「率/比例」语境的数值，形如「对照组发生率 0.3」。
@@ -5287,61 +4339,36 @@ class ResearchAgent(BaseAgent):
                     r'(?:率|比例|发生|缓解|有效|应答|proportion|rate|percent)'
                     r'[^0-9%]{0,6}?(0\.\d+|1\.0)'
                 )
-                nums = rate_ctx.findall(_ref)
+                nums = rate_ctx.findall(msg)
                 known = {str(alpha), str(power), str(dropout)}
                 nums = [n for n in nums if n not in known]
                 if len(nums) >= 2:
                     params["p1"] = params.get("p1") or float(nums[0])
                     params["p2"] = params.get("p2") or float(nums[1])
-        elif design_type == "single_proportion":
-            # 单臂设计：不接受 p1（无平行对照组），只需单组预期发生率；
-            # 外部参照值 p0 为可选（给出则按效能法，否则按精度法）。
-            params["p_expected"] = extract_num(
-                r'(?:p_expected|预期发生率|单组率|单臂率|单组预期发生率)\s*[=:]\s*([0-9.]+)',
-                _ref,
-            )
-            if not params.get("p_expected"):
-                m = re.search(
-                    r'(?:预期发生率|单组率|单臂率|单组预期发生率)\s*[=:]?\s*([0-9.]+)\s*%',
-                    _ref,
-                )
-                if m:
-                    params["p_expected"] = float(m.group(1)) / 100.0
-            params["p0"] = extract_num(
-                r'(?:p0|外部参照值|参照值|目标值|外部对照率|历史对照率)\s*[=:]\s*([0-9.]+)',
-                _ref,
-            )
-            if params.get("p0") is None:
-                m = re.search(
-                    r'(?:外部参照值|参照值|目标值|外部对照|历史对照)\s*[=:]?\s*([0-9.]+)\s*%',
-                    _ref,
-                )
-                if m:
-                    params["p0"] = float(m.group(1)) / 100.0
         elif design_type == "survival":
             # 参数名必须与 SampleSizeService._survival 完全一致，
             # 否则服务层取不到值会返回 error 并被静默降级为 LLM 编造。
             params["hazard_ratio"] = extract_num(
-                r'(?:hr|风险比|hazard[_\s]*ratio|hazard)[=:\s]*([0-9.]+)', _ref
+                r'(?:hr|风险比|hazard[_\s]*ratio|hazard)[=:\s]*([0-9.]+)'
             )
             params["median_control"] = extract_num(
                 r'(?:对照组中位[生存期]*|median[_\s]*ctrl|median[_\s]*control|中位生存)'
-                r'[^0-9]{0,6}([0-9.]+)', _ref
+                r'[^0-9]{0,6}([0-9.]+)'
             )
             params["accrual_time"] = extract_num(
-                r'(?:入组[期时长]*|accrual[_\s]*time|accrual|招募[期]*)[^0-9]{0,6}([0-9.]+)', _ref
+                r'(?:入组[期时长]*|accrual[_\s]*time|accrual|招募[期]*)[^0-9]{0,6}([0-9.]+)'
             )
             params["follow_up"] = extract_num(
-                r'(?:随访[期时长]*|follow[_\s]*up|followup|follow)[^0-9]{0,6}([0-9.]+)', _ref
+                r'(?:随访[期时长]*|follow[_\s]*up|followup|follow)[^0-9]{0,6}([0-9.]+)'
             )
         elif design_type == "correlation":
-            params["r"] = extract_num(r'(?:r|相关系数|correlation)[=:\s]*([0-9.-]+)', _ref)
+            params["r"] = extract_num(r'(?:r|相关系数|correlation)[=:\s]*([0-9.-]+)')
         elif design_type == "anova":
             params["num_groups"] = int(
-                extract_num(r'(?:组数|k|groups|num_groups)[=:\s]*([0-9]+)', _ref) or 3
+                extract_num(r'(?:组数|k|groups|num_groups)[=:\s]*([0-9]+)') or 3
             )
             params["f_effect"] = extract_num(
-                r'(?:f_effect|f|效应量|effect)[=:\s]*([0-9.]+)', _ref
+                r'(?:f_effect|f|效应量|effect)[=:\s]*([0-9.]+)'
             )
 
         # 执行计算
@@ -5354,30 +4381,19 @@ class ResearchAgent(BaseAgent):
                     # 用户明确要求「重新推算」：即便设计类型被误判、公式参数套不出，
                     # 也不能回填附件原文（那等于没算），一律放行给 LLM 二次推算。
                     return None
-                # 附件原文已明确写出样本量时，忠实回填（该回复已注明「未作二次推算」），
-                # 这属于引用来源、而非用默认参数编造数值。此判定须先于 D5 阻断。
                 stated = self._extract_stated_sample_size(message)
                 if stated:
                     return self._build_stated_sample_size_reply(stated, section_label)
-                # D5：无可回填的原文数值、且关键参数缺失时硬阻断——列出待补参数，
-                # 绝不转交 LLM 用默认中等效应量「编造」一个看似已核实的样本量。
-                if result.get("missing_params"):
-                    return self._build_missing_params_reply(
-                        design_type, result, section_label)
                 return None  # 参数不足，交由 LLM
 
             # 构建展示回复
             design_names = {
                 "two_means": "两组均数比较",
                 "two_proportions": "两组率比较",
-                "single_proportion": "单臂单组率",
                 "survival": "生存分析",
                 "correlation": "相关分析",
                 "anova": "方差分析",
             }
-            # 单臂设计没有平行对照组：结果表与结论不得出现「每组」的表述，
-            # 否则会让人误以为本研究存在对照臂。
-            _single_arm_design = design_type == "single_proportion"
 
             # 从项目上下文中取出项目名称与专科，写入报告头部。
             # 样本量报告原本只有统计参数，不含任何项目标识，
@@ -5434,56 +4450,12 @@ class ResearchAgent(BaseAgent):
 
             lines.append(f"| 指标 | 未调整 | 调整后（含失访补偿） |")
             lines.append(f"| :--- | :--- | :--- |")
-            if _single_arm_design:
-                lines.append(f"| 所需样本量 | {n_per} | {adj_per} |")
-                lines.append(f"| 合计（单臂，无对照组） | {total} | {adj_total} |")
-            else:
-                lines.append(f"| 每组样本量 | {n_per} | {adj_per} |")
-                lines.append(f"| 总样本量 | {total} | {adj_total} |")
+            lines.append(f"| 每组样本量 | {n_per} | {adj_per} |")
+            lines.append(f"| 总样本量 | {total} | {adj_total} |")
 
             # ---- 观察性研究：混杂校正与匹配损耗后的口径 ----
             _obs = bool(result.get("is_observational"))
-            if _obs and result.get("rwe_single_arm"):
-                _vif = result.get("variance_inflation_factor")
-                _r2v = result.get("confounder_r2")
-                _ret = result.get("ps_match_retention")
-                lines.append(f"")
-                lines.append(f"#### 观察性研究口径调整")
-                lines.append(f"")
-                lines.append(
-                    f"上表为不考虑混杂的理论最小样本量，"
-                    f"本研究为 **{_stype or study_type_for_calc or '观察性研究'}** "
-                    f"且为单臂设计（无平行对照组），须叠加混杂校正与数据完整性损耗："
-                )
-                lines.append(f"")
-                lines.append(f"| 项目 | 数值 | 说明 |")
-                lines.append(f"| :--- | :--- | :--- |")
-                lines.append(
-                    f"| 混杂校正方差膨胀因子 VIF | {_vif} | "
-                    f"暴露/预后变量被协变量解释的比例 R²={_r2v}，VIF=1/(1-R²) |"
-                )
-                lines.append(
-                    f"| 可分析对象数 | {result.get('rwe_analyzable_exposed')} | "
-                    f"多因素校正后满足效能/精度所需的可分析对象数 |"
-                )
-                lines.append(
-                    f"| 可分析数据保留率 | "
-                    f"{(float(_ret)*100 if _ret else 0):.0f}% | "
-                    f"数据缺失/随访不完整导致的可分析比例损耗 |"
-                )
-                lines.append(
-                    f"| **需从数据源识别例数** | **{result.get('rwe_total_enroll')}** | "
-                    f"数据源可用性评估应以此数为准 |"
-                )
-                lines.append(
-                    f"| 是否设平行对照组 | 否 | "
-                    f"单臂设计无内部对照；如需比较，采用外部/历史对照（间接比较） |"
-                )
-                _note = result.get("rwe_note")
-                if _note:
-                    lines.append(f"")
-                    lines.append(f"> {_note}")
-            elif _obs:
+            if _obs:
                 _vif = result.get("variance_inflation_factor")
                 _r2v = result.get("confounder_r2")
                 _ret = result.get("ps_match_retention")
@@ -5547,13 +4519,8 @@ class ResearchAgent(BaseAgent):
             lines.append(f"### 输入参数")
             lines.append(f"")
             for k, v in params.items():
-                if k in ("design_type", "alpha", "power", "dropout_rate"):
-                    continue
-                # 未提供的可选参数（如单臂设计的 p0）不写入参数表，
-                # 避免交付物里出现「p0 = None」这类空值。
-                if v is None:
-                    continue
-                lines.append(f"- `{k}` = {v}")
+                if k not in ("design_type", "alpha", "power", "dropout_rate"):
+                    lines.append(f"- `{k}` = {v}")
 
             # ---- 设计类型与方法学说明 ----
             # 样本量交付物此前仅有参数表（约 300 字），既不足最低篇幅要求，
@@ -5568,12 +4535,6 @@ class ResearchAgent(BaseAgent):
                     "两组独立样本率比较，适用于主要终点为二分类变量"
                     "（如有效率、缓解率、事件发生率）的两臂平行对照设计。"
                     "计算基于两独立样本率差的正态近似检验。"
-                ),
-                "single_proportion": (
-                    "单臂单组率设计，适用于不设平行对照组、主要终点为二分类变量"
-                    "（如有效率、缓解率、达标率）的单臂研究（含单臂真实世界研究、"
-                    "单臂Ⅱ期试验）。无外部参照值时按估计精度法估算；"
-                    "给出外部参照值 p₀（文献/登记/历史队列）时按单组率效能公式估算。"
                 ),
                 "survival": (
                     "生存分析（时间-事件）设计，适用于主要终点为"
@@ -5602,17 +4563,7 @@ class ResearchAgent(BaseAgent):
                 design_type,
                 "依据研究主要终点的数据类型与比较结构选定的样本量估算模型。",
             ))
-            if _obs and result.get("rwe_single_arm"):
-                lines.append(f"")
-                lines.append(
-                    "注：本研究为观察性（真实世界）单臂研究，不设随机分组，"
-                    "也不设平行对照组。上述公式给出的是「单臂队列」在无混杂条件下的"
-                    "理论最小例数，实际所需例数已按混杂校正与数据完整性损耗上调"
-                    "（见上文「观察性研究口径调整」）。主要分析应采用多因素回归"
-                    "校正基线混杂，并以外部/历史对照作参照开展间接比较，"
-                    "须明确交代参照来源与可比性局限，预设敏感性分析评估未测量混杂。"
-                )
-            elif _obs:
+            if _obs:
                 lines.append(f"")
                 lines.append(
                     "注：本研究为观察性（真实世界）研究，不设随机分组。"
@@ -5635,22 +4586,11 @@ class ResearchAgent(BaseAgent):
                 f"即在真实存在差异时能够检出该差异的概率为 {float(power)*100:.0f}%，"
                 f"相应第二类错误概率 β={1-float(power):.2f}。"
             )
-            if _obs and result.get("rwe_single_arm"):
-                lines.append(
-                    f"3. **分组说明**：本研究为单臂设计，不进行随机分配，"
-                    f"也不设平行对照组；样本量已按混杂校正与可分析数据保留率上调，"
-                    f"如需比较则采用外部/历史对照（间接比较）。"
-                )
-            elif _obs:
+            if _obs:
                 lines.append(
                     f"3. **分组与匹配比例**：本研究不进行随机分配，"
                     f"按暴露状态划分暴露组与非暴露组，"
                     f"以 1:{result.get('match_ratio', 1.0):g} 倾向性评分匹配构建可比队列。"
-                )
-            elif _single_arm_design:
-                lines.append(
-                    f"3. **设计说明**：本研究为单臂设计，全部受试者接受同一干预/暴露，"
-                    f"不设平行对照组，故样本量按单组率估算，不涉及组间分配比例。"
                 )
             else:
                 lines.append(
@@ -5663,62 +4603,16 @@ class ResearchAgent(BaseAgent):
                     f"按 n_adjusted = n / (1 - {dropout:.2f}) 上调，"
                     f"以保证可评价病例数满足效能要求。"
                 )
-                if _single_arm_design:
-                    lines.append(
-                        f"5. **最终结论**：本研究计划纳入 **{adj_total} 例**"
-                        f"（单臂设计，无对照组），其中可评价病例不少于 {total} 例。"
-                    )
-                else:
-                    lines.append(
-                        f"5. **最终结论**：本研究计划纳入 **{adj_total} 例**"
-                        f"（每组 {adj_per} 例），其中可评价病例不少于 {total} 例。"
-                    )
+                lines.append(
+                    f"5. **最终结论**：本研究计划纳入 **{adj_total} 例**"
+                    f"（每组 {adj_per} 例），其中可评价病例不少于 {total} 例。"
+                )
             else:
-                if _single_arm_design:
-                    lines.append(
-                        f"4. **最终结论**：本研究计划纳入 **{total} 例**"
-                        f"（单臂设计，无对照组）。"
-                    )
-                else:
-                    lines.append(
-                        f"4. **最终结论**：本研究计划纳入 **{total} 例**"
-                        f"（每组 {n_per} 例）。"
-                    )
-            if _obs and result.get("rwe_single_arm"):
-                # 编号需随「失访补偿」是否出现而浮动，否则会跳号（4 → 6）。
-                _idx = 6 if dropout > 0 else 5
                 lines.append(
-                    f"{_idx}. **混杂校正膨胀**：单臂真实世界研究无法通过随机化"
-                    f"平衡基线混杂，按方差膨胀因子 "
-                    f"VIF={result.get('variance_inflation_factor')} "
-                    f"（Hsieh 1998，多因素回归样本量修正）上调可分析例数；"
-                    f"再按可分析数据保留率 "
-                    f"{(float(result.get('ps_match_retention') or 0))*100:.0f}% "
-                    f"上调至需识别例数 **{result.get('rwe_total_enroll')} 例**。"
+                    f"4. **最终结论**：本研究计划纳入 **{total} 例**"
+                    f"（每组 {n_per} 例）。"
                 )
-                _plan = adj_total if dropout > 0 else total
-                _identify = result.get("rwe_total_enroll")
-                lines.append("")
-                lines.append("> **两类例数口径说明（不构成矛盾）**")
-                lines.append("> ")
-                lines.append(
-                    f"> - **计划纳入 {_plan} 例**："
-                    f"*之后*进入主要分析的可评价目标例数，"
-                    f"用于研究方案、SAP 与知情同意的对外表述。"
-                )
-                if _identify:
-                    lines.append(
-                        f"> - **需识别 {_identify} 例**："
-                        f"*之前*须从真实世界数据源中检索筛查的记录规模，"
-                        f"用于评估数据源可行性与数据提取工作量。"
-                    )
-                lines.append("> ")
-                lines.append(
-                    "> 两者为同一推导链上的不同环节（需识别 → 可分析/计划纳入），"
-                    "引用时须标明口径，不得互相替换。单臂设计不产生「有效样本量」"
-                    "（该口径依赖两组匹配队列）。"
-                )
-            elif _obs:
+            if _obs:
                 # 编号需随「失访补偿」是否出现而浮动，否则会跳号（4 → 6）。
                 _idx = 6 if dropout > 0 else 5
                 lines.append(
@@ -5831,13 +4725,9 @@ class ResearchAgent(BaseAgent):
         from backend.modules.project_management.service import get_project_service
         from backend.database.connection import SessionLocal
 
-        # D1：只有用户明确请求「生成/设计/创建」交付物时才自动执行。
-        # 裸名词（ecrf/crf/病例报告）不再单独触发，避免「帮我写一封…邮件说明
-        # eCRF 里 query 太多」这类表达被劫持成完整 eCRF 生成。
-        # D2：用户明确否定/排除（如「别生成 eCRF，只说说两者区别」）时不生成。
-        if self._has_negation_or_exclusion(message):
-            return None
-        if not self._has_generation_intent(message):
+        # 只有用户明确请求"生成"/"设计"/"创建" eCRF 时才自动执行
+        msg_lower = message.lower()
+        if not any(k in msg_lower for k in ["生成", "设计", "创建", "设计", "generate", "design", "create", "ecrf", "crf", "病例报告"]):
             return None
 
         # 从当前项目获取上下文。
@@ -6109,18 +4999,6 @@ class ResearchAgent(BaseAgent):
         text = message.lower().strip()
         text_nospace = text.replace(" ", "").replace(" ", "")
 
-        # D2：否定/排除意图 → 交回通用问答路径。
-        if self._has_negation_or_exclusion(message):
-            return None
-        # D1：仅「查看已有记录」或明确要求「执行/生成」Meta 分析时才进入生成流程；
-        # 方法咨询句（如「如何进行 Meta 分析」）交回通用问答。
-        _is_view = any(kw in text_nospace for kw in ["查看", "列表", "已有", "我的meta"])
-        _is_run = self._has_generation_intent(message, allow_write=True) or any(
-            kw in text_nospace for kw in ["执行", "运行", "跑一下", "做一下"]
-        )
-        if not _is_view and not _is_run:
-            return None
-
         db = SessionLocal()
         try:
             active_project_id = get_project_service().get_active_project_id(
@@ -6320,201 +5198,6 @@ class ResearchAgent(BaseAgent):
         return studies
 
     # ============================================================
-    # 研究方案「在原方案上直接修改」：实际执行逻辑（docx 反馈项 3-2）
-    # ============================================================
-    # 修订动作词：与「生成」区分——这些词表示在已有方案上做改动，而非从零生成。
-    _REVISE_VERBS = (
-        "修改", "优化", "完善", "改进", "改写", "润色", "调整",
-        "修订", "更新", "提升", "重写", "改成",
-    )
-
-    def _has_protocol_revise_intent(self, message: str) -> bool:
-        """是否「在已有（上传的）研究方案上做修改」的请求。
-
-        需同时命中方案类名词与修订动词，且非否定/排除意图；只看【用户问题】部分，
-        避免附件正文里的词误触发。
-        """
-        if self._has_negation_or_exclusion(message):
-            return False
-        text = self._extract_user_query(message).lower()
-        return (
-            any(k in text for k in ("方案", "protocol", "研究设计"))
-            and any(k in text for k in self._REVISE_VERBS)
-        )
-
-    async def _handle_protocol_revise_action(
-        self, message: str
-    ) -> Optional[Dict[str, Any]]:
-        """
-        在上传的研究方案基础上直接修改，输出优化后的完整方案。
-
-        用户反馈（docx 项 3-2）：上传方案后能列出优缺点，但不支持在原方案上直接
-        修改、输出优化版。这里取「附件里的方案正文 + 用户修改要求」，交模型在
-        保留原结构与关键信息的前提下改写；完整优化稿随 data 落盘为交付物
-        （与项 2 一致，不在对话窗口铺开全文）。
-        """
-        if not self._has_protocol_revise_intent(message):
-            return None
-        protocol_text = self._extract_attached_protocol(message)
-        # 没有上传方案正文时无法「在原方案上修改」，交回通用问答 / 生成路径
-        if not protocol_text:
-            return None
-        if not self.llm_service.is_available():
-            return None
-
-        user_query = self._extract_user_query(message)
-        _cap = 12000
-        _body = protocol_text[:_cap] + ("…" if len(protocol_text) > _cap else "")
-        revise_prompt = (
-            "你是临床研究方案设计专家。用户上传了一份研究方案，并提出了修改要求。\n"
-            "请在该方案原文的基础上直接修改，输出优化后的完整研究方案（Markdown）：\n"
-            "1. 保留原方案的章节结构与关键设计要素（研究类型、人群、干预、终点、"
-            "样本量、统计方法等），不得凭空替换为另一项研究；\n"
-            "2. 严格执行用户的修改要求；未涉及的章节保持原意，仅做必要的一致性与"
-            "规范性修订；\n"
-            "3. 如发现原方案存在明显缺陷，可在相应位置改进，但需与全文自洽；\n"
-            "4. 不要输出与方案无关的寒暄；不确定的信息用保守措辞表述。\n\n"
-            f"【用户修改要求】\n{user_query}\n\n"
-            f"【上传的研究方案原文】\n{_body}\n"
-        )
-        try:
-            optimized = await self.llm_service.chat_completion(
-                [
-                    {
-                        "role": "system",
-                        "content": "你是严谨的临床研究方案设计专家，输出用中文。",
-                    },
-                    {"role": "user", "content": revise_prompt},
-                ],
-                budget=CHAT_LLM_BUDGET,
-                max_tokens=CHAT_LLM_MAX_TOKENS,
-            )
-        except Exception:
-            return None
-        optimized = self._post_process_reply((optimized or "").strip())
-        if not optimized:
-            return None
-
-        # 对话窗口只给「修改说明 + 提示」，完整优化稿落盘为交付物（与项 2 一致）
-        reply = "\n".join([
-            "## 研究方案优化完成",
-            "",
-            f"**修改要求：** {user_query[:200]}",
-            "",
-            "> 已在原方案基础上完成修改，优化后的完整研究方案较长，已保存为交付物"
-            "（可在「研究方案」模块或交付物列表查看/下载）。如需针对某一章节继续"
-            "调整，请告诉我章节名与修改点。",
-        ])
-        return {
-            "reply": reply,
-            "data": {
-                "title": "研究方案（优化版）",
-                "_deliverable_content": optimized,
-            },
-        }
-
-    # ============================================================
-    # 研究方案「大纲」轻量通道
-    # ============================================================
-    # 用户只要「大纲/提纲/框架」而非完整正文时命中。要求同时排除「完整/全文/
-    # 正文/逐章」等指向完整交付物的表述，避免把「根据大纲生成完整方案」误判成
-    # 只要大纲（那种情况应走完整方案生成）。
-    _OUTLINE_INTENT_MARKERS = ("大纲", "提纲", "框架", "章节结构", "目录", "outline")
-    _FULL_TEXT_INTENT_MARKERS = ("完整", "全文", "正文", "逐章")
-
-    def _wants_protocol_outline(self, message: str) -> bool:
-        """用户是否只要「研究方案大纲/结构」（而非完整正文）。"""
-        text = (message or "").lower()
-        if not any(m in text for m in self._OUTLINE_INTENT_MARKERS):
-            return False
-        return not any(m in text for m in self._FULL_TEXT_INTENT_MARKERS)
-
-    def _sample_size_outline_note(self, message: str) -> str:
-        """研究方案大纲中「样本量」小节的说明（内嵌，替代整条阻断回复）。
-
-        能算出结果时给出例数；关键参数缺失时列出待补参数（不给任何数值）；
-        无法判定设计时给出通用待补说明。始终不让「参数不足」把整份大纲替换掉。
-        """
-        data: Dict[str, Any] = {}
-        try:
-            data = (self._handle_sample_size_action_single(message) or {}).get("data") or {}
-        except Exception:  # noqa: BLE001 - 取不到时退回通用说明
-            data = {}
-        if data.get("blocked"):
-            label_map = dict(self._SAMPLE_SIZE_REQUIRED_PARAMS.get(
-                str(data.get("design_type") or ""), []))
-            need = [
-                label_map[m] for m in (data.get("missing_params") or [])
-                if m in label_map
-            ]
-            if not need:
-                need = ["预期效应量", "显著性水平 α", "把握度 1-β"]
-            return (
-                "需补充关键参数后方可计算样本量，本大纲暂不给具体例数："
-                + "；".join(need) + "。"
-            )
-        total = data.get("adjusted_total_sample_size") or data.get("total_sample_size")
-        if total:
-            per = data.get("sample_size_per_group")
-            num = f"约 {total} 例" + (f"（每组约 {per} 例）" if per else "")
-            return f"按当前已给参数初步估算为{num}；正式数值以「样本量」模块输出为准。"
-        return (
-            "需补充关键参数（如预期风险比 HR、预期效应量/发生率等）后方可给出具体例数，"
-            "本大纲暂不给样本量数值。"
-        )
-
-    def _build_protocol_outline_reply(self, message: str) -> Optional[Dict[str, Any]]:
-        """研究方案「大纲」回复：只输出官方大纲骨架，不做逐章长文生成。
-
-        样本量小节以占位说明（或已能算出的例数）内嵌其中，而不是用一条
-        「样本量参数不足，已阻断计算」的提示整条替换掉整份大纲。
-        """
-        try:
-            from backend.modules.template_outlines import get_outline
-        except Exception:  # noqa: BLE001 - 取不到大纲时回退常规流程
-            return None
-        facts = self._resolve_project_facts(
-            default_specialty="内科", default_study_type="RCT",
-        )
-        study_type = str(facts.get("study_type") or "RCT")
-        outline = get_outline("protocol_generation", study_type)
-        if not outline:
-            return None
-
-        title = (
-            facts.get("name")
-            or self._derive_idea_from_message(message)
-            or "（待补研究设想）"
-        )
-        note = self._sample_size_outline_note(message)
-        lines: List[str] = [
-            "## 研究方案大纲",
-            "",
-            f"**研究标题：** {title}",
-            f"**所属专科：** {facts.get('specialty') or '内科'}",
-            f"**研究类型：** {study_type}",
-            "",
-            "**章节结构：**",
-            "",
-        ]
-        for lv, t in outline:
-            lines.append("  " * (int(lv) - 1) + f"- {t}")
-            if "样本量" in t:
-                lines.append("  " * (int(lv) - 1) + f"  > {note}")
-        lines += [
-            "",
-            "> 以上为研究方案章节大纲。如需完整正文（逐章撰写 + 质检 + 落盘），"
-            "请到「研究方案」模块发起生成。",
-        ]
-        return {
-            "reply": "\n".join(lines),
-            "data": {
-                "protocol_outline": True,
-                "study_type": study_type,
-            },
-        }
-
-    # ============================================================
     # 研究方案生成：实际执行逻辑
     # ============================================================
     async def _handle_protocol_action(self, message: str) -> Optional[Dict[str, Any]]:
@@ -6525,14 +5208,8 @@ class ResearchAgent(BaseAgent):
         from backend.modules.project_management.service import get_project_service
         from backend.database.connection import SessionLocal
 
-        # D2：用户明确否定/排除时不生成。
-        if self._has_negation_or_exclusion(message):
-            return None
-        # D1：必须同时命中方案类名词与「生成/设计/写」等动作，才视为生成请求；
-        # 否则（如「研究方案是什么」）返回 None 交回通用问答。
         msg_lower = message.lower()
-        if not (any(k in msg_lower for k in ["方案", "protocol", "研究设计"])
-                and self._has_generation_intent(message, allow_write=True)):
+        if not any(k in msg_lower for k in ["方案", "protocol", "研究设计", "生成方案", "设计方案", "写方案"]):
             return None
 
         # 从当前项目获取上下文（优先本次请求上下文，避免跨项目串扰）
@@ -6543,16 +5220,9 @@ class ResearchAgent(BaseAgent):
         specialty = facts["specialty"]
         study_type = facts["study_type"]
 
-        # 用户上传的附件正文（研究方案 / 参考文献等）作为**生成素材**注入方案
-        # 生成链。此前该正文完全没有进入生成链：`_handle_protocol_action` 不调用
-        # `_extract_attached_protocol`，`ProtocolGenerationService.generate()` 也没有
-        # 接收素材的入参，于是方案内容与用户上传的附件毫不相关。
-        source_material = self._extract_attached_protocol(message)
-
-        # 如果消息中有明确的研究设想，优先使用（只看【用户问题】，避免附件正文误命中）
+        # 如果消息中有明确的研究设想，优先使用
         import re
-        _user_query = self._extract_user_query(message)
-        idea_match = re.search(r'(?:设想|idea|研究问题|研究内容)[=:\s:：]+(.+?)(?:[,，。；;]|$)', _user_query, re.IGNORECASE)
+        idea_match = re.search(r'(?:设想|idea|研究问题|研究内容)[=:\s:：]+(.+?)(?:[,，。；;]|$)', message, re.IGNORECASE)
         if idea_match:
             study_idea = idea_match.group(1).strip()
         else:
@@ -6563,25 +5233,14 @@ class ResearchAgent(BaseAgent):
             _derived_idea = self._derive_idea_from_message(message)
             if _derived_idea:
                 study_idea = _derived_idea
-            elif source_material:
-                # 消息本身不含研究设想（如「基于附件生成方案」）：以附件主题为设想，
-                # 否则只会退回项目名甚至报「无法确定研究设想」。
-                study_idea = self._idea_from_source_material(source_material) or study_idea
 
         if not study_idea:
-            # 用户已通过向导确认「补充信息」，明确要生成方案：此时即便消息与
-            # 项目都未给出研究设想，也用中性占位继续生成，而不是静默退回通用
-            # 问答（此前靠"被污染的整段指令"充当设想，清洗后不能再依赖它）。
-            if self._extract_wizard_supplements(message):
-                study_idea = "拟开展的临床研究"
-            else:
-                return None  # 无法确定研究设想，交由 LLM
+            return None  # 无法确定研究设想，交由 LLM
 
         params = {
             "research_idea": study_idea,
             "specialty": specialty,
             "study_type": study_type,
-            "source_material": source_material,
         }
 
         # 注入前序阶段已确定的样本量结果，保证方案与样本量交付物数字一致
@@ -6618,57 +5277,43 @@ class ResearchAgent(BaseAgent):
             if result.get("error"):
                 return None
 
-            # 完整方案正文：用于交付物保存与 Loop 质检，不在对话窗口铺开。
-            # 用户反馈「不建议在对话窗口页面上展示完整的研究方案，篇幅太长」，
-            # 因此对话气泡只给摘要+章节概览，完整正文随 data 下发，由
-            # feedback() 存为交付物文件（可在「研究方案」模块/交付物列表查看下载）。
-            sections = result.get("sections", [])
-            references = result.get("references", [])
-
-            full_lines: List[str] = []
-            for sec in sections:
-                sec_title = sec.get("title", "")
-                sec_content = sec.get("content", "")
-                # 章标题固定为 H2，子节为 H3/H4，与 outline_markdown_heads 一致
-                full_lines.append(f"## {sec_title}")
-                full_lines.append(f"")
-                full_lines.append(sec_content)
-                full_lines.append(f"")
-            if references:
-                full_lines.append(f"### 参考文献")
-                full_lines.append(f"")
-                for i, ref in enumerate(references, 1):
-                    full_lines.append(f"{i}. {ref}")
-                full_lines.append(f"")
-            full_content = "\n".join(full_lines)
-
-            # 对话窗口展示：摘要 + 章节概览（标题 + 字数），不铺完整正文。
+            # 构建展示回复
             lines = [
                 f"## 研究方案生成结果",
                 f"",
                 f"**研究标题：** {result.get('title', '')}",
                 f"**所属专科：** {specialty}",
                 f"**研究类型：** {study_type}",
-                f"**章节数：** {len(sections)}",
-                f"",
-                f"**章节概览：**",
                 f"",
             ]
-            for sec in sections:
-                _t = sec.get("title", "")
-                _c = sec.get("content", "") or ""
-                lines.append(f"- {_t}（{len(_c)} 字）")
+
+            sections = result.get("sections", [])
+            lines.append(f"**已生成 {len(sections)} 个章节的完整方案内容：**")
             lines.append(f"")
-            lines.append(
-                f"> 完整研究方案正文较长，已保存为交付物（可在「研究方案」模块"
-                f"或交付物列表查看/下载）。如需在对话中查看某一章节，请告诉我章节名。"
-            )
+
+            for sec in sections:
+                sec_title = sec.get("title", "")
+                sec_content = sec.get("content", "")
+                # 章标题固定为 H2，子节为 H3/H4，与 outline_markdown_heads 一致
+                lines.append(f"## {sec_title}")
+                lines.append(f"")
+                lines.append(sec_content)
+                lines.append(f"")
+
+            # 参考文献
+            references = result.get("references", [])
+            if references:
+                lines.append(f"### 参考文献")
+                lines.append(f"")
+                for i, ref in enumerate(references, 1):
+                    lines.append(f"{i}. {ref}")
+                lines.append(f"")
+
+            lines.append(f"> 研究方案已自动生成，包含完整的方法与预期结果。如需调整某个章节，请告诉我。")
 
             return {
                 "reply": "\n".join(lines),
-                # _deliverable_content：让 feedback() 用完整正文做质检与落盘，
-                # 而不是用这段摘要，避免交付物文件被摘要覆盖。
-                "data": {**result, "_deliverable_content": full_content},
+                "data": result,
             }
         except Exception:
             return None
@@ -6682,13 +5327,8 @@ class ResearchAgent(BaseAgent):
         """
         from backend.modules.sap_generation.service import SAPGenerationService
 
-        # D2：用户明确否定/排除时不生成。
-        if self._has_negation_or_exclusion(message):
-            return None
-        # D1：必须同时命中 SAP 类名词与「生成/设计/写」等动作，才视为生成请求。
         msg_lower = message.lower()
-        if not (any(k in msg_lower for k in ["sap", "统计计划", "统计分析计划"])
-                and self._has_generation_intent(message, allow_write=True)):
+        if not any(k in msg_lower for k in ["sap", "统计计划", "统计分析计划", "生成sap", "写sap"]):
             return None
 
         # 从当前项目获取上下文（优先本次请求上下文，避免跨项目串扰）
@@ -6891,14 +5531,11 @@ class ResearchAgent(BaseAgent):
         """
         from backend.modules.data_plan.service import DataPlanService, is_rwe
 
-        # D2：用户明确否定/排除时不生成。
-        if self._has_negation_or_exclusion(message):
-            return None
-        # D1：必须同时命中计划类名词与「生成/设计/写」等动作，才视为生成请求。
         msg_lower = message.lower()
-        if not (any(k in msg_lower for k in [
+        if not any(k in msg_lower for k in [
             "数据管理计划", "数据治理计划", "dmp", "dgp",
-        ]) and self._has_generation_intent(message, allow_write=True)):
+            "数据管理", "数据治理",
+        ]):
             return None
 
         # 优先本次请求上下文，避免跨项目串扰
@@ -7006,10 +5643,6 @@ class ResearchAgent(BaseAgent):
 
         msg_lower = message.lower()
 
-        # 第零道：D2 否定/排除意图。用户明确"别生成/只解释区别"时不生成。
-        if self._has_negation_or_exclusion(message):
-            return None
-
         # 第一道：咨询意图排除。
         # 「如何撰写符合ICH E3规范的临床研究报告（CSR）？请说明核心内容结构」
         # 这类问法过去会命中下方的 "研究报告"／"csr" 而走完整生成流程，
@@ -7027,11 +5660,6 @@ class ResearchAgent(BaseAgent):
             "csr", "临床研究报告", "临床总结报告", "研究总结报告",
             "临床试验报告", "总结报告", "生成报告", "写报告",
         ]):
-            return None
-
-        # 第三道：D1 生成意图闸门。仅提到 csr/报告 等名词但无"生成/写"等
-        # 动作（如「csr 是什么」）时不生成，交回通用问答。
-        if not self._has_generation_intent(message, allow_write=True):
             return None
 
         # 从当前项目获取上下文（优先本次请求上下文，避免跨项目串扰）
@@ -7225,31 +5853,6 @@ class ResearchAgent(BaseAgent):
             return base
         return base + " " + " ".join(extras)
 
-    def _parse_requested_paper_count(self, message: str) -> Optional[int]:
-        """解析用户消息中期望返回的文献篇数上限。
-
-        支持「只要1篇」「给我2篇」「3篇即可」「1篇」等表达（含中文数字）。
-        取出现的篇数中的最小值作为上限；未命中时返回 None。
-        """
-        text = message or ""
-        _cn = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5,
-               "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
-        nums: List[int] = []
-        for m in self._re.finditer(r"(\d+)\s*篇", text):
-            try:
-                n = int(m.group(1))
-            except ValueError:
-                continue
-            if 1 <= n <= 50:
-                nums.append(n)
-        for m in self._re.finditer(r"([一二两三四五六七八九十])\s*篇", text):
-            n = _cn.get(m.group(1))
-            if n:
-                nums.append(n)
-        if not nums:
-            return None
-        return min(nums)
-
     async def _handle_literature_action(self, message: str) -> Optional[Dict[str, Any]]:
         """
         当用户请求文献检索时，调用 LiteratureSearchService 执行实际检索。
@@ -7257,11 +5860,7 @@ class ResearchAgent(BaseAgent):
         from backend.modules.literature_search.service import LiteratureSearchService
 
         msg_lower = message.lower()
-        # 新增「推荐/荐读/给我几篇」等荐读表达；用户说「推荐几篇文献」也应触发检索。
-        if not any(k in msg_lower for k in [
-            "检索", "搜索文献", "查文献", "搜文献", "找文献", "literature search",
-            "推荐", "荐读", "介绍几篇", "给我几篇", "推荐几篇",
-        ]):
+        if not any(k in msg_lower for k in ["检索", "搜索文献", "查文献", "搜文献", "找文献", "literature search"]):
             return None
 
         # 从当前项目获取检索关键词（优先本次请求上下文，避免跨项目串扰）
@@ -7338,14 +5937,9 @@ class ResearchAgent(BaseAgent):
             if _n is not None and 1 <= _n <= 50:
                 _year_window_override = _n
 
-        # 篇数不敏感修复：解析用户在对话中显式要求的篇数（如「我只要1篇」
-        # 「给我2篇」），作为返回文献数的上限，避免要求 1 篇却返回 8 篇。
-        _requested_count = self._parse_requested_paper_count(message)
-        _max_results = 10 if _requested_count is None else min(10, _requested_count)
-
         params: Dict[str, Any] = {
             "query": search_query,
-            "max_results": _max_results,
+            "max_results": 10,
         }
         if _year_window_override is not None:
             params["year_window"] = _year_window_override
@@ -7405,7 +5999,7 @@ class ResearchAgent(BaseAgent):
                 _exec_display = ", ".join([t for t in executed_terms if t]) or "—"
                 lines.append(f"**实际入式概念：** {_exec_display}")
                 lines.append(
-                    f"**本次放宽未入式（非核心限定词）：** "
+                    f"**本次放宽未入式（分期/治疗线数限定词）：** "
                     f"{', '.join([t for t in dropped_terms if t])}"
                 )
             if _is_translated:
@@ -7429,15 +6023,6 @@ class ResearchAgent(BaseAgent):
             # 「检索词」行给出，此处不再重复「英文检索术语」。
             if search_term and query != search_term:
                 lines.append(f"**实际检索式：** `{search_term}`")
-            # 无 [pt] 过滤器的研究类型（真实世界证据类）未参与 AND，此处显式披露标签，
-            # 避免用户误以为该研究类型限定已生效（真实世界证据在 PubMed 无 [pt] 过滤器）。
-            _st_labels = result.get("study_type_labels") or []
-            if _st_labels:
-                lines.append(
-                    f"**研究类型标签（未参与检索式）：** "
-                    f"{', '.join([t for t in _st_labels if t])}"
-                    f"（PubMed 无对应 [pt] 过滤器，仅作标签披露，不参与 AND）"
-                )
             # --- 术语过滤透明度：展示 build_search_term 主动剔除的「脏词」及原因 ---
             _removed = result.get("removed_terms") or []
             _reasons = result.get("removal_reasons") or {}
@@ -7514,7 +6099,7 @@ class ResearchAgent(BaseAgent):
                 lines.append(f"")
                 if _has_relax:
                     lines.append(
-                        f"> 注：本次为达到最小命中数已放宽，非核心限定词"
+                        f"> 注：本次为达到最小命中数已放宽，分期/治疗线数限定词"
                         f"（{', '.join([t for t in dropped_terms if t])}）未进入实际"
                         f"检索式；其余核心人群/干预要素均已入式。"
                     )
@@ -7585,8 +6170,7 @@ class ResearchAgent(BaseAgent):
                     _drop_desc = ", ".join([t for t in dropped_terms if t]) or "无"
                     lines.append(
                         f"> 可尝试：① 减少并列干预概念；② 去掉研究类型 [pt] 过滤器；"
-                        f"③ 放宽非核心限定（分期/治疗线数/高危人群/分子分型/研究类型标签）"
-                        f"（本次已放宽：{_drop_desc}）；"
+                        f"③ 放宽分期/治疗线数限定（本次已放宽：{_drop_desc}）；"
                         f"④ 扩大发表年份窗口或改用同义检索词。"
                     )
                 lines.append(f"")
@@ -8248,18 +6832,8 @@ class ResearchAgent(BaseAgent):
         """
         from backend.modules.proposal_writing.service import ProposalWritingService
 
-        # D2：用户明确否定/排除（如「别写标书，只说区别」）时不生成。
-        if self._has_negation_or_exclusion(message):
-            return None
-
         msg_lower = message.lower()
         if not any(k in msg_lower for k in ["标书", "课题", "国自然", "申请", "立项", "资助", "基金"]):
-            return None
-
-        # D1：必须同时命中「撰写/生成/起草/编制/拟写」等动作词，才视为撰写请求；
-        # 仅提到「国自然/课题/基金」等名词（如「国自然是什么」「课题怎么选题」）
-        # 交回通用问答，避免被关键词劫持去生成整份标书。
-        if not self._has_generation_intent(message, allow_write=True):
             return None
 
         # 从当前项目获取上下文（优先本次请求上下文，避免跨项目串扰）
@@ -8754,15 +7328,6 @@ class ResearchAgent(BaseAgent):
         module = action_result.get("module") or self._decision.get("module", "general")
         data = action_result.get("data") or {}
 
-        # 质检/落盘用的正文可能与对话展示正文不同：研究方案等模块为控制对话
-        # 篇幅，只把「摘要」放进 reply，完整正文挂在 data["_deliverable_content"]。
-        # 这里统一取完整正文做 Loop 质检与交付物落盘，避免交付物被摘要覆盖。
-        _content_for_check = reply
-        if isinstance(data, dict):
-            _dc = data.get("_deliverable_content")
-            if isinstance(_dc, str) and _dc.strip():
-                _content_for_check = _dc
-
         # ---- 对交付物模块自动执行 Loop 质量检查 ----
         # 注意：自动完成流程（auto_complete=True）中跳过此处的 LoopChecker，
         # 因为 ProjectAutoComplete._generate_and_check() 会单独执行质量检查，
@@ -8774,16 +7339,11 @@ class ResearchAgent(BaseAgent):
         # 不是正式交付物，不能按交付物规格（字数 + 必需章节）质检，
         # 否则会出现「用户只是提问，却收到 10 分质检失败卡片」的误报。
         _is_fallback_qa = bool(action_result.get("_fallback_qa")) if isinstance(action_result, dict) else False
-        # 被阻断的回复（如样本量参数不足）不是交付物：它本身就没有正文/计算结果，
-        # 若仍按交付物规格（字数 + 必需章节）质检，用户每次「参数不足」都会收到
-        # 一张 20 多分的质检失败卡片，误导性远大于信息量。故一并跳过质检与落盘。
-        _is_blocked = bool(data.get("blocked")) if isinstance(data, dict) else False
         if (
             module in self.DELIVERABLE_MODULES
             and reply and reply.strip()
             and not _is_auto_complete
             and not _is_fallback_qa
-            and not _is_blocked
         ):
             try:
                 from backend.core.loop_checker import LoopChecker
@@ -8795,7 +7355,7 @@ class ResearchAgent(BaseAgent):
                 # 客户端早已 abort，整个回复连同已生成的交付物一起丢失。
                 # 剩余不足时 LoopChecker 内部会跳过 LLM 补充检查（规则检查照常执行）。
                 loop_check_result = await checker.check(
-                    content=_content_for_check,
+                    content=reply,
                     module=module,
                     project_context=project_ctx,
                     budget=self._remaining_budget(),
@@ -8806,11 +7366,6 @@ class ResearchAgent(BaseAgent):
                     data = {}
                 data["loop_check"] = loop_check_result
                 data["render_type"] = data.get("render_type") or "deliverable_with_loop"
-                # 报告渲染去重：render_type 为 deliverable_with_loop 时前端会渲染
-                # loop-check-card，已完整展示质检结果（分数/各项/问题/摘要）；
-                # 正文再追加一遍同样的报告会造成重复。仅当模块自带其它 render_type
-                # （前端不渲染该卡片）时，才回退到正文内联报告，保证质检结果不丢失。
-                _loop_card_renders = data.get("render_type") == "deliverable_with_loop"
 
                 # ---- 保存交付物到文件 ----
                 # 预置项目归属变量：保存 try 之外（补充循环）也要用到，
@@ -8851,18 +7406,11 @@ class ResearchAgent(BaseAgent):
                         pass
 
                     _stage_name = MODULE_CN_MAP.get(module, module)
-                    # 无项目归属时落到「独立对话」目录。按归属用户分区
-                    # （独立对话_U{uid}），以便下载端点按 user_id 定位、防止跨用户
-                    # 下载；匿名（无 uid）保持公共目录名。
-                    _chat_dir = "独立对话"
-                    _uid = self._owner_user_id()
-                    if _uid is not None:
-                        _chat_dir = f"独立对话_U{_uid}"
                     _file_path = save_deliverable(
-                        project_name=_proj_name or _chat_dir,
+                        project_name=_proj_name or "独立对话",
                         stage_name=_stage_name,
                         module=module,
-                        content=_content_for_check,
+                        content=reply,
                         loop_check=loop_check_result,
                         project_id=_proj_id,
                     )
@@ -8881,7 +7429,7 @@ class ResearchAgent(BaseAgent):
                 try:
                     from datetime import datetime as _sup_dt
                     from backend.modules.project_management.auto_complete import (
-                        unmet_target_count,
+                        unmet_target_count, DELIVERABLE_IMPROVE_MAX_ROUNDS,
                     )
                     _init_score = float(loop_check_result.get("total_score", 0) or 0)
                     _init_unmet = unmet_target_count(loop_check_result, _init_score)
@@ -8909,7 +7457,7 @@ class ResearchAgent(BaseAgent):
                             "stage_name": _stage_name or module,
                             "project_name": _proj_name or "独立对话",
                             "rounds": 0,
-                            "max_rounds": self.SUPPLEMENT_MAX_ROUNDS,
+                            "max_rounds": DELIVERABLE_IMPROVE_MAX_ROUNDS,
                             "unmet": _init_unmet,
                             "score": _init_score,
                             "message": (
@@ -8930,7 +7478,7 @@ class ResearchAgent(BaseAgent):
                                 project_name=_proj_name or "独立对话",
                                 project_id=_proj_id,
                                 stage_name=_stage_name or module,
-                                initial_content=_content_for_check,
+                                initial_content=reply,
                                 initial_loop=loop_check_result,
                                 file_path=_file_path,
                             )
@@ -8939,12 +7487,12 @@ class ResearchAgent(BaseAgent):
                             "task_key": _task_key,
                             "status": "running",
                             "unmet": _init_unmet,
-                            "max_rounds": self.SUPPLEMENT_MAX_ROUNDS,
+                            "max_rounds": DELIVERABLE_IMPROVE_MAX_ROUNDS,
                         }
                         logger.info(
                             "对话交付物「%s」启动后台补充循环：综合 %.1f 分，待达标 %d 项，上限 %d 轮",
                             _stage_name or module, _init_score, _init_unmet,
-                            self.SUPPLEMENT_MAX_ROUNDS,
+                            DELIVERABLE_IMPROVE_MAX_ROUNDS,
                         )
                 except Exception as _sup_exc:
                     logging.getLogger(__name__).warning(
@@ -8952,8 +7500,7 @@ class ResearchAgent(BaseAgent):
                     )
 
                 # 如果检查未通过，在回复末尾追加质量报告
-                # （仅当前端不会渲染 loop-check-card 时才追加，避免正文与卡片重复）
-                if not loop_check_result.get("overall_passed", False) and not _loop_card_renders:
+                if not loop_check_result.get("overall_passed", False):
                     score = loop_check_result.get("total_score", 0)
                     summary = loop_check_result.get("summary", "")
                     report_lines = [
@@ -9055,88 +7602,26 @@ class ResearchAgent(BaseAgent):
     # 对话单篇交付物「补到满分」后台循环
     # ============================================================
     @staticmethod
-    def _llm_supplement_check(loop_result: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        """取出已执行的 llm_supplement_check 结果（跳过 skipped 项）。"""
-        for chk in (loop_result or {}).get("checks", []) or []:
-            if chk.get("name") == "llm_supplement_check" and not chk.get("skipped"):
-                return chk
-        return None
+    def _supplement_pending_items(loop_result: Optional[Dict[str, Any]]) -> List[str]:
+        """从 llm_supplement_check 结果中取出「待补充内容」（issues + suggestions）。
 
-    @staticmethod
-    def _dedup_items(raw_items: Any) -> List[str]:
-        """字符串列表去空去重（保序）。"""
-        items: List[str] = []
-        for raw in (raw_items or []):
-            s = str(raw).strip()
-            if s and s not in items:
-                items.append(s)
-        return items
-
-    @classmethod
-    def _supplement_pending_items(cls, loop_result: Optional[Dict[str, Any]]) -> List[str]:
-        """「待补充内容」= 各维度检查的 issues（**可在文档内修补**的缺陷项）。
-
-        取**全部已执行检查**的 issues，而非只看 llm_supplement_check。原因：总分受
-        木桶封顶约束（= 关键维度最低分 + BUCKET_CAP_BONUS）支配，封顶线由分数最低
-        的关键维度决定。若该瓶颈维度是 hallucination_check 之类的非 llm_supplement
-        项，而补充闭环只吃 llm_supplement 的 issues，则无论补多少轮都触碰不到瓶颈，
-        分数原地不动（实测：补充 2 轮仍停在 75，因封顶线 65 = hallucination_check）。
-        汇总全部维度后，闭环才能作用于真正的瓶颈，把分数抬起来。
-
-        不取 suggestions：检查器本身是 LLM（temperature>0，角色设定为「严谨的审核
-        专家」），其 suggestions 属「还能更好」的开放式优化建议——对一份已合规的
-        文档也会持续产出，靠改写正文无法收敛到 0（实测 3 轮后仍残留 6 项）。故以
-        「缺陷清零」作为补充完成的判据，suggestions 另行单列为可选优化建议。
-
-        也不取 external_gaps：那些项须依赖生成时尚不存在的外部真实数据（真实入组
-        例数、伦理批号、注册号、真实文献），**改写文档根本无法消除**，纳入待补充
-        会让闭环朝一个不可能达成的目标做无效重写。它们在检查器里已单独分桶，
-        由 _supplement_external_gaps 如实呈现。
+        这两者合起来就是「需要补充的内容」清单：issues 是缺陷点，suggestions 是
+        可执行的补充建议。二者皆空即表示无待补充项（LoopChecker 记 100%）。
         """
-        items: List[str] = []
         for chk in (loop_result or {}).get("checks", []) or []:
-            if chk.get("skipped"):
+            if chk.get("name") != "llm_supplement_check" or chk.get("skipped"):
                 continue
-            for raw in cls._dedup_items(chk.get("issues")):
-                if raw not in items:
-                    items.append(raw)
-        return items
-
-    @classmethod
-    def _supplement_external_gaps(cls, loop_result: Optional[Dict[str, Any]]) -> List[str]:
-        """llm_supplement_check 的 external_gaps（须外部真实数据/第三方确认的项）。
-
-        这些项不计入待补充缺陷、不驱动重写，仅如实呈现给用户，
-        避免把「生成时本就不存在的信息」伪装成「文档缺陷」。
-        """
-        chk = cls._llm_supplement_check(loop_result)
-        return cls._dedup_items(chk.get("external_gaps") if chk else [])
-
-    @classmethod
-    def _supplement_suggestion_items(cls, loop_result: Optional[Dict[str, Any]]) -> List[str]:
-        """llm_supplement_check 的 suggestions（可选优化建议，不计入未补充项）。"""
-        chk = cls._llm_supplement_check(loop_result)
-        return cls._dedup_items(chk.get("suggestions") if chk else [])
-
-    @staticmethod
-    def _supplement_item_key(item: str) -> str:
-        """缺陷项的归一化键，用于跨轮次判断「是否为同一项」。
-
-        审核器每轮重新生成 issue 文本，同一缺陷的措辞可能有细微出入（标点/空白/
-        大小写）。此处去掉空白与非文字符号并统一小写，使「正文出现【待补充】占位符」
-        与「正文出现【待补充】占位符。」这类差异仍能视为同一项。
-        """
-        return re.sub(r"[\s\W_]+", "", (item or "").lower())
-
-    @classmethod
-    def _is_caliber_defect(cls, item: str) -> bool:
-        """判断某条待补充缺陷是否属「口径类」（需多处同时改写才自洽）。
-
-        见 _CALIBER_DEFECT_MARKERS 的说明：这类缺陷用定点编辑只会把矛盾搬家，
-        故调用方对其直接采用整章重写。
-        """
-        t = item or ""
-        return any(m in t for m in _CALIBER_DEFECT_MARKERS)
+            items: List[str] = []
+            for raw in (chk.get("issues") or []):
+                s = str(raw).strip()
+                if s and s not in items:
+                    items.append(s)
+            for raw in (chk.get("suggestions") or []):
+                s = str(raw).strip()
+                if s and s not in items:
+                    items.append(s)
+            return items
+        return []
 
     @staticmethod
     def _parse_supplement_edits(text: str) -> List[Dict[str, Any]]:
@@ -9171,53 +7656,14 @@ class ResearchAgent(BaseAgent):
         return [e for e in edits if isinstance(e, dict)]
 
     @staticmethod
-    def _normalize_ws(text: str) -> tuple:
-        """去掉全部空白字符后的文本，及其「归一化位置 → 原位置」映射。
-
-        用于「忽略空白」的模糊定位：模型复述原文时常把换行/空格写错，
-        逐字匹配会整条丢弃，白白浪费一次可用编辑。
-        """
-        chars: List[str] = []
-        idx_map: List[int] = []
-        for i, ch in enumerate(text or ""):
-            if ch.isspace():
-                continue
-            chars.append(ch)
-            idx_map.append(i)
-        return "".join(chars), idx_map
-
-    @classmethod
-    def _locate_span(cls, body: str, find: str) -> Optional[tuple]:
-        """在正文中定位 find，返回其**在原文中的** (start, end)。
-
-        先逐字匹配；失败时退化为「忽略空白」的归一化匹配，再失败返回 None。
-        返回原文区间（而非归一化区间）以便调用方直接做替换/插入。
-        """
-        if not body or not find:
-            return None
-        i = body.find(find)
-        if i >= 0:
-            return (i, i + len(find))
-        nb, idx_map = cls._normalize_ws(body)
-        nf, _ = cls._normalize_ws(find)
-        if not nf:
-            return None
-        j = nb.find(nf)
-        if j < 0:
-            return None
-        return (idx_map[j], idx_map[j + len(nf) - 1] + 1)
-
-    @classmethod
-    def _apply_supplement_edits(cls, body: str, edits: List[Dict[str, Any]]) -> tuple:
+    def _apply_supplement_edits(body: str, edits: List[Dict[str, Any]]) -> tuple:
         """把「定点编辑指令」应用到正文，返回 (新正文, 成功应用条数)。
 
         支持三种指令：
           - replace：find 命中原文片段则替换为 replace；
           - insert：after 命中原文片段则在其后插入 content；
           - append：在文末追加 content。
-        find/after 定位采用 `_locate_span`：逐字命中优先，失败后退化为忽略空白的
-        模糊匹配（模型抄原文时写错换行/空格不至于整条作废）。定位不到、或改写内容
-        为空/与原文相同的「空转」指令一律丢弃，不计入成功应用数。
+        find/after 与原文不逐字一致时不应用该条，避免破坏正文。
         """
         b = body or ""
         applied = 0
@@ -9226,18 +7672,15 @@ class ResearchAgent(BaseAgent):
             if op == "replace":
                 find = str(e.get("find") or "")
                 repl = str(e.get("replace") or "")
-                if not repl or repl == find:
-                    continue  # 空改写 / 原样回填属空转，不计应用
-                span = cls._locate_span(b, find)
-                if span:
-                    b = b[:span[0]] + repl + b[span[1]:]
+                if find and find in b:
+                    b = b.replace(find, repl, 1)
                     applied += 1
             elif op == "insert":
                 anchor = str(e.get("after") or e.get("find") or "")
                 content = str(e.get("content") or "").strip()
-                span = cls._locate_span(b, anchor) if anchor else None
-                if span and content:
-                    pos = span[1]
+                idx = b.find(anchor) if anchor else -1
+                if anchor and idx >= 0 and content:
+                    pos = idx + len(anchor)
                     b = b[:pos] + "\n\n" + content + "\n" + b[pos:]
                     applied += 1
             elif op == "append":
@@ -9246,77 +7689,6 @@ class ResearchAgent(BaseAgent):
                     b = b.rstrip() + "\n\n" + content + "\n"
                     applied += 1
         return b, applied
-
-    # 待补充项中常直接引用原文片段（引号/书名号/方括号内），可作为在正文中
-    # 定位缺陷所在处的检索锚点。同时覆盖中英文引号与直角/方括号。
-    _SUPPLEMENT_ANCHOR_RE = re.compile(
-        r"[「『“‘'\"《【]([^」』”’'\"》】]{4,120})[」』”’'\"》】]"
-    )
-
-    @classmethod
-    def _supplement_view(cls, content: str, pending: List[str], limit: int) -> str:
-        """为「编辑指令生成」构造正文视图：目录 + 开头概览 + 缺陷相关原文片段。
-
-        早期实现只截取正文开头 limit 字。实测交付物可达 6~10 万字，而待补充项
-        常指向中后部章节（统计分析、数据分析集构成、安全性评价等），开头视图中
-        根本看不到对应原文——模型只能凭 issue 描述臆造 find 片段，要么定位不上，
-        要么改错位置引入新缺陷（实测「待补充缺陷由 6 增至 51」）。故改为三段式：
-          1) 文档目录：让模型知道哪些内容已存在于别处章节，避免重复补写；
-          2) 开头概览：覆盖最常见的缺陷位置；
-          3) 相关片段：按待补充项中引用的原文片段在**全文**检索，把命中处及其
-             上下文一并给出，使模型拿到缺陷所在处的真实原文，产出可定位的编辑。
-        """
-        c = content or ""
-        if len(c) <= limit:
-            return c
-        head_len = (limit * 3) // 5
-        parts: List[str] = []
-        headings = re.findall(r"(?m)^(#{1,6})\s+(.+?)\s*$", c)
-        if headings:
-            toc = "\n".join("  " * (len(h) - 1) + t.strip() for h, t in headings)
-            parts.append(
-                "【文档目录（全文已有的章节标题）】\n" + toc
-                + "\n\n【正文开头部分】\n---\n" + c[:head_len] + "\n---\n"
-            )
-        else:
-            parts.append("【正文开头部分】\n---\n" + c[:head_len] + "\n---\n")
-        anchors: List[str] = []
-        for item in pending:
-            for m in cls._SUPPLEMENT_ANCHOR_RE.finditer(item or ""):
-                frag = m.group(1).strip()
-                if len(frag) >= 4 and frag not in anchors:
-                    anchors.append(frag)
-        spans: List[List[int]] = []
-        win = 500
-        for frag in anchors:
-            # 优先取「开头视图之外」的命中处（开头已包含，无需重复）。
-            idx = c.find(frag, head_len)
-            if idx < 0:
-                idx = c.find(frag)
-            if idx < 0:
-                continue
-            spans.append([max(0, idx - win), min(len(c), idx + len(frag) + win)])
-        spans.sort()
-        merged: List[List[int]] = []
-        for s, e in spans:
-            if merged and s <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], e)
-            else:
-                merged.append([s, e])
-        if merged:
-            excerpts = "\n\n……\n\n".join(c[s:e] for s, e in merged)
-            budget = limit - head_len
-            if len(excerpts) > budget:
-                excerpts = excerpts[:budget]
-            parts.append(
-                "\n\n【与待补充项相关的原文片段（按待补充项中引用的内容在全文检索"
-                "得到，各片段位置可能不连续）】\n---\n" + excerpts + "\n---\n"
-            )
-        parts.append(
-            "\n［提示：以上为交付物的部分内容（因长度上限未全部展开）；find/after "
-            "定位片段必须取自以上可见原文，且与原文逐字一致。］"
-        )
-        return "".join(parts)
 
     async def _generate_supplement_edits(
         self,
@@ -9327,62 +7699,31 @@ class ResearchAgent(BaseAgent):
         stage_name: str,
         module: str,
         project_context: str,
-        escalate: int = 0,
-    ) -> List[Dict[str, Any]]:
-        """逐条理解「待补充项」，产出**定点编辑指令**（已解析的 edits 列表）。
+    ) -> str:
+        """逐条理解「待补充项」，产出**定点编辑指令**（JSON 文本）。
 
         交付物体量可达 10 万+字，让模型重吐整篇正文既不现实（超出 max_tokens 触发
         续写、正文虚增），也无法保证「原文改写」被落实。故改为让模型只输出对原文的
         定点编辑（替换问题片段 / 在相应位置插入 / 文末追加），由调用方本地应用，
         既保证能改写原文，又把输出稳定控制在小体量。
-
-        模型偶尔会返回带解释文字或结构损坏的非 JSON 内容；直接丢弃会白白耗掉一轮
-        修订机会（实测第 1 轮 25 项全未修订即由此产生），故解析失败时追加更强的
-        「只输出 JSON」约束重试，仍失败才返回空列表。
-
-        :param escalate: 升级级别。0=定点编辑（默认）；1=整段重写；2=整章重写。
-            调用方在「上一轮未净减」时逐级上调，用更大的改写粒度突破
-            「find 片段定位不上（applied==0）」导致的空转。
         """
         if not pending:
-            return []
+            return ""
         item_lines = "\n".join(
             f"{i}. {str(x).strip()}" for i, x in enumerate(pending, start=1)
         )
-        view = self._supplement_view(
-            content, pending, self.SUPPLEMENT_REVISION_INPUT_LIMIT
-        )
+        view = content or ""
+        if len(view) > self.SUPPLEMENT_REVISION_INPUT_LIMIT:
+            view = view[: self.SUPPLEMENT_REVISION_INPUT_LIMIT] + (
+                "\n\n［提示：以上为交付物开头部分（因长度上限截断）；编辑指令的 "
+                "find/after 定位片段请取自以上可见内容。］"
+            )
         system_prompt = (
             "你是一名严谨的临床科研交付物修订专家。请针对给定的「待补充项」逐条产出"
             "**定点编辑指令**，用于修改交付物原文：需要改写的替换原文对应片段，需要"
             "补充的在相应位置插入或于文末追加。不要输出整篇正文，只输出 JSON。"
         )
-        # 定位片段长度约束随升级级别放宽：定点编辑要求短片段（易抄错的是长片段），
-        # 而整段/整章重写本就需要长 find，否则无法覆盖缺陷所在内容。
-        if escalate >= 1:
-            _loc_hint = (
-                "片段可长至数十至数百字（整段/整节），但必须与原文逐字一致"
-            )
-        else:
-            _loc_hint = "且只取 15~60 字的连续原文片段（过长易抄错、无法定位）"
-        # 强化策略说明：上一轮未能净减时，逐级放大改写粒度。
-        if escalate >= 2:
-            strategy_block = (
-                "\n\n【本轮为强化策略：整章重写】上一轮改写未能消除缺陷。请对"
-                "**涉及缺陷的整个章节/小节**整体重写：find 取该章节标题起、覆盖整节"
-                "正文的连续原文（须与原文逐字一致），replace 给出重写后的完整章节正文；"
-                "若缺陷是「整节缺失」，用 append 补齐该节。宁可整节重写，也不要再"
-                "只改一句话。"
-            )
-        elif escalate >= 1:
-            strategy_block = (
-                "\n\n【本轮为强化策略：整段重写】上一轮定点改写未能消除缺陷。请改为"
-                "**整段重写**：find 覆盖含缺陷的完整段落（须与原文逐字一致），replace"
-                "给出重写后的完整段落；不要只替换句中的几个词。"
-            )
-        else:
-            strategy_block = ""
-        base_user_prompt = (
+        user_prompt = (
             f"【交付物】{stage_name}（module={module}）\n"
             f"【原始需求】{original_message or '（无）'}\n\n"
             f"【项目背景】\n{project_context or '（无）'}\n\n"
@@ -9394,62 +7735,27 @@ class ResearchAgent(BaseAgent):
             '  {"op": "insert", "after": "原文中一处连续片段（必须与原文逐字一致）", "content": "紧随其后插入的新内容"},\n'
             '  {"op": "append", "content": "在文档末尾新增的章节内容"}\n'
             "]}\n"
-            "要求：为每条**可通过改写正文消除**的待补充项至少产出一条指令；find/after "
-            "必须与原文完全一致（含标点），"
-            f"{_loc_hint}；针对「表述/数据/引用等问题」必须用 replace/insert 改写原文，"
-            "不要用 append 追加新章节来回避；append 仅用于待补充项明确要求新增章节时；"
+            "要求：每条待补充项至少对应一条指令；find/after 必须与原文完全一致（含标点），"
+            "否则该条无法应用；针对「表述/数据/引用等问题」必须用 replace/insert 定点改写"
+            "原文，不要用 append 追加新章节来回避；append 仅用于待补充项明确要求新增章节时；"
             "不得编造数据、参考文献或绝对化表述。"
-            "【最小改动原则】只改与待补充项直接相关的句子或段落，不得借机重写无关内容，"
-            "不得改变无关章节的数值、结论与结构；改写后不得引入新的绝对化表述、新的统计"
-            "数值、未定义的新术语或新的方括号占位符。"
-            "【避免重复】文档目录中已存在专门论述该主题的章节时，**不得**在别处重复补写"
-            "同类内容（会与既有章节冲突，反而制造新缺陷）；本视图未展开的章节内容默认视为"
-            "已存在，不要以「缺失」为由新增大段内容。"
-            "【不凑数】若某条待补充项须依赖外部真实数据（如实际入组例数、伦理批号、注册号）"
-            "方能填补，**请勿**为它产出编辑指令——改写正文无法消除，强行改写只会引入无关改动。"
-            "**改写后的正文严禁出现质量检查用语**——「占位内容」「占位符」「mock」"
-            "「模拟数据」「示例数据」「编造」「虚构」「测试数据」等词一律不得写入正文。"
-            "确需说明某登记项暂不填写时，改写为「留空，由……据实填写并归档」这类中性"
-            "表述，不得写成「不逐行填写占位内容」等含上述词汇的句子（该句会被质检的"
-            "mock 检查命中，反而制造新缺陷）。"
-            + strategy_block
         )
-        for attempt in range(1, self.SUPPLEMENT_EDIT_ATTEMPTS + 1):
-            user_prompt = base_user_prompt
-            if attempt > 1:
-                user_prompt += (
-                    "\n\n【上一次输出无法解析为 JSON】请务必只输出一个 JSON 对象，"
-                    "不要输出任何解释性文字，也不要使用 Markdown 代码块包裹。"
-                )
-            try:
-                raw = await asyncio.wait_for(
-                    self.llm_service.chat_completion(
-                        [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_prompt},
-                        ],
-                        temperature=0.2,
-                        max_tokens=self.SUPPLEMENT_LLM_MAX_TOKENS,
-                        budget=self.SUPPLEMENT_LLM_BUDGET,
-                    ),
-                    timeout=self.SUPPLEMENT_LLM_BUDGET,
-                )
-            except asyncio.TimeoutError:
-                logger.warning(
-                    "补充编辑指令生成超时（%.0fs，第 %d/%d 次）",
-                    self.SUPPLEMENT_LLM_BUDGET, attempt,
-                    self.SUPPLEMENT_EDIT_ATTEMPTS,
-                )
-                return []
-            edits = self._parse_supplement_edits(raw)
-            if edits:
-                return edits
-            logger.warning(
-                "补充编辑指令第 %d/%d 次未解析出 JSON（原始输出 %d 字，开头：%s）",
-                attempt, self.SUPPLEMENT_EDIT_ATTEMPTS, len(raw or ""),
-                (raw or "")[:300].replace("\n", " "),
+        try:
+            return await asyncio.wait_for(
+                self.llm_service.chat_completion(
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=0.2,
+                    max_tokens=self.SUPPLEMENT_LLM_MAX_TOKENS,
+                    budget=self.SUPPLEMENT_LLM_BUDGET,
+                ),
+                timeout=self.SUPPLEMENT_LLM_BUDGET,
             )
-        return []
+        except asyncio.TimeoutError:
+            logger.warning("补充编辑指令生成超时（%.0fs）", self.SUPPLEMENT_LLM_BUDGET)
+            return ""
 
     async def _run_deliverable_supplement_loop(
         self,
@@ -9468,22 +7774,15 @@ class ResearchAgent(BaseAgent):
         """后台把对话生成的单篇交付物「按待补充项」逐轮补全。
 
         每轮：
-          1. 取出当前文档的「待补充内容」（llm_supplement_check 的 issues，即**可在
-             文档内修补**的缺陷项；须外部真实数据的 external_gaps 不计入）；
+          1. 取出当前文档的「待补充内容」（llm_supplement_check 的 issues+suggestions）；
           2. 让 LLM **逐条理解**这些项后产出「定点编辑指令」（改写原文片段 / 相应位置
              插入 / 文末追加），由本地应用到正文——交付物可达 10 万+字，让模型重吐整篇
              会超出 max_tokens 触发自动续写，导致正文虚增、待补充项越补越多；
-          3. 应用编辑指令后重新质检；若缺陷项不减反增（说明本轮改动引入了新问题）
-             则回退本轮改动，保留上一版正文，避免「越补越多」；若本轮未净减，则逐级
-             放大改写粒度（定点编辑 → 整段重写 → 整章重写），避免在同一策略上原地
-             重试耗尽轮次；
+          3. 应用编辑指令后重新质检；若待补充项不减反增（说明本轮改动引入了新问题）
+             则回退本轮改动，保留上一版正文，避免「越补越多」；
           4. **覆盖更新同一份交付文件**（.md/.docx），并把「本轮补充了什么 / 未补充
-             内容 / 须外部补充项 / 可选优化建议 / 质量检查综合得分」写入交付文档附录。
-          5. 若某缺陷项连续 SUPPLEMENT_DEFER_AFTER_ROUNDS 轮改写后仍未消除，判定其
-             非「改写正文」所能解决，降级为「需人工确认」（deferred）并移出阻塞清单，
-             使剩余待补充缺陷得以真正清零、闭环收敛。
-        停止条件（任一满足）：缺陷项清零、达到 SUPPLEMENT_MAX_ROUNDS 轮、
-        连续 SUPPLEMENT_MAX_STALL_ROUNDS 轮缺陷项无净减少。每轮日志与状态
+             内容 / 质量检查综合得分」写入交付文档附录。
+        补满 DELIVERABLE_IMPROVE_MAX_ROUNDS 轮或待补充项清零即停止；每轮日志与状态
         写入 _deliverable_supplement_tasks，供前端轮询展示。
         """
         from datetime import datetime as _dt
@@ -9491,10 +7790,8 @@ class ResearchAgent(BaseAgent):
         from backend.core.deliverable_storage import save_deliverable
         from backend.modules.project_management.auto_complete import (
             llm_supplement_dim_status_text,
-            llm_supplement_dim_gaps,
             check_timeout_for,
-            unmet_target_count,
-            DELIVERABLE_TARGET_SCORE,
+            DELIVERABLE_IMPROVE_MAX_ROUNDS,
         )
 
         task = self._deliverable_supplement_tasks.get(task_key)
@@ -9506,169 +7803,54 @@ class ResearchAgent(BaseAgent):
             task.update(kw)
             task["updated_at"] = _dt.now().isoformat()
 
-        def _is_target_reached(loop_result: Dict[str, Any], score: float) -> bool:
-            """是否真正达到「目标分」（而非仅「待补充缺陷被降级排空」）。
-
-            关键区别：本闭环的阻塞清单 pending 会被降级机制（SUPPLEMENT_DEFER_AFTER_ROUNDS）
-            逐步移空——把「改写不了」的缺陷搬进「需人工确认」桶即可让 pending 归零。
-            若据此判「达标」，就会出现实测中出现过的「综合 89.9 分却报已补完」的假达标。
-            故达标判据须与 auto_complete 对齐：综合分达到 DELIVERABLE_TARGET_SCORE，
-            且「LLM补充」等要求满分的维度全部到线（由 unmet_target_count 统一判定）。
-            """
-            return unmet_target_count(loop_result, score) == 0
-
-        def _gap_text(loop_result: Dict[str, Any], score: float) -> str:
-            """未达标原因的准确表述。
-
-            达标有两类互斥的缺口：①综合分未到线；②综合分已到线、但「要求满分」的
-            子维度（LLM补充）未到 100%。早期只输出「综合得分 X 未达目标分 96」，在
-            X ≥ 96 时会自相矛盾（96.1 却说未达 96），让用户误以为分数不够。此处按
-            真实缺口分别表述。
-            """
-            if score < DELIVERABLE_TARGET_SCORE:
-                return (
-                    f"综合得分 {score:.1f}/100 未达目标分 "
-                    f"{DELIVERABLE_TARGET_SCORE:.0f}"
-                )
-            gaps = llm_supplement_dim_gaps(loop_result)
-            if gaps:
-                labels = "、".join(
-                    str(d.get("label") or d.get("dim")) for d in gaps
-                )
-                return (
-                    f"综合得分 {score:.1f}/100 已达目标分 "
-                    f"{DELIVERABLE_TARGET_SCORE:.0f}，未达标项在于「LLM补充」的"
-                    f"{labels}未达 100%"
-                )
-            return (
-                f"综合得分 {score:.1f}/100 未达目标分 "
-                f"{DELIVERABLE_TARGET_SCORE:.0f}"
-            )
-
         try:
             body = initial_content or ""
             cur_loop = initial_loop
             cur_score = float((cur_loop or {}).get("total_score", 0) or 0)
             pending = self._supplement_pending_items(cur_loop)
-            optional = self._supplement_suggestion_items(cur_loop)
-            external = self._supplement_external_gaps(cur_loop)
             supplement_log: List[Dict[str, Any]] = []
             target_path = file_path  # 覆盖更新同一份交付文件
-            # 降级桶：连续多轮改写仍无法消除的缺陷项（改写能力/审核口径所限），
-            # 移出阻塞清单、单列为「需人工确认」，使待补充缺陷得以真正清零。
-            deferred: List[str] = []
-            item_streak: Dict[str, int] = {}  # 缺陷项归一化键 → 连续存活轮数
-
-            def _settle(items: List[str]) -> List[str]:
-                """本轮结算：累加各缺陷项的跨轮存活计数，返回「降级后仍需阻塞」的项。
-
-                某项在同一补充任务中连续出现（按归一化文本匹配）达
-                SUPPLEMENT_DEFER_AFTER_ROUNDS 轮仍未消除，即视为非「改写文档」
-                所能解决，转入 deferred 并不再阻塞循环。仅对在本轮出现的项计数，
-                消失项清零，避免把不同轮的零散缺陷累计误判为同一项。
-                """
-                keys = {self._supplement_item_key(x) for x in items}
-                for k in list(item_streak):
-                    if k not in keys:
-                        del item_streak[k]
-                for x in items:
-                    k = self._supplement_item_key(x)
-                    item_streak[k] = item_streak.get(k, 0) + 1
-                hit = [
-                    x for x in items
-                    if item_streak.get(self._supplement_item_key(x), 0)
-                    >= self.SUPPLEMENT_DEFER_AFTER_ROUNDS
-                ]
-                if not hit:
-                    return items
-                for x in hit:
-                    if x not in deferred:
-                        deferred.append(x)
-                logger.info(
-                    "对话交付物「%s」%d 项缺陷连续 %d 轮未消除，降级为需人工确认: %s",
-                    stage_name, len(hit), self.SUPPLEMENT_DEFER_AFTER_ROUNDS,
-                    "；".join(hit),
-                )
-                return [x for x in items if x not in hit]
 
             if not pending:
-                _msg = f"「{stage_name}」首次校验未发现待补充缺陷，无需补充"
-                if external:
-                    _msg += (
-                        f"；另有 {len(external)} 项须外部补充"
-                        "（真实数据/伦理批号/注册号等，改写文档无法消除）"
-                    )
-                _reached = _is_target_reached(cur_loop, cur_score)
-                if not _reached:
-                    _msg += (
-                        f"；但{_gap_text(cur_loop, cur_score)}，已保留当前最优结果"
-                    )
                 _update(status="done", unmet=0, score=cur_score, rounds=0,
-                        target_reached=_reached, loop_check=cur_loop, remaining=[],
-                        optional_remaining=list(optional),
-                        external_remaining=list(external), message=_msg)
+                        target_reached=True, loop_check=cur_loop, remaining=[],
+                        message=f"「{stage_name}」首次校验未发现待补充项，无需补充")
                 return
 
             loop_checker = LoopChecker(llm_service=self.llm_service)
             rounds = 0
-            stall_rounds = 0  # 连续「缺陷项无净减少」的轮数
-            while rounds < self.SUPPLEMENT_MAX_ROUNDS and pending:
-                if stall_rounds >= self.SUPPLEMENT_MAX_STALL_ROUNDS:
-                    logger.info(
-                        "对话交付物「%s」连续 %d 轮缺陷项无净减少，提前停止补充",
-                        stage_name, stall_rounds,
-                    )
-                    break
+            while rounds < DELIVERABLE_IMPROVE_MAX_ROUNDS and pending:
                 rounds += 1
                 pending_before = list(pending)
-                # 升级级别：连续未净减时逐级放大改写粒度（定点编辑 → 整段重写 →
-                # 整章重写），用更强的改写方式突破「find 定位不上」导致的空转，
-                # 避免在同一策略上原地重试耗尽轮次。
-                escalate = min(stall_rounds, 2)
-                # 口径类缺陷（见 _CALIBER_DEFECT_MARKERS）须同章多处分头改写才
-                # 能自洽，定点编辑必然残留新矛盾（实测「越补越差→回退」），故首轮
-                # 即跳到「整章重写」；编辑指令作用于整篇正文，可一次覆盖多处。
-                if escalate < 2 and any(
-                    self._is_caliber_defect(x) for x in pending
-                ):
-                    escalate = 2
                 _update(
                     status="running", rounds=rounds, unmet=len(pending),
-                    score=cur_score, remaining=list(pending),
-                    optional_remaining=list(optional),
-                    external_remaining=list(external), loop_check=cur_loop,
+                    score=cur_score, remaining=list(pending), loop_check=cur_loop,
                     message=(
                         f"正在补充「{stage_name}」（第 {rounds}/"
-                        f"{self.SUPPLEMENT_MAX_ROUNDS} 轮）\n"
+                        f"{DELIVERABLE_IMPROVE_MAX_ROUNDS} 轮）\n"
                         f"- 未补充内容：{len(pending)} 项\n"
                         f"- 质量检查综合得分：{cur_score:.1f}/100"
-                        + (f"\n- 本轮策略：{_ESCALATE_LABEL.get(escalate, '定点编辑')}"
-                           if escalate else "")
                     ),
                 )
 
                 # 1) 逐条理解待补充项，产出「定点编辑指令」（只输出 JSON，
                 #    不重吐整篇正文，避免 10 万+字场景触发续写、正文虚增）
-                edits = await self._generate_supplement_edits(
+                raw = await self._generate_supplement_edits(
                     content=body, pending=pending,
                     original_message=original_message, stage_name=stage_name,
                     module=module, project_context=project_context,
-                    escalate=escalate,
                 )
+                edits = self._parse_supplement_edits(raw)
                 if not edits:
                     logger.warning(
                         "对话交付物「%s」第 %d/%d 轮未产出可用编辑指令，本轮跳过",
-                        stage_name, rounds, self.SUPPLEMENT_MAX_ROUNDS,
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
                     )
-                    pending = _settle(pending)
                     supplement_log.append({
                         "round": rounds,
                         "supplemented": "本轮未产出可用编辑指令",
-                        "remaining": list(pending),
-                        "optional": list(optional),
-                        "score": cur_score,
+                        "remaining": list(pending), "score": cur_score,
                     })
-                    stall_rounds += 1
                     continue
 
                 # 2) 本地应用编辑指令（定点改写原文 / 插入 / 文末追加）
@@ -9676,19 +7858,15 @@ class ResearchAgent(BaseAgent):
                 if applied == 0 or new_body.strip() == body.strip():
                     logger.warning(
                         "对话交付物「%s」第 %d/%d 轮编辑指令均未能定位原文，本轮跳过",
-                        stage_name, rounds, self.SUPPLEMENT_MAX_ROUNDS,
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
                     )
-                    pending = _settle(pending)
                     supplement_log.append({
                         "round": rounds,
                         "supplemented": (
                             f"生成 {len(edits)} 条编辑指令，但均未能定位原文，本轮跳过"
                         ),
-                        "remaining": list(pending),
-                        "optional": list(optional),
-                        "score": cur_score,
+                        "remaining": list(pending), "score": cur_score,
                     })
-                    stall_rounds += 1
                     continue
 
                 # 3) 重新质检
@@ -9704,76 +7882,60 @@ class ResearchAgent(BaseAgent):
                 except asyncio.TimeoutError:
                     logger.warning(
                         "对话交付物「%s」第 %d/%d 轮质检超时，保留上一版正文",
-                        stage_name, rounds, self.SUPPLEMENT_MAX_ROUNDS,
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
                     )
-                    pending = _settle(pending)
                     supplement_log.append({
                         "round": rounds,
                         "supplemented": (
                             f"已应用 {applied} 条编辑指令（质检超时未采纳）"
                         ),
-                        "remaining": list(pending),
-                        "optional": list(optional),
-                        "score": cur_score,
+                        "remaining": list(pending), "score": cur_score,
                     })
-                    stall_rounds += 1
                     continue
 
                 new_score = float(new_loop.get("total_score", 0) or 0)
                 new_pending = self._supplement_pending_items(new_loop)
-                new_optional = self._supplement_suggestion_items(new_loop)
-                new_external = self._supplement_external_gaps(new_loop)
 
-                # 4) 缺陷项不减反增，说明本轮改动引入了新问题：回退，保留上一版
+                # 4) 待补充项不减反增，说明本轮改动引入了新问题：回退，保留上一版
                 #    正文。只在不劣化时采纳，避免「越补越多」。
                 if len(new_pending) > len(pending):
                     logger.warning(
-                        "对话交付物「%s」第 %d/%d 轮待补充缺陷由 %d 增至 %d，回退本轮改动",
-                        stage_name, rounds, self.SUPPLEMENT_MAX_ROUNDS,
+                        "对话交付物「%s」第 %d/%d 轮待补充项由 %d 增至 %d，回退本轮改动",
+                        stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
                         len(pending), len(new_pending),
                     )
-                    pending = _settle(pending)
                     supplement_log.append({
                         "round": rounds,
                         "supplemented": (
-                            f"已应用 {applied} 条编辑指令，但待补充缺陷由 "
-                            f"{len(pending_before)} 增至 {len(new_pending)} 项，已回退"
+                            f"已应用 {applied} 条编辑指令，但待补充项由 "
+                            f"{len(pending)} 增至 {len(new_pending)} 项，已回退"
                         ),
-                        "remaining": list(pending),
-                        "optional": list(optional),
-                        "score": cur_score,
+                        "remaining": list(pending), "score": cur_score,
                     })
-                    stall_rounds += 1
                     continue
 
                 # 5) 采纳本轮改动（含原文改写，正文以编辑后为准）
-                body, cur_loop, cur_score = new_body, new_loop, new_score
-                pending, optional, external = new_pending, new_optional, new_external
-                if len(new_pending) < len(pending_before):
-                    stall_rounds = 0
-                else:
-                    stall_rounds += 1
-                pending = _settle(pending)
+                body, cur_loop, cur_score, pending = (
+                    new_body, new_loop, new_score, new_pending
+                )
                 supplement_log.append({
                     "round": rounds,
                     "supplemented": (
-                        f"已按 {len(pending_before)} 项待补充缺陷生成 {len(edits)} 条"
+                        f"已按 {len(pending_before)} 项待补充内容生成 {len(edits)} 条"
                         f"编辑指令并应用 {applied} 条（正文 {len(new_body)} 字）"
                     ),
                     "remaining": list(pending),
-                    "optional": list(optional),
-                    "external": list(external),
                     "score": new_score,
                 })
                 logger.info(
                     "对话交付物「%s」第 %d/%d 轮补充完成：综合 %.1f 分，"
-                    "未补充缺陷 %d 项、可选优化建议 %d 项；LLM补充维度：%s",
-                    stage_name, rounds, self.SUPPLEMENT_MAX_ROUNDS,
-                    new_score, len(pending), len(new_optional),
+                    "未补充 %d 项；LLM补充维度：%s",
+                    stage_name, rounds, DELIVERABLE_IMPROVE_MAX_ROUNDS,
+                    new_score, len(new_pending),
                     llm_supplement_dim_status_text(new_loop) or "无",
                 )
 
-                # 6) 覆盖更新同一份交付文件（含 .docx）
+                # 5) 覆盖更新同一份交付文件（含 .docx）
                 try:
                     target_path = save_deliverable(
                         project_name=project_name, stage_name=stage_name,
@@ -9787,65 +7949,28 @@ class ResearchAgent(BaseAgent):
                         stage_name, rounds, save_exc,
                     )
                 _update(loop_check=cur_loop, score=cur_score,
-                        unmet=len(pending), remaining=list(pending),
-                        optional_remaining=list(optional),
-                        external_remaining=list(external),
-                        deferred_remaining=list(deferred))
+                        unmet=len(pending), remaining=list(pending))
 
-            _reached = _is_target_reached(cur_loop, cur_score)
             if not pending:
                 logger.info(
-                    "对话交付物「%s」后台补充完成：待补充缺陷已清零，共 %d 轮，"
-                    "综合 %.1f 分（目标 %.0f，达标=%s）",
-                    stage_name, rounds, cur_score,
-                    DELIVERABLE_TARGET_SCORE, _reached,
+                    "对话交付物「%s」后台补充完成：待补充内容已清零，共 %d 轮",
+                    stage_name, rounds,
                 )
-                if _reached:
-                    msg = (f"「{stage_name}」已在 {rounds} 轮内补完全部待补充缺陷"
-                           f"并达到目标分（综合得分 {cur_score:.1f}/100）")
-                else:
-                    # pending 清零不等于达标：缺陷可能已被降级为「需人工确认」，
-                    # 或达标所需满分的维度（如 LLM补充）仍未到线。如实告知，避免假达标。
-                    msg = (f"「{stage_name}」已在 {rounds} 轮内补完可在文档内修补的缺陷，"
-                           f"但{_gap_text(cur_loop, cur_score)}（已保留当前最优结果）")
-                if deferred:
-                    msg += (
-                        f"；另有 {len(deferred)} 项经多轮改写仍未消除，"
-                        "已转为「需人工确认」"
-                    )
-                if optional:
-                    # suggestions 是「锦上添花」的开放集，刻意不纳入通过判据。
-                    # 明确标注其非缺陷、不影响交付，避免用户把「还有可选优化」
-                    # 误读成「交付物未完成/系统又没做完」。
-                    msg += (
-                        f"；另有 {len(optional)} 项可选优化建议"
-                        "（非缺陷，不影响交付，仅供参考）"
-                    )
-                if external:
-                    msg += (
-                        f"；另有 {len(external)} 项须外部补充"
-                        "（真实数据/批号/注册号等，改写文档无法消除）"
-                    )
+                msg = (f"「{stage_name}」已在 {rounds} 轮内完成全部待补充内容"
+                       f"（综合得分 {cur_score:.1f}/100）")
             else:
                 _dim_txt = llm_supplement_dim_status_text(cur_loop) or "无"
                 logger.warning(
-                    "对话交付物「%s」后台补充结束：已跑 %d 轮，仍有 %d 项待补充缺陷"
+                    "对话交付物「%s」后台补充结束：已补满 %d 轮，仍有 %d 项待补充"
                     "（LLM补充维度：%s）",
                     stage_name, rounds, len(pending), _dim_txt,
                 )
-                msg = (f"「{stage_name}」已补充 {rounds} 轮，仍有 {len(pending)} 项待补充缺陷"
+                msg = (f"「{stage_name}」已补充 {rounds} 轮，仍有 {len(pending)} 项待补充"
                        f"（{_dim_txt}）；综合得分 {cur_score:.1f}/100")
-                if deferred:
-                    msg += f"；另有 {len(deferred)} 项已转为「需人工确认」"
-                if external:
-                    msg += f"；另有 {len(external)} 项须外部补充"
             _update(
                 status="done", rounds=rounds, unmet=len(pending), score=cur_score,
-                target_reached=_reached, loop_check=cur_loop,
-                remaining=list(pending), optional_remaining=list(optional),
-                external_remaining=list(external),
-                deferred_remaining=list(deferred),
-                file_path=target_path,
+                target_reached=not pending, loop_check=cur_loop,
+                remaining=list(pending), file_path=target_path,
                 supplement_log=supplement_log, message=msg,
             )
         except Exception as exc:

@@ -49,16 +49,6 @@ _EDITS_MAX_TOKENS = 16384
 # LLM 定点修订的最大轮数（每轮后复检，未清零则携带剩余条目再来一轮）
 _MAX_LLM_ROUNDS = 3
 
-
-def _recheck_budget(content_len: int) -> float:
-    """复检预算（秒）：长文档的 LLM 增强检查耗时随正文长度增长。
-
-    与 auto_complete.check_timeout_for 同口径，避免复检传 budget=None 时
-    LoopChecker 退化为仅受 SDK 超时约束（实测可达 ~380s）。
-    """
-    return 60.0 if content_len < 4000 else 180.0
-
-
 # 维度标题行：### ✅ hallucination_check（75分）
 _SECTION_HEADING_RE = re.compile(
     r"^#{2,4}\s*(?P<icon>[✅❌√×]?)\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*[（(]\s*"
@@ -746,9 +736,7 @@ async def run_compliance_fix_pipeline(
             # 复检，判断是否仍需下一轮
             try:
                 qc_result = await checker.check(
-                    working_body, resolved_module, project_context,
-                    # 复检预算：避免传 None 时退化到 ~380s 超时
-                    budget=_recheck_budget(len(working_body)),
+                    working_body, resolved_module, project_context, budget=None,
                 )
             except Exception as exc:
                 logger.exception("第 %d 轮复检失败: %s", rnd + 1, exc)
@@ -770,9 +758,7 @@ async def run_compliance_fix_pipeline(
     if qc_result is None:
         try:
             qc_result = await checker.check(
-                working_body, resolved_module, project_context,
-                # 复检预算：避免传 None 时退化到 ~380s 超时
-                budget=_recheck_budget(len(working_body)),
+                working_body, resolved_module, project_context, budget=None,
             )
         except Exception as exc:
             logger.exception("修正后复检失败: %s", exc)
@@ -792,13 +778,6 @@ async def run_compliance_fix_pipeline(
         gen_time=gen_time, loop_check=qc_result,
     )
     file_content = _compose_file_content(header_lines, working_body, qc_result)
-    # 覆盖原文件前先备份原始正文（.bak），避免修正误伤后原始交付物不可恢复。
-    try:
-        backup_path = filepath.with_name(filepath.name + ".bak")
-        backup_path.write_text(original_text, encoding="utf-8")
-        logger.info("已备份原交付物 -> %s", str(backup_path))
-    except Exception as exc:
-        logger.warning("备份原交付物失败（仍继续覆盖）: %s", exc)
     filepath.write_text(file_content, encoding="utf-8")
     logger.info("合规修正已覆盖原文件 -> %s", str(filepath))
 

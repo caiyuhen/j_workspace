@@ -51,61 +51,6 @@ class Settings:
     HOST: str = "127.0.0.1"
     PORT: int = 8765
 
-    # ------------------------------------------------------------
-    # 安全加固（SEC-08 / SEC-11）
-    # 接口文档（/docs、/redoc、/openapi.json）会暴露全部接口清单，
-    # 默认关闭，避免匿名遍历；需要时以 MEDAG_ENABLE_DOCS=1 显式开启。
-    # CORS 不再使用通配符 "*"：默认仅允许本机同源访问，
-    # 确需跨域时以 MEDAG_CORS_ORIGINS 逗号分隔列出白名单来源。
-    # ------------------------------------------------------------
-    ENABLE_DOCS: bool = os.getenv("MEDAG_ENABLE_DOCS", "").strip().lower() in (
-        "1", "true", "yes", "on",
-    )
-    CORS_ORIGINS: list = [
-        _o.strip() for _o in os.getenv(
-            "MEDAG_CORS_ORIGINS",
-            "http://127.0.0.1:8765,http://localhost:8765",
-        ).split(",") if _o.strip()
-    ]
-
-    # ------------------------------------------------------------
-    # 长任务超时上限（D3 / TC-PERF-09）
-    # 历史上对话请求未设执行上限：当技能被误触发（例如含「研究方案」的
-    # 改写请求被路由到方案生成）时会长时间不返回（实测 >240s），用户侧
-    # 表现为系统卡死。这里给出统一上限，超时即返回降级结果，既避免对话
-    # 请求无限期挂起，也避免单个长任务长期占用进程资源。
-    # 可用 MEDAG_CHAT_TASK_TIMEOUT（秒）覆盖；<=0 表示不设上限（不建议）。
-    # 默认 6000s（100 分钟）：300s 对「带多轮历史 + 大模型原生推理」的对话偏紧，
-    # 实测会把仍在正常推理的请求提前掐断（维塔推理模型 reasoning 占满预算时尤甚）。
-    # 抬高到 6000s 是为了容纳「对话内重交付物完整生成」——研究方案/SAP/CSR 等
-    # 逐章生成本身就有 ~900s 预算，章节多（研究方案约 20 章）时整体耗时可达数十分钟，
-    # 若此处过小，生成会被外层 wait_for 半途掐断。
-    # ------------------------------------------------------------
-    CHAT_TASK_TIMEOUT: float = float(os.getenv("MEDAG_CHAT_TASK_TIMEOUT", "6000") or "6000")
-
-    # ------------------------------------------------------------
-    # 对话内「重交付物完整生成」开关
-    # 研究方案 / 课题标书 / SAP / CSR / eCRF 这类完整交付物，历史实现一律不在
-    # 对话窗口内联生成（由 _try_heavy_deliverable_guard 引导至专用模块），原因是
-    # 单 worker 被长时间占用且对话通道缺进度展示。现改为默认在对话内直接跑完整
-    # 生成：SSE 下发章节级进度、复用「停止」按钮中断、产出照常落盘为交付物。
-    # 置 False（MEDAG_CHAT_HEAVY_DELIVERABLE_INLINE=0）可恢复旧行为（改道专用模块）。
-    # ------------------------------------------------------------
-    CHAT_HEAVY_DELIVERABLE_INLINE: bool = os.getenv(
-        "MEDAG_CHAT_HEAVY_DELIVERABLE_INLINE", "1"
-    ).strip().lower() in ("1", "true", "yes", "on")
-
-    # ------------------------------------------------------------
-    # 交付物生成类「长任务」HTTP 超时上限（TC-PERF-09）
-    # 研究方案 / SAP / CSR / 标书 / eCRF 等端点需要数分钟逐章生成。
-    # 逐章生成器自身有 240s 总预算，但 HTTP 层此前**没有任何上界**：
-    # 一旦底层的 LLM 调用长时间无响应，请求会一直挂着，占用单 worker
-    # 的处理能力并触发网关 502（现象即「长任务期间全站接口不可用」）。
-    # 这里给出统一的 HTTP 层上限，超时即返回结构化的超时降级响应，
-    # 不再让请求无限期悬挂。可用 MEDAG_LONG_TASK_TIMEOUT（秒）覆盖。
-    # ------------------------------------------------------------
-    LONG_TASK_TIMEOUT: float = float(os.getenv("MEDAG_LONG_TASK_TIMEOUT", "420") or "420")
-
     # 数据库 (开发环境使用 SQLite；打包后位于用户可写数据目录)
     DATABASE_URL: str = rp.sqlite_url()
 
@@ -210,22 +155,6 @@ class Settings:
     # RAG 向量检索服务
     RAG_SERVICE_URL: str = os.getenv("RAG_SERVICE_URL", "http://127.0.0.1:8001")
     OPEN_CITATIONS_BASE: str = "https://opencitations.net/index/api/v2"
-
-    # ------------------------------------------------------------
-    # 附件理解增强（2026-11-27 设计）
-    # 附件解析统一上限：超出即按「超限」类错误提示用户，不再静默截断落盘。
-    # 解析在独立线程内执行并设看门狗超时，杜绝单个畸形文件拖死单 worker。
-    # 相关性映射（方案 A）：把附件正文写入 RAG 服务中独立的 collection
-    # （与医学语料库隔离），按 source 过滤取回最相关片段前插到注入块；
-    # RAG 不可用/超时/空结果时降级为词法打分，不阻断主流程。
-    # ------------------------------------------------------------
-    MAX_ATTACHMENT_BYTES: int = int(os.getenv("MAX_ATTACHMENT_BYTES", str(50 * 1024 * 1024)) or str(50 * 1024 * 1024))
-    PARSE_TIMEOUT_SECONDS: float = float(os.getenv("PARSE_TIMEOUT_SECONDS", "30") or "30")
-    RAG_ATTACHMENT_COLLECTION: str = os.getenv("RAG_ATTACHMENT_COLLECTION", "medag_attachments").strip()
-    ATTACHMENT_RELEVANCE_ENABLED: bool = os.getenv(
-        "ATTACHMENT_RELEVANCE_ENABLED", "1"
-    ).strip().lower() in ("1", "true", "yes", "on")
-    ATTACHMENT_TOP_K: int = int(os.getenv("ATTACHMENT_TOP_K", "5") or "5")
     SEMANTIC_SCHOLAR_BASE: str = "https://api.semanticscholar.org/graph/v1"
     SEMANTIC_SCHOLAR_API_KEY: str = os.getenv("SEMANTIC_SCHOLAR_API_KEY", "")
 

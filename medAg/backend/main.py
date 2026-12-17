@@ -11,10 +11,10 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect, Request, Depends
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict
@@ -50,7 +50,6 @@ class ChatRequest(BaseModel):
     module: Optional[str] = "general"
     context: Optional[Dict[str, Any]] = None
     stream: Optional[bool] = False
-    show_reasoning: Optional[bool] = False  # 是否下发模型思考过程（reasoning）事件
     model_id: Optional[str] = None  # 选择使用的模型 id（多模型配置）
     conversation_id: Optional[int] = None  # 会话 ID（多会话管理）
     attachments: Optional[List[Dict[str, Any]]] = None  # 输入框附件/引用（文件、截图、网页、笔记、知识库、对话）
@@ -58,34 +57,6 @@ class ChatRequest(BaseModel):
 class CancelChatRequest(BaseModel):
     # 停止某会话正在运行的聊天生成任务（前端「停止」按钮调用）。
     conversation_id: int
-
-
-class GenerateWizardRequest(BaseModel):
-    """对话输入提示词后，动态生成分步向导的请求。"""
-    prompt: str
-    # 本轮附带资料的正文摘要（可选）。此前向导仅拿到提示词文本、看不到附件，
-    # 于是 LLM 会凭空臆造「研究主题方向」等具体内容；带上附件正文后，向导选项
-    # 才能与附件内容一致。
-    attachment_context: Optional[str] = None
-    # 当前会话 ID（可选）。本轮未附带附件正文时，后端据此回溯该会话最近一次
-    # 带附件的用户消息，用其正文为向导接地（历史附件复用）。
-    conversation_id: Optional[int] = None
-
-
-class OptimizePromptRequest(BaseModel):
-    """「优化您的输入」：把用户原始输入改写为更清晰、更完整的提示词。"""
-    message: str
-    module: Optional[str] = "general"
-    conversation_id: Optional[int] = None
-    context: Optional[Dict[str, Any]] = None
-
-
-class OptimizePromptResponse(BaseModel):
-    optimized: str
-    # 改写要点，供前端「对比面板」展示「改了什么」
-    changes: List[str] = []
-    # 是否走了降级（LLM 不可用/失败时原样返回输入）
-    fallback: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -130,7 +101,7 @@ class ProtocolGenerateRequest(BaseModel):
     study_type: Optional[str] = "RCT"
 
 class SampleSizeRequest(BaseModel):
-    design_type: str  # two_means | two_proportions | single_proportion | survival | correlation | anova
+    design_type: str  # two_means | two_proportions | survival | correlation | anova
     alpha: Optional[float] = 0.05
     power: Optional[float] = 0.80
     # two_means
@@ -138,13 +109,9 @@ class SampleSizeRequest(BaseModel):
     mean1: Optional[float] = None
     mean2: Optional[float] = None
     std: Optional[float] = None
-    # two_proportions（两臂平行对照）
+    # two_proportions
     p1: Optional[float] = None
     p2: Optional[float] = None
-    # single_proportion（单臂单组率）：无平行对照组，不接受 p1
-    p_expected: Optional[float] = None   # 单组预期发生率
-    p0: Optional[float] = None           # 外部参照值（文献/登记/历史队列），可选
-    half_width: Optional[float] = None   # 未给 p0 时的精度法允许绝对误差半宽
     # survival
     hazard_ratio: Optional[float] = None
     median_control: Optional[float] = None
@@ -169,10 +136,6 @@ class SampleSizeRequest(BaseModel):
 class ProposalWriteRequest(BaseModel):
     protocol: Dict[str, Any]
     template: Optional[str] = "national_fund"  # national_fund | provincial | university
-    # 用户上传的研究方案文档（pdf/docx/md）正文，由 /api/v1/attachments/upload 抽取。
-    # 与 eCRF/SAP 一致：生成标书时把方案正文并入依据，并从中保守抽取设计要素
-    # 补 baseline 空缺项。此前标书只能靠粘贴文字，无法直接引用上传的方案文件。
-    protocol_document: Optional[Dict[str, Any]] = None
 
 class ECRFDesignRequest(BaseModel):
     study_title: Optional[str] = None
@@ -189,8 +152,6 @@ class ECRFDesignRequest(BaseModel):
     # 用户上传的研究方案文档（pdf/docx/md）正文，由 /api/v1/attachments/upload 抽取
     # 生成 eCRF 时从中保守抽取入排标准/终点/人群/随访，只补 baseline 的空缺项
     protocol_document: Optional[Dict[str, Any]] = None
-    # 可选：显式指定病种 ID（如 NSCLC 等），未指定时由研究想法/标题自动识别
-    disease_id: Optional[str] = None
 
 class DataManageRequest(BaseModel):
     action: str  # upload | query | validate | lock | export
@@ -303,21 +264,13 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description=settings.APP_DESCRIPTION,
     lifespan=_app_lifespan,
-    # 安全加固（SEC-08）：接口文档默认不匿名暴露，避免遍历全部接口清单。
-    # 需要调试时以 MEDAG_ENABLE_DOCS=1 启动即可恢复 /docs、/redoc、/openapi.json。
-    docs_url="/docs" if getattr(settings, "ENABLE_DOCS", False) else None,
-    redoc_url="/redoc" if getattr(settings, "ENABLE_DOCS", False) else None,
-    openapi_url="/openapi.json" if getattr(settings, "ENABLE_DOCS", False) else None,
 )
 
-# 安全加固（SEC-11）：CORS 不再通配 "*"。默认仅放行本机同源来源，
-# 由 settings.CORS_ORIGINS 决定（MEDAG_CORS_ORIGINS 可覆盖）。
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(getattr(settings, "CORS_ORIGINS", []) or []),
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Auth-Token"],
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -332,25 +285,6 @@ app.add_middleware(
 # ------------------------------------------------------------------
 _REVALIDATE_PREFIXES = ("/css/", "/js/", "/assets/")
 
-# 安全响应头（SEC-10）：此前 6/6 缺失。CSP 放行本地资源与 KaTeX 的 CDN，
-# 并显式 frame-ancestors 'none' 防点击劫持；不引入 'unsafe-eval'。
-_SECURITY_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "same-origin",
-    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-    "Content-Security-Policy": (
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "img-src 'self' data: blob: https:; "
-        "font-src 'self' data: https://cdn.jsdelivr.net; "
-        "connect-src 'self' https:; "
-        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-    ),
-}
-
 
 @app.middleware("http")
 async def add_static_cache_headers(request: Request, call_next):
@@ -362,28 +296,7 @@ async def add_static_cache_headers(request: Request, call_next):
         # 入口 HTML 绝不缓存，否则会连带钉住旧版本的子资源引用
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
-    # 统一补齐安全响应头（对静态资源与 HTML 同样生效）
-    for _k, _v in _SECURITY_HEADERS.items():
-        response.headers.setdefault(_k, _v)
     return response
-
-
-def _payload_error(result: Any) -> Optional[str]:
-    """从服务返回值里提取「用户输入错误」文案，用于映射为 4xx（TC-SSIZE-010 /
-    TC-META-006 / TC-LIT-004 / TC-PCMP-002 / TC-DATA-006）。
-
-    约定：服务层以 ``{"error": "..."}`` 表示请求不可处理（非法/缺失参数），
-    这与内部 500 故障不同，应当以 4xx 语义返回，而不是 200 + error 字段。
-    """
-    if isinstance(result, dict) and result.get("error"):
-        return str(result["error"])
-    return None
-
-
-def _raise_if_input_error(result: Any) -> None:
-    err = _payload_error(result)
-    if err:
-        raise HTTPException(status_code=400, detail=err)
 
 
 # ------------------------------------------------------------------
@@ -402,16 +315,6 @@ from backend.modules.auth.deps import (
 # 请求级用户身份穿透：中间件/WS 鉴权后 bind，深层业务服务（LLMService 等）
 # 无需层层传参即可解析出当前用户自己的大模型配置，实现用户间配置隔离。
 from backend.core.request_context import bind_user_id, reset_user_id
-from backend.core.reasoning_stream import (
-    ProgressSink,
-    ReasoningSink,
-    bind_content_sink,
-    bind_progress_sink,
-    bind_reasoning_sink,
-    reset_content_sink,
-    reset_progress_sink,
-    reset_reasoning_sink,
-)
 
 app.include_router(auth_router, tags=["auth"])
 
@@ -464,31 +367,24 @@ async def require_login_guard(request: Request, call_next):
 
     # DEPRECATED: 直接 SessionLocal() 未注册到 connection_manager 统一管理，
     # 推荐改为 Depends(get_db) 依赖注入或使用 conn_manager 跟踪的会话包装器。
-    #
-    # TC-PERF-09：本中间件对每个 /api/v1/ 请求都要查一次库。
-    # SessionLocal()/查询是**同步阻塞**的 SQLite I/O，此前直接跑在事件循环线程上，
-    # 一旦库被占用（长任务写事务、并发查库）就会卡住整个事件循环——所有接口一起
-    # 变慢甚至网关超时（现象即「长任务期间全站接口不可用」）。
-    # 现改为丢到线程池执行，事件循环只等待，不阻塞。
     from backend.database.connection import SessionLocal
-
-    def _resolve_request_user():
-        _db = SessionLocal()
-        try:
-            return get_request_user(request, _db)
-        finally:
-            _db.close()
-
-    user = await asyncio.to_thread(_resolve_request_user)
-    if user is None:
-        return JSONResponse(
-            status_code=401,
-            content={"detail": "未登录或登录已过期，请先登录", "code": "auth_required"},
-        )
-    # 端点内可用 request.state.user 直接取，免去重复查库
-    request.state.user = user
-    # 绑定请求级用户身份，供深层业务（大模型配置解析等）按用户隔离取用
-    ctx_token = bind_user_id(user.id)
+    db = SessionLocal()
+    try:
+        user = get_request_user(request, db)
+        if user is None:
+            try:
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "未登录或登录已过期，请先登录", "code": "auth_required"},
+                )
+            finally:
+                db.close()
+        # 端点内可用 request.state.user 直接取，免去重复查库
+        request.state.user = user
+        # 绑定请求级用户身份，供深层业务（大模型配置解析等）按用户隔离取用
+        ctx_token = bind_user_id(user.id)
+    finally:
+        db.close()
 
     try:
         return await call_next(request)
@@ -803,8 +699,6 @@ async def literature_search(req: LiteratureSearchRequest):
     from backend.modules.literature_search.service import LiteratureSearchService
     svc = LiteratureSearchService()
     result = await svc.search(req)
-    # 空检索词等输入错误按 4xx 语义返回（TC-LIT-004）
-    _raise_if_input_error(result)
     return result
 
 @app.post("/api/v1/literature/resolve")
@@ -979,21 +873,6 @@ async def upload_study_data(
     dest = d / f"研究数据_{_dtnow.now().strftime('%Y%m%d_%H%M%S')}{suffix}"
     try:
         content = await file.read()
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"文件读取失败: {exc}")
-
-    # 内容与扩展名一致性校验（SEC-12）：xlsx/xls 等二进制类型按文件头校验，
-    # 不符则拒绝（沿用本端点既有的 HTTPException(400) 报错约定）
-    from backend.modules.attachments.service import _MAGIC_HINT, _sniff_ok
-    if not _sniff_ok(suffix, content[:16]):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"文件内容与扩展名不符（{suffix} 应以 "
-                f"{_MAGIC_HINT.get(suffix, '对应文件头')} 开头），已拒绝保存"
-            ),
-        )
-    try:
         dest.write_bytes(content)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"文件保存失败: {exc}")
@@ -1160,10 +1039,7 @@ async def analyze_study_data(
 async def paper_compare(req: PaperCompareRequest):
     from backend.modules.paper_comparison.service import PaperComparisonService
     svc = PaperComparisonService()
-    result = await svc.compare(req)
-    # 少于 2 篇文献等参数错误按 4xx 语义返回（TC-PCMP-002）
-    _raise_if_input_error(result)
-    return result
+    return await svc.compare(req)
 
 
 @app.post("/api/v1/paper/citation-graph")
@@ -1177,13 +1053,9 @@ async def paper_citation_graph(req: PaperCompareRequest):
             await svc.close()
         except Exception:
             pass
-        # 透传数据来源标识（online/offline）：build_for_papers 回退离线合成图时
-        # 返回值带 mode="offline"，前端据此区分真实引用图与合成图，不得当作真实引用。
-        if isinstance(result, dict) and not result.get("mode"):
-            result["mode"] = "offline"
         return result
     except Exception:
-        return {"nodes": [], "edges": [], "mode": "offline"}
+        return {"nodes": [], "edges": []}
 
 
 @app.get("/api/v1/paper/citation-graph/by-doi/{doi:path}")
@@ -1215,37 +1087,11 @@ async def paper_citation_graph_by_doi(doi: str):
 # R007: 研究方案设计
 # ============================================================
 
-async def _run_long_task(coro, label: str):
-    """给交付物生成类长任务加统一 HTTP 层超时上限（TC-PERF-09）。
-
-    逐章生成器自身有总预算，但 HTTP 层此前没有上界：底层 LLM 长时间无响应时
-    请求会一直挂着，占用单 worker 的处理能力并触发网关 502（现象即「长任务
-    期间全站接口不可用」）。这里以 settings.LONG_TASK_TIMEOUT 为上界，
-    超时返回 504 + 结构化说明，不再让请求无限期悬挂。
-
-    ``LONG_TASK_TIMEOUT <= 0`` 表示不设上限（仅供离线批处理/调试）。
-    """
-    timeout = float(getattr(settings, "LONG_TASK_TIMEOUT", 0) or 0)
-    if timeout <= 0:
-        return await coro
-    try:
-        return await asyncio.wait_for(coro, timeout=timeout)
-    except asyncio.TimeoutError:
-        logger.warning("[long-task] %s 超时（上限 %.0fs），返回超时降级响应", label, timeout)
-        raise HTTPException(
-            status_code=504,
-            detail=(
-                f"{label}生成超时（已等待 {timeout:.0f} 秒）。"
-                "请稍后重试，或减少输入篇幅/章节数量后重新生成。"
-            ),
-        )
-
-
 @app.post("/api/v1/protocol/generate")
 async def protocol_generate(req: ProtocolGenerateRequest):
     from backend.modules.protocol_generation.service import ProtocolGenerationService
     svc = ProtocolGenerationService()
-    return await _run_long_task(svc.generate(req), "研究方案")
+    return await svc.generate(req)
 
 # ============================================================
 # R008: 样本量计算
@@ -1255,10 +1101,7 @@ async def protocol_generate(req: ProtocolGenerateRequest):
 async def sample_size_calculate(req: SampleSizeRequest):
     from backend.modules.sample_size.service import SampleSizeService
     svc = SampleSizeService()
-    result = svc.calculate(req)
-    # 非法/缺失参数按 4xx 语义返回，而非 200 + error 字段（TC-SSIZE-010）
-    _raise_if_input_error(result)
-    return result
+    return svc.calculate(req)
 
 # ============================================================
 # R009: 课题标书撰写
@@ -1268,7 +1111,7 @@ async def sample_size_calculate(req: SampleSizeRequest):
 async def proposal_write(req: ProposalWriteRequest):
     from backend.modules.proposal_writing.service import ProposalWritingService
     svc = ProposalWritingService()
-    return await _run_long_task(svc.write(req), "课题标书")
+    return await svc.write(req)
 
 # ============================================================
 # R013: eCRF 设计
@@ -1278,7 +1121,7 @@ async def proposal_write(req: ProposalWriteRequest):
 async def ecrf_design(req: ECRFDesignRequest):
     from backend.modules.ecrf_design.service import ECRFDesignService
     svc = ECRFDesignService()
-    return await _run_long_task(svc.design(req), "eCRF")
+    return await svc.design(req)
 
 # ============================================================
 # R014: 临床数据管理
@@ -1288,10 +1131,7 @@ async def ecrf_design(req: ECRFDesignRequest):
 async def data_manage(req: DataManageRequest):
     from backend.modules.data_management.service import DataManagementService
     svc = DataManagementService()
-    result = svc.handle(req)
-    # 非法 action 等输入错误按 4xx 语义返回（TC-DATA-006）
-    _raise_if_input_error(result)
-    return result
+    return svc.handle(req)
 
 # ============================================================
 # R015: SAP 统计计划生成
@@ -1301,7 +1141,7 @@ async def data_manage(req: DataManageRequest):
 async def sap_generate(req: SAPGenerateRequest):
     from backend.modules.sap_generation.service import SAPGenerationService
     svc = SAPGenerationService()
-    return await _run_long_task(svc.generate(req), "统计计划")
+    return await svc.generate(req)
 
 # ============================================================
 # R016: CSR 报告生成
@@ -1311,7 +1151,7 @@ async def sap_generate(req: SAPGenerateRequest):
 async def csr_generate(req: CSRGenerateRequest):
     from backend.modules.csr_generation.service import CSRGenerationService
     svc = CSRGenerationService()
-    return await _run_long_task(svc.generate(req), "研究报告")
+    return await svc.generate(req)
 
 # ============================================================
 # 扩展管理：Skill 安装 + MCP 配置
@@ -1525,16 +1365,6 @@ async def get_active_project(db: Session = Depends(get_db), user=Depends(get_opt
     project = svc.get_project(db, active_id, user_id=uid)
     return {"success": True, "project": project}
 
-# 退出当前活跃项目（不删除项目本身）：清空活跃项目，界面回到「无项目」状态。
-# 注意：静态路径 /active 必须在参数化路径 /{project_id} 之前定义，否则
-# DELETE /api/v1/projects/active 会被 /{project_id} 抢先匹配并因 int 校验失败返回 422。
-@app.delete("/api/v1/projects/active")
-async def deactivate_project(user=Depends(get_optional_user)):
-    """退出当前活跃项目：清空当前用户的活跃项目标记。"""
-    svc = get_project_service()
-    svc.set_active_project(None, active_scope_id(user))
-    return {"success": True, "message": "已退出当前项目", "active_project_id": None}
-
 @app.get("/api/v1/projects/{project_id}")
 async def get_project(project_id: int, db: Session = Depends(get_db),
                       user=Depends(get_optional_user)):
@@ -1711,22 +1541,6 @@ async def get_conversation_messages(conv_id: int, db: Session = Depends(get_db),
         ],
     }
 
-@app.delete("/api/v1/conversations/{conv_id}/messages")
-async def clear_conversation_messages(conv_id: int, db: Session = Depends(get_db),
-                                      user=Depends(get_optional_user)):
-    """清空指定会话的全部消息（保留会话本身）。
-
-    前端「清空对话历史」调用此接口。此前只清 localStorage，服务端消息仍在，
-    刷新后 switchConversation 会用服务端消息覆盖回来，导致「清空后又回来」。
-    """
-    conv = _require_conversation(db, conv_id, user)
-    deleted = db.query(ConversationMessage).filter(
-        ConversationMessage.conversation_id == conv_id
-    ).delete(synchronize_session=False)
-    conv.message_count = 0
-    db.commit()
-    return {"success": True, "message": "已清空对话消息", "deleted": int(deleted or 0)}
-
 @app.put("/api/v1/conversations/{conv_id}")
 async def rename_conversation(conv_id: int, req: dict, db: Session = Depends(get_db),
                               user=Depends(get_optional_user)):
@@ -1820,23 +1634,13 @@ def _visible_pids(db: Session, user) -> Optional[List[int]]:
 @app.post("/api/v1/attachments/upload")
 async def attachment_upload(file: UploadFile = File(...), kind: str = "file",
                             user=Depends(get_optional_user)):
-    """上传文件作为对话附件，自动提取正文（PDF/Word/Excel/CSV/文本/图片/PPT/压缩包等）"""
+    """上传文件作为对话附件，自动提取正文（PDF/Word/Excel/CSV/文本/图片）"""
     from backend.modules.attachments.service import save_upload
 
     # 落盘目录按 owner 分区，让「历史上传」天然按用户收敛
     result = await save_upload(file, kind=kind, user_id=owner_user_id(user))
     if not result.get("success"):
-        # 结构化错误透传：保留 detail（前端 errText 展示），并附 error 分类供气泡/引导使用。
-        message = result.get("message", "上传失败")
-        return JSONResponse(
-            status_code=400,
-            content={
-                "success": False,
-                "detail": message,
-                "message": message,
-                "error": result.get("error"),
-            },
-        )
+        raise HTTPException(status_code=400, detail=result.get("message", "上传失败"))
     return result
 
 
@@ -2091,16 +1895,7 @@ async def upload_knowledge_doc(kb_id: int, file: UploadFile = File(...), db: Ses
 
     result = await save_upload(file, user_id=owner_user_id(user))
     if not result.get("success"):
-        message = result.get("message", "上传失败")
-        return JSONResponse(
-            status_code=400,
-            content={
-                "success": False,
-                "detail": message,
-                "message": message,
-                "error": result.get("error"),
-            },
-        )
+        raise HTTPException(status_code=400, detail=result.get("message", "上传失败"))
     att = result["attachment"]
     if not (att.get("content") or "").strip():
         raise HTTPException(status_code=400, detail="该文件未能提取到可检索文本，无法入库")
@@ -2211,15 +2006,13 @@ def _message_render_data(meta: Any) -> Optional[Dict[str, Any]]:
     return merged or None
 
 
-def _inject_history_pairs_into_request(
-    pairs: List[Any], req: "ChatRequest", summary: Optional[str] = None
-) -> None:
-    if not pairs and not (summary and str(summary).strip()):
+def _inject_history_pairs_into_request(pairs: List[Any], req: "ChatRequest") -> None:
+    if not pairs:
         return
     try:
         from backend.modules.attachments.service import build_history_messages
 
-        hist = build_history_messages(pairs, summary=summary)
+        hist = build_history_messages(pairs)
         if hist:
             ctx = dict(req.context or {})
             ctx["_history_messages"] = hist
@@ -2321,86 +2114,6 @@ def _restore_legacy_attachments(user_id: Optional[int], titles: List[str], ref_t
         logger.warning("恢复旧消息附件失败: %s", e)
         return []
 
-def _load_latest_conversation_attachments(
-    db: Session, conversation_id: Optional[int], user_id: Optional[int] = None
-) -> List[Dict[str, Any]]:
-    """复用历史附件：取该会话最近一次「带附件的用户消息」的附件列表。
-
-    场景：用户在上一轮上传了资料（如方案 RFP、文献），本轮仅在文字里追问
-    「据此制定研究方案」而没有重新拖入文件。若不回溯复用，生成链与分步向导
-    都拿不到附件正文，会退化成与附件无关的通用内容。
-
-    仅回溯「用户消息」，优先取消息 meta 里落库的附件对象（含已抽取正文）；
-    对早期只存了标题、没有 meta.attachments 的消息，按标题 + 时间就近恢复文件。
-    Fail-Safe：任何异常返回空列表，绝不阻断主流程。
-    """
-    if not conversation_id:
-        return []
-    try:
-        from backend.modules.attachments.service import HISTORY_FETCH_LIMIT
-
-        recent = (
-            db.query(ConversationMessage)
-            .filter(
-                ConversationMessage.conversation_id == conversation_id,
-                ConversationMessage.role == "user",
-            )
-            .order_by(ConversationMessage.id.desc())
-            .limit(HISTORY_FETCH_LIMIT)
-            .all()
-        )
-        for msg in recent:
-            meta = msg.meta if isinstance(msg.meta, dict) else {}
-            atts = [a for a in (meta.get("attachments") or []) if isinstance(a, dict)]
-            if atts:
-                return atts
-            titles = _extract_attachment_titles(meta, msg.content)
-            if not titles:
-                continue
-            ref_ts = None
-            if msg.created_at:
-                try:
-                    ref_ts = msg.created_at.timestamp()
-                except Exception:  # noqa: BLE001
-                    ref_ts = None
-            restored = _restore_legacy_attachments(user_id, titles, ref_ts)
-            if restored:
-                return restored
-        return []
-    except Exception as e:  # noqa: BLE001 - 历史附件复用失败只降级
-        logger.warning("复用历史附件失败: %s", e)
-        return []
-
-
-def _attachments_to_wizard_context(atts: List[Dict[str, Any]], limit: int = 6000) -> str:
-    """把附件（标题 + 已抽取正文）压成一段供向导「接地」的上下文文本。
-
-    与前端 buildWizardAttachmentContext 口径一致：单条正文不截断到极短，
-    但总量受 limit 约束，避免请求体过大。
-    """
-    parts: List[str] = []
-    total = 0
-    for idx, a in enumerate(atts or [], start=1):
-        if not isinstance(a, dict):
-            continue
-        title = str(a.get("title") or a.get("source") or f"附件{idx}").strip()
-        body = re.sub(r"\s+", " ", str(a.get("content") or "")).strip()
-        if not title and not body:
-            continue
-        if len(body) > 2000:
-            body = body[:2000] + "…"
-        line = "- " + title + (f"：{body}" if body else "")
-        if total + len(line) > limit:
-            line = line[: max(0, limit - total)]
-        if not line:
-            break
-        parts.append(line)
-        total += len(line)
-        if total >= limit:
-            break
-    return "\n".join(parts)
-
-
 def _inject_history_into_request(db: Session, req: "ChatRequest") -> None:
     """
     把指定会话最近的历史消息（经 token 压缩）注入 req.context['_history_messages']，
@@ -2419,18 +2132,7 @@ def _inject_history_into_request(db: Session, req: "ChatRequest") -> None:
             .all()
         )
         pairs = [(m.role, m.content) for m in reversed(recent)]
-        # 会话摘要（若已生成）：与最近轮次一并注入，构成「摘要 + 近期原文」的长上下文。
-        summary = None
-        try:
-            _conv = (
-                db.query(Conversation)
-                .filter(Conversation.id == req.conversation_id)
-                .first()
-            )
-            summary = getattr(_conv, "summary", None) if _conv else None
-        except Exception:  # noqa: BLE001 - 摘要读取失败不影响历史注入
-            summary = None
-        _inject_history_pairs_into_request(pairs, req, summary=summary)
+        _inject_history_pairs_into_request(pairs, req)
     except Exception as e:  # noqa: BLE001 - 历史注入绝不阻断主流程
         print(f"[chat] 历史注入失败: {e}")
 
@@ -2518,112 +2220,6 @@ async def _try_fast_sample_size_chat(req: "ChatRequest") -> Optional[Dict[str, A
         return None
 
 
-async def _try_protocol_outline_chat(req: "ChatRequest") -> Optional[Dict[str, Any]]:
-    """对话通道「研究方案大纲」轻量通道。
-
-    用户只要「大纲/提纲/框架」（而非完整方案正文）时，直接按官方大纲给出章节
-    骨架：不做逐章长文生成，故不会被重交付物拦截改道专用模块；也不会让
-    「样本量参数不足」这类单点阻断提示整条替换掉大纲——样本量小节以占位说明
-    内嵌其中。任何异常降级为 None，交回常规流程。
-    """
-    message = req.message or ""
-    try:
-        from backend.core.agents.research_agent import ResearchAgent
-
-        agent = ResearchAgent(module=req.module or "general")
-        await agent.perceive(
-            message, context=req.context or {}, module=req.module or "general"
-        )
-        if agent._perceived.get("module") != "protocol_generation":
-            return None
-        if not agent._has_generation_intent(message, allow_write=True):
-            return None
-        if not agent._wants_protocol_outline(message):
-            return None
-
-        result = agent._build_protocol_outline_reply(message)
-        if not result:
-            return None
-        return {
-            "reply": result.get("reply", ""),
-            "suggestions": list(
-                agent._get_knowledge("protocol_generation").get("suggestions", []) or []
-            ),
-            "data": result.get("data") or {},
-            "module": "protocol_generation",
-        }
-    except Exception as e:  # noqa: BLE001 - 快速通道失败只降级
-        logger.warning("研究方案大纲快速通道失败，回退常规流程: %s", e)
-        return None
-
-
-# 对话通道「重交付物拦截」：这些模块的完整生成是逐章 LLM 长任务，在对话通道
-# 内联执行会长时间占用单 worker 并撞 CHAT_TASK_TIMEOUT（用户侧表现为长时间
-# 无响应）。识别到明确的生成意图时不在对话内联跑，改为引导至专用模块。
-_HEAVY_DELIVERABLE_MODULES: Dict[str, str] = {
-    "protocol_generation": "研究方案",
-    "proposal_writing": "课题标书",
-    "sap_generation": "SAP 统计计划",
-    "csr_generation": "CSR 报告",
-    "ecrf_design": "eCRF 设计",
-}
-
-
-async def _try_heavy_deliverable_guard(req: "ChatRequest") -> Optional[Dict[str, Any]]:
-    """对话通道「重交付物生成」轻量拦截（可由开关关闭）：不在对话内联跑长任务，改引导至专用模块。
-
-    仅在「明确生成意图」（命中生成/撰写类动作词）时拦截；围绕交付物的咨询/答疑
-    提问（如「研究方案的入排标准怎么定」）不受影响，照常走通用问答。
-    任何异常都降级为 None，交回常规流程，不阻断对话主链路。
-
-    当 ``settings.CHAT_HEAVY_DELIVERABLE_INLINE`` 为真（默认）时本拦截整体失效：
-    请求落到常规 Agent 流程，由研究方案/标书/SAP/CSR/eCRF 各模块的
-    ``_handle_*_action`` 在对话内直接跑逐章完整生成，SSE 层下发章节级进度。
-    """
-    if getattr(settings, "CHAT_HEAVY_DELIVERABLE_INLINE", True):
-        return None
-    message = req.message or ""
-    try:
-        from backend.core.agents.research_agent import ResearchAgent
-
-        agent = ResearchAgent(module=req.module or "general")
-        await agent.perceive(
-            message, context=req.context or {}, module=req.module or "general"
-        )
-        module = agent._perceived.get("module")
-        label = _HEAVY_DELIVERABLE_MODULES.get(module)
-        if not label:
-            return None
-        # 仅在明确「生成/撰写」意图时拦截，避免把围绕交付物的咨询问答一并挡掉。
-        if not agent._has_generation_intent(message, allow_write=True):
-            return None
-
-        reply = (
-            f"「{label}」这类完整交付物的生成不在对话窗口内执行——"
-            "它需要逐章生成、耗时较长，在对话里内联生成容易长时间无响应。\n\n"
-            f"请到「{label}」功能模块单独发起生成，那里有参数向导、生成进度与"
-            "交付物管理，可直接查看或下载完整正文。\n\n"
-            f"如果你只是想围绕{label}做讨论（例如「入排标准怎么定」「终点怎么选」），"
-            "可以直接在这里继续提问。"
-        )
-        logger.info(
-            "[chat.guard.heavy_deliverable] module=%s conversation_id=%s",
-            module, req.conversation_id,
-        )
-        return {
-            "reply": reply,
-            "suggestions": [],
-            "data": {
-                "guard": "heavy_deliverable",
-                "redirect_module": module,
-            },
-            "module": module,
-        }
-    except Exception as e:  # noqa: BLE001 - 拦截失败只降级
-        logger.warning("重交付物拦截失败，回退常规流程: %s", e)
-        return None
-
-
 async def _inject_attachments_into_request(req: "ChatRequest", engine) -> str:
     """
     把本次请求的附件注入到 req（HTTP 与 WS 两个入口共用）：
@@ -2659,8 +2255,7 @@ async def _inject_attachments_into_request(req: "ChatRequest", engine) -> str:
         ref_block = ""
         if text_attachments:
             ref_block = await build_reference_block(
-                text_attachments, llm_service=engine.llm_service,
-                query=req.message,
+                text_attachments, llm_service=engine.llm_service
             ) or ""
 
         image_block = ""
@@ -2672,21 +2267,14 @@ async def _inject_attachments_into_request(req: "ChatRequest", engine) -> str:
             except Exception:  # noqa: BLE001 - 判定失败按不支持处理
                 supports_vision = False
 
-            skipped: List[str] = []
             if supports_vision:
-                vision_parts = build_vision_parts(image_items, skipped=skipped)
+                vision_parts = build_vision_parts(image_items)
 
             if vision_parts:
                 image_block = (
                     f"【图片附件】本次问题附带 {len(vision_parts)} 张图片，"
                     "图片已直接提供给模型，请结合图像内容作答。"
                 )
-                if skipped:
-                    shown = "、".join(skipped[:3]) + (" 等" if len(skipped) > 3 else "")
-                    image_block += (
-                        f"\n另有 {len(skipped)} 张图片（{shown}）因格式异常或压缩后仍超限，"
-                        "未能读取，如需分析请重新上传更清晰的版本。"
-                    )
             else:
                 ocr_texts = await ocr_image_items(image_items)
                 rendered = [
@@ -2698,17 +2286,6 @@ async def _inject_attachments_into_request(req: "ChatRequest", engine) -> str:
                     image_block = "【图片附件（OCR 识别结果）】\n" + "\n\n".join(
                         f"—— 图片：{title} ——\n{txt}" for title, txt in rendered
                     )
-                    unread = [
-                        it.get("title") or it.get("path") or "图片"
-                        for it in image_items
-                        if not ocr_texts.get(it.get("path") or "")
-                    ]
-                    if unread:
-                        shown = "、".join(unread[:3]) + (" 等" if len(unread) > 3 else "")
-                        image_block += (
-                            f"\n\n（另有 {len(unread)} 张图片未能识别：{shown}，"
-                            "可能为图像空白、过小或模糊，请重新上传更清晰的版本。）"
-                        )
                 else:
                     # 两条通道都不可用时，如实说明，避免模型臆测「没有附件」
                     image_block = (
@@ -2737,23 +2314,10 @@ async def _inject_attachments_into_request(req: "ChatRequest", engine) -> str:
     return note
 
 
-# 正在运行的聊天生成「运行实例」登记表：key=conversation_id 字符串。
-# 每个 value 是一个 run 实例，承载本次生成的 asyncio task 与旁路 sink：
-#   {"task", "canceled", "reasoning_sink", "content_sink", "progress_sink",
-#    "created_at", "resumed_count"}
-# 两个用途：
-#   1) /api/v1/chat/cancel 用 task 显式取消正在跑的生成（前端 abort 只断连接、
-#      不取消后端任务，必须显式取消，否则后端仍会烧 token 跑完）；
-#   2) 断线重连：run 与 HTTP 连接解耦——连接断开只停止「订阅」，任务照常跑完并
-#      落库；用户回到该会话时经 GET /api/v1/chat/stream 挂回同一个 run 继续看
-#      （对标 TRAE：任务在后台继续，随时可回来取结果）。
+# 正在运行的聊天生成任务登记表：key=conversation_id 字符串，value={"task","canceled"}。
+# 仅用于「停止」按钮：前端 abort 只断开连接，不会取消后端任务，必须由
+# /api/v1/chat/cancel 显式取消正在跑的 asyncio task，否则后端仍会烧 token 跑完。
 _chat_running_tasks: Dict[str, Dict[str, Any]] = {}
-
-# SSE 思考过程（reasoning）事件的下发周期：开启 show_reasoning 时用短周期轮询
-# 思考 sink，让前端能看到「边想边出」而不是等整段推理结束才一次性出现。
-_REASONING_POLL_SECONDS = 0.3
-# 无思考过程时的保活（progress）事件周期，与改造前保持一致。
-_CHAT_PROGRESS_SECONDS = 10.0
 
 
 def _save_user_message_only(db: Session, req: "ChatRequest", original_message: str,
@@ -2811,620 +2375,9 @@ async def cancel_chat(req: CancelChatRequest, db: Session = Depends(get_db),
     return {"success": True, "canceled": False, "message": "task already finished"}
 
 
-@app.post("/api/v1/chat/generate-wizard")
-async def generate_chat_wizard(req: GenerateWizardRequest, db: Session = Depends(get_db),
-                               user=Depends(get_optional_user)):
-    """根据用户输入的提示词，动态生成分步向导配置。
-
-    向导的步骤与补充信息全部由 LLM 依据提示词动态生成。可靠性约定：
-    只有拿到「结构完整」的向导数据才返回成功；提示词为空、LLM 不可用 /
-    调用失败 / 返回非法结构时一律返回错误状态码，交由前端给出友好的降级
-    提示，避免渲染空白或异常界面。
-    """
-    prompt = (req.prompt or "").strip()
-    if not prompt:
-        raise HTTPException(status_code=400, detail="缺少提示词，无法生成向导")
-
-    wizard = None
-    try:
-        from backend.core.llm_service import LLMService
-        from backend.core.llm_json import loads_lenient
-
-        llm = LLMService()
-        if llm.is_available():
-            sys_prompt = (
-                "你是一个科研助手的对话引导模块。用户会输入一段提示词，"
-                "请分析其意图，输出一个 JSON 对象，用于驱动一个分步向导收集补充信息。\n"
-                "JSON 结构必须为：\n"
-                '{"title": "向导标题", "steps": [\n'
-                '  {"id": "步骤唯一标识", "type": "choice", "title": "步骤标题", '
-                '"options": [{"value": "值", "label": "显示文本"}], "allow_other": true/false, "required": true/false},\n'
-                '  {"id": "步骤唯一标识", "type": "text", "title": "步骤标题", '
-                '"placeholder": "占位提示", "max_length": 1000, "required": true/false}\n'
-                "]}\n"
-                "规则：\n"
-                "1. 步骤数量控制在 2-4 步，第一步通常是单选（choice），最后一步通常是补充信息文本域（text）。\n"
-                "2. choice 的 options 至少 2 项，allow_other 默认为 true。\n"
-                "3. text 的 max_length 不超过 1000。\n"
-                "4. 只输出 JSON，不要输出任何解释文字或 Markdown 代码围栏。\n"
-                "5. 【最关键·严禁臆造】只能使用用户输入中**已经明确写出**的信息。\n"
-                "   - 若用户写『基于附件 / 这三篇文献』但**没有列出**文献标题/主题/编号，"
-                "向导选项只能写泛指的『全部文献』『附件中的文献』，**绝对不得替用户编造**"
-                "任何文献标题、主题、作者、PMID、DOI、NCT 号、期刊名、年份、样本量、效应量、P 值。\n"
-                "   - 反例（严禁）：用户写『请基于附件中的三篇文献制定研究方案』→ "
-                "选项不得出现『文献1: 氧化锆粘接耐久性系统综述 (PMID: 42606999)』等凭空编造的内容。\n"
-                "   - 正例：选项写『全部三篇文献』，或提供『研究设计类型』『研究方向』等"
-                "**需要用户选择/补充**的维度，而不是替用户预设文献。\n"
-                "6. 向导的目的是「向用户收集补充信息」，不是替用户回答问题。choice 选项应是"
-                "「需要用户选择的维度」（如研究设计类型、是否需伦理审查），而不是「替用户"
-                "预设好的答案」。\n"
-                "7. 【严禁臆造研究主题】choice 选项**不得**凭空列出具体的疾病/肿瘤/药物/"
-                "研究方向（如『聚焦于神经内分泌肿瘤免疫治疗相关研究』）——除非该内容在用户"
-                "输入或【附带资料正文】中**逐字出现**。若无法从这两处得到具体方向，只能给出"
-                "泛化的维度选项（如『综合全部附件资料』『聚焦于附件中的研究主题（请补充）』），"
-                "或改成让用户直接填写的 text 步骤。\n"
-            )
-            # 用附件正文为向导「接地」：向导此前看不到附件，才会臆造出与附件无关的主题。
-            _att_ctx = (req.attachment_context or "").strip()
-            if not _att_ctx and req.conversation_id:
-                # 本轮前端没带附件正文（常见于「上一轮上传、本轮未重新附带」）：
-                # 回溯该会话最近一次带附件的用户消息，用其正文为向导接地。
-                # 归属守卫：只读取当前用户可见的会话，越权/异常一律跳过（不影响向导生成）。
-                try:
-                    _require_conversation(db, req.conversation_id, user)
-                    _reused_atts = _load_latest_conversation_attachments(
-                        db, req.conversation_id, owner_user_id(user)
-                    )
-                    if _reused_atts:
-                        _att_ctx = _attachments_to_wizard_context(_reused_atts)
-                except Exception as _exc:  # noqa: BLE001 - 复用失败只降级为「无附件正文」
-                    logger.debug("[generate-wizard] 历史附件复用跳过: %s", _exc)
-            if _att_ctx:
-                user_content = (
-                    "【用户提示词】\n" + prompt +
-                    "\n\n【本轮附带资料正文（真实内容）】\n" + _att_ctx[:6000] +
-                    "\n\n注意：choice 选项必须与上述【附带资料正文】的主题相关，"
-                    "不得引入其中未出现的疾病、肿瘤、药物或研究方向。"
-                )
-            else:
-                user_content = prompt
-            raw = await llm.chat_completion(
-                [
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_content},
-                ],
-                temperature=0.2,
-                max_tokens=800,
-                # 结构化输出：令上游走 json_mode，跳过「你能做什么」这类 canned
-                # 快速话术（否则固定话术会被当成非 JSON 响应，向导解析失败报 502）。
-                force_json=True,
-            )
-            parsed = loads_lenient(raw or "", expect="object")
-            if isinstance(parsed, dict) and isinstance(parsed.get("steps"), list) and parsed["steps"]:
-                wizard = parsed
-    except Exception as exc:
-        logger.warning("[generate-wizard] LLM 生成失败: %s: %s", type(exc).__name__, exc)
-        raise HTTPException(status_code=502, detail="分步向导生成失败，请稍后重试")
-
-    # LLM 不可用或未产出可用向导 → 明确失败，交由前端友好降级（不返回空白向导）
-    if not wizard:
-        logger.warning("[generate-wizard] 未取得可用的向导数据（LLM 不可用或返回非法结构）")
-        raise HTTPException(status_code=502, detail="分步向导生成失败，请稍后重试")
-
-    # 结构兜底校验，确保前端可安全渲染
-    steps = wizard.get("steps") or []
-    safe_steps = []
-    for s in steps:
-        if not isinstance(s, dict):
-            continue
-        stype = s.get("type")
-        if stype == "choice":
-            opts = s.get("options") or []
-            safe_opts = []
-            for o in opts:
-                if not (isinstance(o, dict) and o.get("value") is not None and o.get("label")):
-                    continue
-                label = str(o["label"])
-                # 确定性兜底：剔除标签里原文不存在的 PMID / DOI。
-                cleaned = _strip_invented_identifiers(label, prompt)
-                # 若标签原本含文献标识（PMID/DOI）但被剔除，说明该选项是模型臆造的
-                # 具体文献条目（如『文献1: 氧化锆粘接耐久性系统综述 (PMID: 42606999)』），
-                # 直接丢弃该选项，不让臆造文献出现在向导里。
-                had_id = bool(_PMID_LIST_RE.search(label) or _DOI_RE.search(label))
-                if had_id and cleaned == label:
-                    # 标识在原文里存在 → 保留（用户确实给了编号）
-                    safe_opts.append({"value": str(o["value"]), "label": cleaned})
-                elif had_id:
-                    # 标识是臆造的 → 丢弃整个选项
-                    continue
-                else:
-                    safe_opts.append({"value": str(o["value"]), "label": cleaned})
-            if safe_opts:
-                safe_steps.append({
-                    "id": str(s.get("id") or f"step_{len(safe_steps)}"),
-                    "type": "choice",
-                    "title": str(s.get("title") or "请选择"),
-                    "options": safe_opts,
-                    "allow_other": bool(s.get("allow_other", True)),
-                    "required": bool(s.get("required", True)),
-                })
-        elif stype == "text":
-            ml = s.get("max_length", 1000)
-            try:
-                ml = int(ml)
-            except (TypeError, ValueError):
-                ml = 1000
-            ml = max(50, min(ml, 2000))
-            safe_steps.append({
-                "id": str(s.get("id") or f"step_{len(safe_steps)}"),
-                "type": "text",
-                "title": str(s.get("title") or "补充信息"),
-                "placeholder": str(s.get("placeholder") or "请输入"),
-                "max_length": ml,
-                "required": bool(s.get("required", False)),
-            })
-    # 步骤全部非法（无法安全渲染）→ 同样明确失败，避免前端出现空白向导
-    if not safe_steps:
-        logger.warning("[generate-wizard] 向导步骤全部非法，返回失败以触发前端降级")
-        raise HTTPException(status_code=502, detail="分步向导生成失败，请稍后重试")
-
-    result = {"title": str(wizard.get("title") or "请补充信息"), "steps": safe_steps}
-    subtitle = wizard.get("subtitle")
-    if isinstance(subtitle, str) and subtitle.strip():
-        result["subtitle"] = subtitle.strip()
-    return result
-
-
-# 「优化您的输入」系统提示词：领域导向的提示词改写器。
-# 与 generate-wizard 同为「轻量辅助 LLM 调用」，但策略不同——这里是按钮级辅助，
-# 失败一律降级为原文（不报错、不打断输入），绝不阻塞用户继续对话。
-_OPTIMIZE_SYSTEM_PROMPT = (
-    "你是医学科研助手的『提示词优化器』。用户会给你一段原始输入（可能口语化、"
-    "残缺或过于笼统），请把它改写为更清晰、更完整、更适合 AI 执行的提示词。\n"
-    "硬性规则：\n"
-    "1. 只允许重组、补全用户**已经写在输入里**的信息；严禁新增任何用户未提供的"
-    "具体事实，尤其禁止编造：文献标题/主题/作者、PMID、DOI、NCT 号、期刊名、"
-    "发表年份、样本量、效应量、P 值等任何数值或结论。\n"
-    "2. 缺失信息只做「追问式占位」（如『研究对象为…（如未指定请说明）』），不得填入具体值。\n"
-    "3. 【最关键】用户常写『基于附件 / 这三篇文献』但**并没有在输入中列出**它们的"
-    "标题或主题。此时必须保持泛指（如『附件中的三篇文献』），**绝对不得替用户罗列"
-    "任何文献主题、标题、编号或编号列表**。只有输入里已明确写出的文献信息才可保留。\n"
-    "   反例（严禁）：输入『请基于附件中的三篇文献制定研究方案』→ 输出『请基于关于"
-    "氧化锆粘接耐久性、IPF 高场强气体 MRI、帕金森皮肤活检的三篇文献…』（凭空捏造主题）。\n"
-    "   正例：输出仍为『请基于附件中的三篇文献，分别制定研究方案…』。\n"
-    "4. 优化维度：明确任务类型（研究方案 / SAP / CSR / 文献检索 / eCRF / 样本量 / "
-    "统计分析等）、补齐 PICO 要素（研究对象、干预、对照、结局指标）、限定研究类型与"
-    "统计方法、指定输出格式与范围、要求给出可核验的依据。\n"
-    "5. 保持中文，直接给结果，不要任何解释性文字，也不要 Markdown 代码围栏。\n"
-    "6. 输出必须是一个**完整、合法**的 JSON 对象，**务必带上结尾的 `}`**；"
-    "`optimized` 控制在 400 字以内，`changes` 最多 5 条、每条 30 字以内，"
-    "且 `changes` 只能描述改写动作，不得引入用户未提供的新事实。\n"
-    "只输出如下 JSON：\n"
-    '{"optimized": "改写后的提示词", "changes": ["改写要点1", "改写要点2"]}'
-)
-
-
-# 文献标识（PMID / DOI）的确定性兜底：模型（实测维塔）在用户只说「基于附件/文献」
-# 时会自作主张补上具体编号，属臆造。这里把「优化稿里出现、但原始输入中并不存在」
-# 的标识一律剔除，确保不会把编造的文献标号带进最终提示词。
-_PMID_LIST_RE = re.compile(
-    r"PM\s*ID\s*[:：]?\s*\d{6,9}(?:\s*[,，、/]\s*\d{6,9})*", re.I
-)
-_DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Za-z0-9]+")
-_ID_DIGITS_RE = re.compile(r"\d{6,9}")
-
-
-def _strip_invented_identifiers(optimized: str, source: str) -> str:
-    """剔除优化稿中「原文里没有」的 PMID / DOI 标识（仅删除，不改动其它文字）。
-
-    只做确定性兜底：编号若在原始输入中已出现则保留，否则整段标识剔除，并清理
-    因此空掉的括号与多余空格。主题/标题类的臆造无法用正则判定，交由系统提示词约束。
-    """
-    if not optimized:
-        return optimized
-    # 保留原文空白（仅小写化）：边界匹配需要原始字符作为「数字/词边界」依据。
-    # 旧实现先把空白全部删除再做子串包含判定，会将「源文含更长数字/标识」的
-    # 臆造编号误判为「原文存在」而保留（如源文 12345678 命中臆造号 123456）。
-    src = (source or "").lower()
-
-    def _blank_if_absent(match) -> str:
-        token = match.group(0)
-        digits = _ID_DIGITS_RE.findall(token)
-        if digits:
-            # 列表型 PMID：只要有一个号不在原文里，整段视为编造，整体剔除。
-            # 用数字边界（前后非数字）判定，避免长数字串的子串误命中。
-            return token if all(
-                re.search(r"(?<!\d)" + re.escape(d) + r"(?!\d)", src)
-                for d in digits
-            ) else ""
-        token_norm = re.sub(r"\s+", "", token).lower()
-        # DOI 等含字母/符号的标识用字母数字边界判定，避免子串误命中。
-        return token if re.search(
-            r"(?<![A-Za-z0-9])" + re.escape(token_norm) + r"(?![A-Za-z0-9])", src
-        ) else ""
-
-    out = _PMID_LIST_RE.sub(_blank_if_absent, optimized)
-    out = _DOI_RE.sub(_blank_if_absent, out)
-    # 清理因剔除而空掉的括号（中英文），再收敛多余空格
-    out = re.sub(r"[（(]\s*[)）]", "", out)
-    out = re.sub(r"[ \t]{2,}", " ", out)
-    return out.strip()
-
-
-# 「关于 A、B、C 的（N篇）文献/论文/研究」——用户只说「基于附件 / 这几篇文献」、
-# 未列主题时，模型会自作主张补出主题枚举（用户实测投诉：凭空出现『氧化锆粘接耐久性、
-# IPF 高场强气体 MRI、帕金森皮肤活检』）。若枚举里的主题在原文中一个都找不到，即判定
-# 为臆造，把「关于…的」整段回收为泛指的「（N篇）文献」。属 best-effort：只覆盖该固定
-# 句式，其余形态的主题臆造仍由系统提示词约束。
-_TOPIC_CLAUSE_RE = re.compile(
-    r"关于\s*([^，。；;：:（）()]{2,40}?)\s*的\s*"
-    r"((?:[一二三四五六七八九十两0-9]{1,3}\s*篇\s*)?(?:文献|论文|研究|文章|报告|资料))"
-)
-_TOPIC_SEP_RE = re.compile(r"[、,，和及与/]")
-
-
-def _strip_invented_topics(optimized: str, source: str) -> str:
-    """回收优化稿里原文不存在的「关于…的文献」主题枚举（仅此句式，保守处理）。"""
-    if not optimized:
-        return optimized
-    src = re.sub(r"\s+", "", source or "").lower()
-
-    def _repl(match) -> str:
-        topics = [t.strip() for t in _TOPIC_SEP_RE.split(match.group(1)) if t.strip()]
-        if not topics:
-            return match.group(0)
-        # 只要有一个主题词能在原文中找到，就认为不是整段臆造，原样保留（避免误删改写）。
-        if any(re.sub(r"\s+", "", t).lower() in src for t in topics):
-            return match.group(0)
-        return match.group(2)
-
-    return _TOPIC_CLAUSE_RE.sub(_repl, optimized)
-
-
-def _parse_optimize_output(raw):
-    """容错解析「优化输入」的模型输出，尽力取出 ``(optimized, changes)``。
-
-    背景（实测维塔模型）：模型偶发**丢掉 JSON 结尾的 `}`**，此时内容其实完整、
-    只差最后一个括号。`loads_lenient` 要求括号配对，遇到这种截断会返回 None，
-    端点于是每次都被降级为「优化不可用」——这正是「前两次报错、第三次才行」的
-    根因（是否丢括号随输入与采样波动，故时好时坏）。因此在 loads_lenient 之后
-    再补两级兜底：① 补齐缺失的收尾括号后再 ``json.loads``；② 正则直接抽字段。
-    全部失败返回 ``("", [])``，由调用方走降级（原样返回输入）。
-    """
-    from backend.core.llm_json import loads_lenient, as_str_list
-
-    text = (raw or "").strip()
-    if not text:
-        return "", []
-
-    def _pick(obj):
-        if not isinstance(obj, dict):
-            return "", []
-        return str(obj.get("optimized") or "").strip(), as_str_list(obj.get("changes"))
-
-    opt, ch = _pick(loads_lenient(text, expect="object"))
-    if opt:
-        return opt, ch
-
-    # 兜底 ①：补齐模型丢掉的收尾括号（字符串/数组/对象逐级未闭合）
-    stripped = text.rstrip().rstrip(",")
-    for suffix in ("}", "]}", "}]}", '"}]}'):
-        try:
-            obj = json.loads(stripped + suffix)
-        except Exception:
-            continue
-        opt, ch = _pick(obj)
-        if opt:
-            logger.info("[optimize-prompt] JSON 缺收尾括号，补齐 %r 后解析成功", suffix)
-            return opt, ch
-
-    # 兜底 ②：结构已损坏，正则直接抽字段
-    m = re.search(r'"optimized"\s*:\s*"(.*?)"\s*,', text, re.S)
-    if m:
-        try:
-            opt = json.loads('"' + m.group(1) + '"').strip()
-        except Exception:
-            opt = m.group(1).strip()
-        if opt:
-            changes = []
-            cm = re.search(r'"changes"\s*:\s*\[([^\]]*)', text, re.S)
-            if cm:
-                changes = [c.strip() for c in re.findall(r'"([^"]+)"', cm.group(1)) if c.strip()]
-            logger.info("[optimize-prompt] JSON 结构损坏，已用正则兜底抽取")
-            return opt, changes
-
-    return "", []
-
-
-@app.post("/api/v1/chat/optimize-prompt", response_model=OptimizePromptResponse)
-async def optimize_prompt(req: OptimizePromptRequest, user=Depends(get_optional_user)):
-    """把用户输入改写为更优提示词（对标 TRAE「优化您的输入」）。
-
-    可靠性约定：这是输入框旁的**辅助**能力，任何失败都不应打断对话。
-    因此与 generate-wizard 不同——LLM 不可用 / 调用失败 / 返回非法结构时，
-    一律**降级为原样返回输入**（``fallback=True``），由前端提示「已保留原文」，
-    而不是抛错。
-    """
-    prompt = (req.message or "").strip()
-    if not prompt:
-        raise HTTPException(status_code=400, detail="输入为空，无可优化内容")
-
-    module = (req.module or "general").strip() or "general"
-    user_content = prompt if module == "general" else f"（当前模块：{module}）\n{prompt}"
-
-    optimized = ""
-    changes: List[str] = []
-    raw = ""
-    try:
-        from backend.core.llm_service import LLMService
-
-        llm = LLMService()
-        if llm.is_available():
-            raw = await llm.chat_completion(
-                [
-                    {"role": "system", "content": _OPTIMIZE_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_content},
-                ],
-                temperature=0.25,
-                # 维塔等模型会先输出 reasoning token，预算过小会挤掉正文；
-                # 1500 给足「推理 + 正文」空间，避免返回空/半截内容。
-                max_tokens=1500,
-            )
-            optimized, changes = _parse_optimize_output(raw or "")
-    except Exception as exc:
-        logger.warning("[optimize-prompt] LLM 优化失败: %s: %s", type(exc).__name__, exc)
-
-    if not optimized:
-        # 降级：原样返回，前端据此提示「优化不可用，已保留原文」
-        logger.warning(
-            "[optimize-prompt] 解析失败，降级为原文（raw_len=%d, raw_head=%r）",
-            len(raw or ""), (raw or "")[:120],
-        )
-        return OptimizePromptResponse(optimized=prompt, fallback=True)
-
-    # 确定性兜底：剔除优化稿里「原文中并不存在」的 PMID / DOI 与文献主题枚举（模型臆造）。
-    cleaned = _strip_invented_identifiers(optimized, prompt)
-    cleaned = _strip_invented_topics(cleaned, prompt)
-    if not cleaned:
-        # 极端情况：优化稿几乎全是编造标识，剔除后已无有效内容 → 降级为原文。
-        logger.warning("[optimize-prompt] 剔除臆造标识后正文为空，降级为原文")
-        return OptimizePromptResponse(optimized=prompt, fallback=True)
-    if cleaned != optimized:
-        logger.info("[optimize-prompt] 已剔除优化稿中原文不存在的文献标识")
-    return OptimizePromptResponse(optimized=cleaned, changes=changes)
-
-
 @app.post("/api/v1/chat")
 async def chat(req: ChatRequest, db: Session = Depends(get_db),
                user=Depends(get_optional_user)):
-    # stream=true 时以 SSE 推送：先发 start，处理期间实时下发思考/正文增量与
-    # 章节进度，最后发 result（完整 JSON，与非流式一致）与 done。
-    # 关键：这里的生成任务与 HTTP 连接**解耦**（见 _start_chat_run）——连接断开
-    # 只停止本次「订阅」，后端任务照常跑完并落库；用户可用
-    # GET /api/v1/chat/stream 挂回同一 run 继续看（对标 TRAE）。
-    if bool(getattr(req, "stream", False)):
-        return StreamingResponse(
-            _chat_event_stream(req, db, user),
-            media_type="text/event-stream",
-            headers=_SSE_HEADERS,
-        )
-    return await _chat_core(req, db, user)
-
-
-# SSE 通用响应头：禁缓存 + 长连接 + 关闭反向代理缓冲（否则事件会被攒到结束才下发）。
-_SSE_HEADERS = {
-    "Cache-Control": "no-cache",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no",
-}
-
-
-def _start_chat_run(req: ChatRequest, user) -> Dict[str, Any]:
-    """创建一次「与连接解耦」的对话生成运行实例，登记到 _chat_running_tasks。
-
-    与历史实现的关键区别：生成任务由本函数创建并登记，**不属于任何 HTTP 连接**。
-    任何一次订阅（首次 POST 或断线重连 GET）都只是「挂上去看」，连接断开不会取消
-    任务。任务用独立 DB 会话（见 _chat_core_detached），因此也不受请求会话生命周期
-    影响——即使发起请求的连接已断开，任务仍能跑完并落库。
-
-    sink 绑定必须发生在 ``asyncio.create_task`` 之前：子任务复制当前 context，
-    之后任务内发起的 LLM 调用 / 逐章生成器才看得到同一个 sink。
-    """
-    show_reasoning = bool(getattr(req, "show_reasoning", False))
-    reasoning_sink = ReasoningSink() if show_reasoning else None
-    content_sink = ReasoningSink()
-    # 交付物「章节进度」旁路：对话内跑逐章长文生成时，生成器把章节清单与每章状态
-    # 写入该 sink，订阅端按版本号轮询增量下发 event: progress（携带 deliverable 快照）。
-    progress_sink = ProgressSink()
-    token = bind_reasoning_sink(reasoning_sink) if reasoning_sink is not None else None
-    content_token = bind_content_sink(content_sink)
-    progress_token = bind_progress_sink(progress_sink)
-    try:
-        task = asyncio.create_task(_chat_core_detached(req, user))
-    finally:
-        if token is not None:
-            reset_reasoning_sink(token)
-        reset_content_sink(content_token)
-        reset_progress_sink(progress_token)
-
-    entry: Dict[str, Any] = {
-        "task": task,
-        "canceled": False,
-        "reasoning_sink": reasoning_sink,
-        "content_sink": content_sink,
-        "progress_sink": progress_sink,
-        "created_at": time.time(),
-        "resumed_count": 0,
-    }
-    key = str(req.conversation_id) if req.conversation_id else None
-    if key:
-        # create_task 之后到此为止没有 await，其它协程无法插入，注册无竞态。
-        _chat_running_tasks[key] = entry
-    return entry
-
-
-async def _subscribe_run(entry: Dict[str, Any], *, resumed: bool):
-    """订阅一个运行实例：把 sink 里的思考/正文/进度增量转成 SSE 帧下发。
-
-    ``resumed=False``：首次订阅（POST 发起），先发 ``start``。
-    ``resumed=True``：断线重连，先发 ``resume``——携带已积累的**全量快照**
-    （正文 / 思考 / 章节进度），让前端覆盖重建，再把读游标推到末尾以免随后的
-    增量重复下发快照里已有的内容。
-
-    ★ 断连语义：本生成器被取消（客户端断开）时只 ``raise`` 结束订阅，**不取消**
-    后端任务。这是与历史实现（断开即 task.cancel()）最本质的区别。
-    """
-    task = entry["task"]
-    content_sink = entry["content_sink"]
-    reasoning_sink = entry.get("reasoning_sink")
-    progress_sink = entry["progress_sink"]
-
-    if resumed:
-        entry["resumed_count"] = int(entry.get("resumed_count") or 0) + 1
-        snapshot = {
-            "content": content_sink.snapshot(),
-            "reasoning": reasoning_sink.snapshot() if reasoning_sink is not None else "",
-            "deliverable": progress_sink.snapshot(),
-        }
-        # 快照已含截至当前的全部内容，把共享读游标推到末尾，避免随后增量重复。
-        content_sink.read_new()
-        if reasoning_sink is not None:
-            reasoning_sink.read_new()
-        progress_sink.read_new()
-        yield "event: resume\ndata: " + json.dumps(snapshot, ensure_ascii=False) + "\n\n"
-    else:
-        yield "event: start\ndata: {}\n\n"
-
-    # 绑定了 content sink 时轮询周期必须短（正文逐段下发）；reasoning 同理。
-    interval = _REASONING_POLL_SECONDS
-    total_elapsed = 0.0
-    since_progress = 0.0
-    try:
-        while True:
-            done, _pending = await asyncio.wait({task}, timeout=interval)
-            if reasoning_sink is not None:
-                chunk = reasoning_sink.read_new()
-                if chunk:
-                    yield "event: reasoning\ndata: " + json.dumps(
-                        {"text": chunk}, ensure_ascii=False
-                    ) + "\n\n"
-            content_chunk = content_sink.read_new()
-            if content_chunk:
-                yield "event: content\ndata: " + json.dumps(
-                    {"text": content_chunk}, ensure_ascii=False
-                ) + "\n\n"
-            # 章节级进度：仅当快照有变化时下发，避免高频重复；前端据此刷新进度卡片。
-            deliverable_snapshot = progress_sink.read_new()
-            if deliverable_snapshot:
-                yield "event: progress\ndata: " + json.dumps(
-                    {"deliverable": deliverable_snapshot}, ensure_ascii=False
-                ) + "\n\n"
-            if done:
-                break
-            total_elapsed += interval
-            since_progress += interval
-            if since_progress >= _CHAT_PROGRESS_SECONDS:
-                since_progress = 0.0
-                yield f"event: progress\ndata: {json.dumps({'elapsed_seconds': int(total_elapsed)}, ensure_ascii=False)}\n\n"
-        result = task.result()
-        yield "event: result\ndata: " + json.dumps(result, ensure_ascii=False) + "\n\n"
-    except asyncio.CancelledError:
-        # 客户端断开：仅结束本次订阅，后端任务继续跑（完成后照常落库）。
-        raise
-    except Exception as exc:  # 处理异常也要以事件形式告知，而不是静默断流
-        yield "event: error\ndata: " + json.dumps(
-            {"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False
-        ) + "\n\n"
-    yield "event: done\ndata: [DONE]\n\n"
-
-
-async def _chat_event_stream(req: ChatRequest, db: Session, user):
-    """POST /api/v1/chat?stream=true 的 SSE 入口：新建 run 并订阅。
-
-    历史语义是「每次 POST 都发起一次新生成」，这里保持一致：总是新建 run
-    （若该会话上一个 run 仍在跑，它照旧在后台继续并落库；注册表指针指向新 run，
-    旧 run 完成时不会误删新 run 的登记项，见 _chat_core 的 finally）。
-    断线重连不走这里，走 GET /api/v1/chat/stream。
-    """
-    if req.conversation_id:
-        _require_conversation(db, req.conversation_id, user)
-    entry = _start_chat_run(req, user)
-    async for frame in _subscribe_run(entry, resumed=False):
-        yield frame
-
-
-@app.get("/api/v1/chat/stream")
-async def chat_stream_resume(conversation_id: int, db: Session = Depends(get_db),
-                             user=Depends(get_optional_user)):
-    """断线重连：挂回该会话仍在跑的生成，实时下发进度 / 结果（SSE）。
-
-    对标 TRAE「任务与连接解耦」：页面刷新、切换会话再回来、网络抖动后，前端调用
-    本端点即可重新订阅后台仍在跑的生成。若该会话没有正在跑的 run，则立即返回一个
-    仅含 ``done`` 的空流，前端据此判定「无进行中的生成」而不做任何渲染。
-    """
-    # 先做归属校验（越权与不存在统一 404），再决定是否挂回 run。
-    _require_conversation(db, conversation_id, user)
-
-    key = str(conversation_id)
-    entry = _chat_running_tasks.get(key)
-    if not entry or entry.get("task") is None or entry["task"].done():
-        async def _empty_stream():
-            yield "event: done\ndata: [DONE]\n\n"
-        return StreamingResponse(_empty_stream(), media_type="text/event-stream",
-                                 headers=_SSE_HEADERS)
-    return StreamingResponse(_subscribe_run(entry, resumed=True),
-                             media_type="text/event-stream", headers=_SSE_HEADERS)
-
-
-
-def _strip_chat_confirm_block(result: Dict[str, Any]) -> None:
-    """对话路径：剥离 medag-confirm 结构化确认块，并把事项随响应下发。
-
-    模型按系统提示词【确认事项结构化输出】约定，可能在回复末尾追加一个
-    ``medag-confirm`` 围栏块。此前只有「任务节点执行」路径（task_orchestration）
-    会剥离它，自由对话 / 重新生成会把整段 JSON 原样回显给用户。这里在对话结果
-    落库与返回之前统一剥离：正文去掉该块，解析出的事项挂到
-    ``data["confirm_items"]``，供前端气泡内联卡片只读展示（交互仍由既有「确认事项」
-    弹窗承担）。未命中该块时不做任何改动。
-    """
-    if not isinstance(result, dict):
-        return
-    from backend.modules.confirmations.parser import extract_confirm_block
-    from backend.modules.task_orchestration.service import _normalize_confirm_items
-
-    reply = result.get("reply") or ""
-    clean, raw = extract_confirm_block(reply)
-    if clean != reply:
-        result["reply"] = clean
-    items = _normalize_confirm_items(raw)
-    if items:
-        data = result.get("data")
-        if not isinstance(data, dict):
-            data = {}
-            result["data"] = data
-        data["confirm_items"] = items
-
-
-async def _chat_core_detached(req: ChatRequest, user):
-    """在**独立 DB 会话**里跑 _chat_core，使任务生命周期不依赖发起请求的会话。
-
-    SSE 场景下任务与 HTTP 连接解耦：若沿用请求注入的 Session（响应结束即 close），
-    连接一断任务再写库就会失败。这里让 detached 任务自持一个 SessionLocal，
-    请求连接断开也不影响其落库。
-    """
-    from backend.database.connection import SessionLocal as _SessionLocal
-
-    db = _SessionLocal()
-    try:
-        return await _chat_core(req, db, user)
-    finally:
-        try:
-            db.close()
-        except Exception:
-            logger.debug("[chat.detached] close session failed", exc_info=True)
-
-
-async def _chat_core(req: ChatRequest, db: Session, user):
     trace_id = ""
     try:
         raw_trace_id = None
@@ -3445,23 +2398,13 @@ async def _chat_core(req: ChatRequest, db: Session, user):
         len(req.message or ""),
     )
 
-    # 登记本会话正在运行的任务，供 /api/v1/chat/cancel 取消、以及断线重连挂回。
-    # SSE 路径已由 _start_chat_run 预先登记 run（含 sink），这里只补 task 引用，
-    # 不能整个覆盖，否则会丢掉 sink（重连时便拿不到已积累的正文/进度）。
-    # 非流式路径没有预登记，走 else 分支新建一个最小登记项。
+    # 登记本会话正在运行的任务，供 /api/v1/chat/cancel 取消。
+    # 无 conversation_id 的一次性调用无法被停止，也无需登记。
     _conv_key = str(req.conversation_id) if req.conversation_id else None
     original_message = req.message
     attachment_note = ""
-    _my_entry: Optional[Dict[str, Any]] = None
     if _conv_key:
-        _existing_entry = _chat_running_tasks.get(_conv_key)
-        if isinstance(_existing_entry, dict):
-            _existing_entry["task"] = asyncio.current_task()
-            _existing_entry.setdefault("canceled", False)
-            _my_entry = _existing_entry
-        else:
-            _my_entry = {"task": asyncio.current_task(), "canceled": False}
-            _chat_running_tasks[_conv_key] = _my_entry
+        _chat_running_tasks[_conv_key] = {"task": asyncio.current_task(), "canceled": False}
 
     try:
         # 归属校验放在跑引擎之前：越权请求不该白白消耗一次模型调用，
@@ -3481,131 +2424,37 @@ async def _chat_core(req: ChatRequest, db: Session, user):
         # 不能像 scope_user_id 那样为 None（否则会写成无主项目）。
         _ctx["_owner_user_id"] = owner_user_id(user)
         _ctx["trace_id"] = trace_id
-        # 结构化思考协议开关：Agent 侧据此决定是否注入协议、走结构化切分。
-        # 约定与 _scope_user_id 等一致——context 按显式键读取，不整体拼进提示词。
-        _ctx["_show_reasoning"] = bool(getattr(req, "show_reasoning", False))
         req.context = _ctx
 
         # ---- 多轮历史注入：取该会话最近消息，经 token 压缩后供 LLM 使用 ----
         _inject_history_into_request(db, req)
 
-        # ---- 历史附件复用：本轮未附带附件时，沿用该会话最近一次带附件的用户消息 ----
-        # 场景：上一轮上传了资料，本轮仅文字追问「据此制定方案」而未重新拖入文件。
-        # 若不复用，「附件正文入生成链」与「向导接地」都会因拿不到附件而失效。
-        if not req.attachments:
-            _reused_atts = _load_latest_conversation_attachments(
-                db, req.conversation_id, owner_user_id(user)
+        # ---- 附件/引用注入：文本资料并入参考资料块；图片按模型能力走视觉直传或 OCR ----
+        result = await _try_fast_sample_size_chat(req)
+        if result:
+            attachment_note = str(result.pop("_attachment_note", "") or "")
+            logger.info(
+                "[chat.trace.fast_path] trace_id=%s module=%s conversation_id=%s fast_path=%s",
+                trace_id,
+                "sample_size",
+                req.conversation_id,
+                "sample_size",
             )
-            if _reused_atts:
-                req.attachments = _reused_atts
-                logger.info(
-                    "[chat.attachments.reuse] trace_id=%s conversation_id=%s reused=%s",
-                    trace_id, req.conversation_id, len(_reused_atts),
-                )
-
-        # ---- 附件/引用注入 + Agent 分发（整体受执行上限保护）----
-        # D3：技能被误触发时长任务可能长时间不返回，历史实现没有上限，
-        # 对话请求会无限期挂起。这里把「快速通道 + Agent 核心」整体包在
-        # asyncio.wait_for 里，超时即返回降级结果，不再让前端干等。
-        async def _dispatch_agent() -> Dict[str, Any]:
-            nonlocal attachment_note
-            r = await _try_fast_sample_size_chat(req)
-            if r:
-                attachment_note = str(r.pop("_attachment_note", "") or "")
-                logger.info(
-                    "[chat.trace.fast_path] trace_id=%s module=%s conversation_id=%s fast_path=%s",
-                    trace_id,
-                    "sample_size",
-                    req.conversation_id,
-                    "sample_size",
-                )
-                return r
-
-            # 研究方案「大纲」轻量通道：只要章节骨架，不逐章长文生成，故先于
-            # 重交付物拦截判断，避免「撰写方案大纲（含样本量）」被改道/被单点
-            # 阻断整条替换（样本量小节以占位说明内嵌在大纲中）。
-            r = await _try_protocol_outline_chat(req)
-            if r:
-                logger.info(
-                    "[chat.trace.fast_path] trace_id=%s module=%s conversation_id=%s fast_path=%s",
-                    trace_id,
-                    "protocol_generation",
-                    req.conversation_id,
-                    "protocol_outline",
-                )
-                return r
-
-            # 重交付物生成拦截：不在对话内联跑长任务，改引导至专用模块
-            # （否则会长时间占用单 worker 并撞 CHAT_TASK_TIMEOUT）。
-            r = await _try_heavy_deliverable_guard(req)
-            if r:
-                return r
-
+        else:
             from backend.core.engine import HookLoopEngine
-            from backend.core.task_entry import UnifiedTaskEntry
 
             # 先建引擎：后续附件压缩需要复用其 LLM 服务做语义摘要（超长资料才触发），
             # 图片通道也依赖它判定「当前模型是否支持视觉」。
-            # keep_reasoning 跟随 show_reasoning：要展示思考过程就不能降级到
-            # 非推理模型，否则 reasoning_content 恒为空、面板永远没有内容。
             engine = HookLoopEngine(
                 model_id=req.model_id, user_id=user.id if user else None,
                 interactive=True,
-                keep_reasoning=bool(getattr(req, "show_reasoning", False)),
             )
             attachment_note = await _inject_attachments_into_request(req, engine)
-
-            # 统一任务入口：HTTP / WS / CLI / Batch 经此流入同一个 Agent 核心
-            # （对应 Hermes 图1：表面不同，核心不分叉）
-            entry = UnifiedTaskEntry(entry_kind="http")
-            return await entry.submit(
-                req,
-                user_id=user.id if user else None,
-                scope_user_id=scope_user_id(user),
-                active_scope_id=active_scope_id(user),
-                owner_user_id=owner_user_id(user),
-                trace_id=trace_id,
-                engine=engine,
-            )
-
-        _task_timeout = float(getattr(settings, "CHAT_TASK_TIMEOUT", 0) or 0)
-        # 把执行上限透传给 Agent 的提示词组装（REASONING_BUDGET 组件）：
-        # 向模型明确本次时限，约束推理篇幅，避免推理型模型花光预算仍不给结论。
-        if isinstance(req.context, dict):
-            req.context["_reasoning_budget_s"] = _task_timeout
-        try:
-            if _task_timeout > 0:
-                result = await asyncio.wait_for(_dispatch_agent(), timeout=_task_timeout)
-            else:
-                result = await _dispatch_agent()
-        except asyncio.TimeoutError:
-            logger.warning(
-                "[chat.trace.timeout] trace_id=%s module=%s conversation_id=%s timeout_s=%s",
-                trace_id, req.module or "general", req.conversation_id, _task_timeout,
-            )
-            result = {
-                "reply": (
-                    "⏱ 本次请求执行时间超过上限（约 {:.0f} 分钟），已中止并返回，"
-                    "以避免长时间无响应。\n\n"
-                    "建议：\n"
-                    "1. 把问题拆分成更具体的步骤再逐条提问；\n"
-                    "2. 研究方案 / 标书 / SAP / CSR 等交付物已在对话内支持逐章完整生成，"
-                    "若本次因内容过长超时，可在「对应功能模块」单独发起（模块入口的生成"
-                    "预算更宽裕），或稍后重试；\n"
-                    "3. 若反复超时，请检查服务端 trace 日志。"
-                ).format(_task_timeout / 60.0),
-                "module": req.module or "general",
-                "suggestions": [],
-                "data": {"trace_id": trace_id, "degraded": True, "reason": "timeout"},
-            }
+            result = await engine.process(req)
 
         if not isinstance(result.get("data"), dict):
             result["data"] = {}
         result["data"]["trace_id"] = trace_id
-
-        # 对话路径：剥离模型可能追加的 medag-confirm 结构化确认块，避免原始 JSON
-        # 回显给用户；解析出的事项随 data 下发，供气泡内联卡片只读展示。
-        _strip_chat_confirm_block(result)
 
         # 如果指定了 conversation_id，自动保存消息到数据库
         if req.conversation_id:
@@ -3660,9 +2509,7 @@ async def _chat_core(req: ChatRequest, db: Session, user):
             elapsed_ms,
             len(result.get("reply", "") or ""),
         )
-        # 结果返回层：状态回传 → 输出封装 → 返回原表面
-        from backend.core.task_entry import ResultReturnLayer
-        return ResultReturnLayer.package(result, entry_kind="http", trace_id=trace_id)
+        return result
     except asyncio.CancelledError:
         # 用户点了「停止」：保留用户提问（写库）、不落 AI 回复。
         # 这里不再向上抛 CancelledError：抛出会让 ASGI 层在客户端已断开的情况下
@@ -3684,17 +2531,12 @@ async def _chat_core(req: ChatRequest, db: Session, user):
                     trace_id,
                     req.conversation_id,
                 )
-        from backend.core.task_entry import ResultReturnLayer
-        return ResultReturnLayer.package(
-            {
-                "reply": "",
-                "module": req.module or "general",
-                "suggestions": [],
-                "data": {"trace_id": trace_id, "canceled": True},
-            },
-            entry_kind="http",
-            trace_id=trace_id,
-        )
+        return {
+            "reply": "",
+            "module": req.module or "general",
+            "suggestions": [],
+            "data": {"trace_id": trace_id, "canceled": True},
+        }
     except Exception:
         elapsed_ms = int((time.perf_counter() - started_at) * 1000)
         logger.exception(
@@ -3706,9 +2548,7 @@ async def _chat_core(req: ChatRequest, db: Session, user):
         )
         raise
     finally:
-        # 仅当登记表里当前仍是本轮 run 时才摘除。若期间用户已发起新的一轮
-        # （同一会话覆盖登记），此处不能误删新 run 的登记项，否则重连订阅会丢失目标。
-        if _conv_key and _chat_running_tasks.get(_conv_key) is _my_entry:
+        if _conv_key:
             _chat_running_tasks.pop(_conv_key, None)
 
 
@@ -3837,24 +2677,10 @@ async def regenerate_conversation_message(
             interactive=True,
         )
         await _inject_attachments_into_request(chat_req, engine)
-        # 重生成同样走统一任务入口，保证与 /api/v1/chat 同核心
-        from backend.core.task_entry import UnifiedTaskEntry
-        entry = UnifiedTaskEntry(entry_kind="http")
-        result = await entry.submit(
-            chat_req,
-            user_id=user.id if user else None,
-            scope_user_id=scope_user_id(user),
-            active_scope_id=active_scope_id(user),
-            owner_user_id=owner_user_id(user),
-            trace_id=trace_id,
-            engine=engine,
-        )
+        result = await engine.process(chat_req)
         if not isinstance(result.get("data"), dict):
             result["data"] = {}
         result["data"]["trace_id"] = trace_id
-
-        # 重新生成与 /api/v1/chat 同核心：同样剥离结构化确认块
-        _strip_chat_confirm_block(result)
 
         revision = {
             "type": "regenerated_overwrite",
@@ -3929,8 +2755,7 @@ async def regenerate_conversation_message(
             len(result.get("reply", "") or ""),
             target_id,
         )
-        from backend.core.task_entry import ResultReturnLayer
-        return ResultReturnLayer.package(result, entry_kind="http", trace_id=trace_id)
+        return result
     except HTTPException:
         db.rollback()
         raise
@@ -3972,37 +2797,15 @@ async def websocket_endpoint(ws: WebSocket):
             data = await ws.receive_text()
             msg = json.loads(data)
             from backend.core.engine import HookLoopEngine
-            from backend.core.task_entry import UnifiedTaskEntry, ResultReturnLayer
             req = ChatRequest(**msg)
             _inject_history_into_request(_db, req)
-            # 历史附件复用：WS 入口与 HTTP 保持一致（本轮未带附件时回溯上一轮）
-            if not req.attachments:
-                _reused_ws = _load_latest_conversation_attachments(
-                    _db, req.conversation_id, owner_user_id(_user)
-                )
-                if _reused_ws:
-                    req.attachments = _reused_ws
             engine = HookLoopEngine(
                 model_id=req.model_id, user_id=_user.id, interactive=True
             )
             # WS 入口同样做附件注入（含图片视觉/OCR 通道），与 HTTP 保持一致
             await _inject_attachments_into_request(req, engine)
-            # 统一任务入口：WS 与 HTTP/CLI/Batch 流入同一个 Agent 核心
-            entry = UnifiedTaskEntry(entry_kind="websocket")
-            result = await entry.submit(
-                req,
-                user_id=_user.id,
-                scope_user_id=scope_user_id(_user),
-                active_scope_id=active_scope_id(_user),
-                owner_user_id=owner_user_id(_user),
-                engine=engine,
-            )
-            await ws.send_text(
-                json.dumps(
-                    ResultReturnLayer.package(result, entry_kind="websocket"),
-                    ensure_ascii=False,
-                )
-            )
+            result = await engine.process(req)
+            await ws.send_text(json.dumps(result, ensure_ascii=False))
     except WebSocketDisconnect:
         pass
     except Exception as e:
@@ -4538,8 +3341,6 @@ async def calculate_meta_analysis(req: MetaAnalysisRequest):
         model_type=req.model_type or "random",
         confidence_level=req.confidence_level or 0.95,
     )
-    # 空 studies 等参数错误按 4xx 语义返回，而非 200/500（TC-META-006）
-    _raise_if_input_error(result)
     return {"success": True, "result": result}
 
 @app.get("/api/v1/meta-analysis")
@@ -4898,68 +3699,6 @@ async def list_deliverables(project_id: str, user=Depends(get_optional_user)):
     }
 
 
-@app.get("/api/v1/deliverables/chat/download/{filename}")
-async def download_chat_deliverable(filename: str, user=Depends(get_optional_user)):
-    """下载「独立对话」（未绑定项目）生成后落盘的交付物。
-
-    对话里生成的交付物若没有活跃项目归属，会落到「独立对话」目录。此前只有
-    项目级下载端点（要求数字 project_id），导致这类交付物在界面上没有任何下载
-    入口。本端点补上该入口。
-
-    归属隔离：独立对话交付物按归属用户分区落盘（目录名 独立对话_U{user_id}），
-    因此必须登录后按自身 user_id 定位，避免互相下载他人交付物；系统管理员原本
-    即可见全部数据，额外放行历史遗留的公共「独立对话/」目录，保证旧交付物仍可下载。
-    """
-    from fastapi.responses import FileResponse
-    from backend.modules.auth.deps import owner_user_id
-    from backend.core.deliverable_storage import _sanitize_filename
-
-    uid = owner_user_id(user)
-    if uid is None:
-        raise HTTPException(status_code=401, detail="请先登录后再下载交付物")
-
-    # 路径穿越防护：文件名来自 URL，禁止用 ".." 或路径分隔符跳出目标目录。
-    safe_name = _sanitize_filename(filename or "")
-    if not safe_name or safe_name != filename:
-        raise HTTPException(status_code=404, detail=f"文件「{filename}」不存在")
-
-    candidate_dirs = [settings.OUTPUT_DIR / f"独立对话_U{uid}"]
-    # 管理员可见全部数据，额外放行历史公共目录（改动前的独立对话交付物都在此）。
-    if getattr(user, "user_kind", "") == "system":
-        candidate_dirs.append(settings.OUTPUT_DIR / "独立对话")
-
-    _MEDIA_TYPES = {
-        ".md": "text/markdown",
-        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ".pdf": "application/pdf",
-        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        ".csv": "text/csv",
-        ".json": "application/json",
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".svg": "image/svg+xml",
-    }
-
-    for _dir in candidate_dirs:
-        filepath = _dir / safe_name
-        try:
-            _base_dir = _dir.resolve()
-            _resolved = filepath.resolve()
-            _inside = str(_resolved).startswith(str(_base_dir) + os.sep)
-        except Exception:
-            _inside = False
-        if not _inside or not filepath.exists() or not filepath.is_file():
-            continue
-        suffix = filepath.suffix.lower()
-        media_type = _MEDIA_TYPES.get(suffix, "application/octet-stream")
-        if suffix in (".png", ".jpg", ".jpeg", ".svg"):
-            return FileResponse(path=str(filepath), media_type=media_type)
-        return FileResponse(path=str(filepath), filename=safe_name, media_type=media_type)
-
-    raise HTTPException(status_code=404, detail=f"文件「{filename}」不存在")
-
-
 @app.get("/api/v1/deliverables/{project_id}/download/{filename}")
 async def download_deliverable(project_id: str, filename: str, user=Depends(get_optional_user)):
     """下载指定的交付物文件"""
@@ -4981,15 +3720,7 @@ async def download_deliverable(project_id: str, filename: str, user=Depends(get_
     safe_proj = f"{safe_proj}_P{project_id}"
 
     filepath = settings.OUTPUT_DIR / safe_proj / filename
-    # 路径穿越防护（TC-DELIV-005）：filename 来自 URL，禁止用 ".." 或绝对路径
-    # 跳出当前项目目录去读取其它文件。解析后的真实路径必须仍位于目标目录内。
-    _base_dir = (settings.OUTPUT_DIR / safe_proj).resolve()
-    try:
-        _resolved = filepath.resolve()
-        _inside = str(_resolved).startswith(str(_base_dir) + os.sep)
-    except Exception:
-        _inside = False
-    if not _inside or not filepath.exists() or not filepath.is_file():
+    if not filepath.exists() or not filepath.is_file():
         # 必须抛 404 而不是 return {"error": ...}：后者被 FastAPI 序列化为
         # 200 + JSON 体，前端 <img src> 与 fetch 都会当成成功，从而把
         # 「图表文件缺失」伪装成「图片损坏」，实测阴性对照因此拿到 200。
@@ -5289,32 +4020,6 @@ def _build_project_context(project_id: Optional[Any], user) -> str:
     return "\n".join(parts)
 
 
-def _resolve_deliverable_target(project_id: Optional[Any], user) -> Tuple[str, Optional[str]]:
-    """解析任务流节点交付物的落盘目标（项目名, 项目 ID）。
-
-    口径与对话生成交付物一致：优先用任务流绑定的项目；未绑定则回退到调用者
-    当前活跃项目；都没有时落到「独立对话」目录。项目 ID 以字符串返回，供
-    交付物文件名/目录名消歧使用。
-    """
-    pid = project_id
-    if not pid:
-        try:
-            from backend.modules.project_management.service import get_project_service
-
-            pid = get_project_service().get_active_project_id(active_scope_id(user))
-        except Exception:  # noqa: BLE001
-            pid = None
-    if not pid:
-        return "独立对话", None
-    try:
-        info = _load_project_info(pid, user_id=scope_user_id(user))
-    except Exception:  # noqa: BLE001
-        info = None
-    if not info:
-        return "独立对话", None
-    return (info.get("name") or "独立对话"), str(pid)
-
-
 def _llm_or_none() -> Any:
     """构造 LLMService；失败返回 None（提取自动回退规则通道）。"""
     try:
@@ -5355,9 +4060,6 @@ class TaskNodeRequest(BaseModel):
     order_index: Optional[int] = None
     depends_on: Optional[List[int]] = None
     meta: Optional[Dict[str, Any]] = None
-    # 节点预置「请确认事项」：字符串数组（每项一条）或 {title, detail, risk} 数组，
-    # 落库到 task.meta.confirm_items，由统一确认弹窗以 source=node 聚合展示。
-    confirm_items: Optional[List[Any]] = None
 
 
 class UpdateTaskFlowRequest(BaseModel):
@@ -5652,34 +4354,6 @@ async def reorder_task_nodes(
     return {"success": True, "flow": flow}
 
 
-@app.post("/api/v1/task-flows/{flow_id}/auto-execute")
-async def auto_execute_task_flow(
-    flow_id: int,
-    db: Session = Depends(get_db),
-    user=Depends(get_optional_user),
-):
-    """自动执行整条任务流：按依赖顺序推进，无模块节点标记完成、有模块节点真实执行。
-
-    长任务端点：整条流可能跑数分钟，前端以 API_LLM_TIMEOUT_MS（不设超时）调用。
-    节点状态逐节点落库，故即便请求中断，已完成的节点仍保留，重跑会跳过它们续做。
-    """
-    from backend.database.models import TaskFlow
-    from backend.modules.task_orchestration.service import get_task_orchestration_service
-
-    svc = get_task_orchestration_service()
-    uid = scope_user_id(user)
-    flow = db.query(TaskFlow).filter(TaskFlow.id == flow_id).first()
-    if not flow or (uid is not None and flow.user_id != uid):
-        raise HTTPException(status_code=404, detail="任务流不存在")
-    project_context = _build_project_context(flow.project_id, user)
-    _dlv_name, _dlv_id = _resolve_deliverable_target(flow.project_id, user)
-    result = await svc.auto_execute_flow(
-        db, flow_id, user_id=owner_user_id(user), project_context=project_context,
-        deliverable_project_name=_dlv_name, deliverable_project_id=_dlv_id,
-    )
-    return result
-
-
 @app.get("/api/v1/tasks/{task_id}/context")
 async def get_task_source_context(
     task_id: int,
@@ -5713,106 +4387,12 @@ async def execute_task_node(
     if not task or (scope_user_id(user) is not None and task.user_id != scope_user_id(user)):
         raise HTTPException(status_code=404, detail="任务节点不存在")
     project_context = _build_project_context(task.flow.project_id if task.flow else None, user)
-    _dlv_name, _dlv_id = _resolve_deliverable_target(
-        task.flow.project_id if task.flow else None, user)
     result = await svc.execute_task(
         db, task_id, user_id=owner_user_id(user), project_context=project_context,
-        deliverable_project_name=_dlv_name, deliverable_project_id=_dlv_id,
     )
     if not result.get("success"):
         raise HTTPException(status_code=400, detail=result.get("error") or "任务执行失败")
     return {"success": True, **result}
-
-
-@app.get("/api/v1/tasks/{task_id}/deliverable")
-async def download_task_deliverable(
-    task_id: int,
-    db: Session = Depends(get_db),
-    user=Depends(get_optional_user),
-):
-    """下载任务节点产出的交付物文件。
-
-    独立对话（无活跃项目）下，节点交付物落在「独立对话」目录，无法走项目级的
-    /api/v1/deliverables/{project_id}/download 端点，故提供任务节点维度的下载入口。
-    """
-    from pathlib import Path
-
-    from fastapi.responses import FileResponse
-
-    from backend.database.models import TaskItem
-
-    task = db.query(TaskItem).filter(TaskItem.id == task_id).first()
-    if not task or (scope_user_id(user) is not None and task.user_id != scope_user_id(user)):
-        raise HTTPException(status_code=404, detail="任务节点不存在")
-    path = (task.meta or {}).get("deliverable_path")
-    if not path:
-        raise HTTPException(status_code=404, detail="该节点暂无交付物")
-    file_path = Path(str(path))
-    if not file_path.is_file():
-        raise HTTPException(status_code=404, detail="交付物文件不存在")
-    return FileResponse(str(file_path), filename=file_path.name)
-
-
-# ============================================================
-# 统一确认事项（待确认事项 / 请确认事项）
-# ============================================================
-
-class ConfirmationDecision(BaseModel):
-    """单条事项的确认选择。"""
-    item_key: str
-    decision: str  # agree / reject / supplement
-    note: str = ""
-
-
-class ConfirmationSubmitRequest(BaseModel):
-    """提交确认结果。必须一次性覆盖全部事项。"""
-    decisions: List[ConfirmationDecision] = []
-
-
-def _load_confirmation_task(db: Session, task_id: int, user) -> "TaskItem":
-    """加载任务节点并做归属校验（越权与不存在一律 404）。"""
-    from backend.database.models import TaskItem
-
-    task = db.query(TaskItem).filter(TaskItem.id == task_id).first()
-    if not task or (scope_user_id(user) is not None and task.user_id != scope_user_id(user)):
-        raise HTTPException(status_code=404, detail="任务节点不存在")
-    return task
-
-
-@app.get("/api/v1/tasks/{task_id}/confirmations")
-async def list_task_confirmations(
-    task_id: int,
-    db: Session = Depends(get_db),
-    user=Depends(get_optional_user),
-):
-    """列出某任务节点的全部确认事项（含既有决策与应用状态）。
-
-    事项来自模型输出的结构化确认块（medag-confirm，落 task.meta.confirm_items_structured）、
-    节点预置的「请确认事项」（task.meta.confirm_items），以及交付物正文中的
-    「附：待确认事项」小节解析（仅在无结构化块时作为回退）。
-    """
-    from backend.modules.confirmations import get_confirmation_service
-
-    task = _load_confirmation_task(db, task_id, user)
-    return get_confirmation_service().list_items(db, task)
-
-
-@app.post("/api/v1/tasks/{task_id}/confirmations")
-async def submit_task_confirmations(
-    task_id: int,
-    req: ConfirmationSubmitRequest,
-    db: Session = Depends(get_db),
-    user=Depends(get_optional_user),
-):
-    """提交确认选择，落库并返回由规则映射得到的下一步操作建议。"""
-    from backend.modules.confirmations import ConfirmationError, get_confirmation_service
-
-    task = _load_confirmation_task(db, task_id, user)
-    decisions = [d.model_dump() for d in (req.decisions or [])]
-    try:
-        return get_confirmation_service().submit(db, task, decisions, owner_user_id(user))
-    except ConfirmationError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.message)
 
 
 # ============================================================
@@ -5847,10 +4427,6 @@ async def export_docx(req: DocxExportRequest, user=Depends(get_optional_user)):
         )
 
     safe_name = _sanitize_filename(req.filename or "文档") or "文档"
-    # 去重扩展名（TC-DELIV-007）：req.filename 可能已带 .docx
-    # （如 autoqa_export.docx / report.DOCX），直接再拼一次会得到
-    # xxx.docx.docx。统一剥掉已有 .docx 后缀后再拼。
-    safe_name = re.sub(r"(?i)\.docx$", "", safe_name).strip() or "文档"
     tmp_dir = tempfile.mkdtemp(prefix="docx_export_")
     out_path = str(Path(tmp_dir) / f"{safe_name}.docx")
 
@@ -6090,35 +4666,13 @@ if frontend_dir.exists():
                 status_code=404,
                 content={
                     "detail": f"API 路径不存在: /{full_path}",
-                    "hint": "请核对接口路径",
+                    "hint": "请核对接口路径，可访问 /docs 查看全部已注册接口",
                 },
             )
-        # 接口文档关闭时（SEC-08），/docs、/redoc 不应回退到首页，
-        # 否则扫描器会拿到 200 + SPA HTML，误判文档仍可访问。
-        if full_path in ("docs", "redoc") \
-                and not getattr(settings, "ENABLE_DOCS", False):
-            return JSONResponse(
-                status_code=404,
-                content={"detail": "接口文档未启用"},
-            )
-        # SEC-24：不存在的「文件型」路径与保留前缀目录也不得回退到首页，
-        # 否则 /uploads/nonexistent.pdf、/admin/secret 会以 200 + 首页 HTML
-        # 掩盖真实的 404。真实存在的文件仍按原样返回。
-        _root = frontend_dir.resolve()
-        try:
-            _cand = (frontend_dir / full_path).resolve()
-            if _cand.is_file() and str(_cand).startswith(str(_root)):
-                return FileResponse(str(_cand))
-        except Exception:
-            pass
-        _last = full_path.rsplit("/", 1)[-1]
-        _reserved = ("uploads/", "admin/", "data/", "static/", "media/")
-        if full_path.startswith(_reserved) or "." in _last:
-            return JSONResponse(
-                status_code=404,
-                content={"detail": f"资源不存在: /{full_path}"},
-            )
-        # SPA fallback：无扩展名的前端路由（如 /projects/1）回退到首页
+        # SPA fallback
+        file_path = frontend_dir / full_path
+        if file_path.is_file():
+            return FileResponse(str(file_path))
         return FileResponse(str(frontend_dir / "index.html"))
 else:
     @app.get("/", response_class=HTMLResponse)

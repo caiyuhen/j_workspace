@@ -208,10 +208,6 @@ def extract_primary_endpoint(description: str) -> str:
 # 通道自相矛盾（下游 SAP、CSR 都会照抄这句话）。
 _FALLBACK_METHOD = {
     "two_proportions": "采用卡方检验比较两组率，主要分析基于全分析集（FAS）",
-    "single_proportion": (
-        "采用单组率的精确二项检验（Clopper-Pearson 置信区间），"
-        "并与预设的外部参照值比较"
-    ),
     "two_means": "采用两独立样本 t 检验比较两组均值，主要分析基于全分析集（FAS）",
     "survival": (
         "采用 Kaplan-Meier 法估计事件曲线，以 Log-rank 检验比较组间差异，"
@@ -226,13 +222,6 @@ def _fallback_stat_method(design_type: str, rwe: bool) -> str:
     """按统计模型给出回退方法句；观察性研究额外声明混杂控制。"""
     txt = _FALLBACK_METHOD.get(design_type) or _FALLBACK_METHOD["two_proportions"]
     if rwe:
-        # 单臂研究没有平行对照组，不能写「倾向性评分平衡组间差异」——
-        # 那会让方法与「无对照组」的设计自相矛盾。
-        if design_type == "single_proportion":
-            return (
-                "本研究为单臂设计，采用多因素回归校正基线混杂后，" + txt +
-                "；并以外部/历史对照作参照开展间接比较，对未测量混杂开展敏感性分析"
-            )
         return (
             "采用倾向性评分方法平衡组间基线差异后，" + txt +
             "；并对残余混杂开展敏感性分析"
@@ -382,7 +371,6 @@ def _shrink_group_names(groups: List[str], max_len: int = 15) -> List[str]:
 
 DESIGN_LABELS = {
     "two_proportions": "两组率比较",
-    "single_proportion": "单臂单组率",
     "two_means": "两组均数比较",
     "survival": "生存分析（Log-rank）",
     "correlation": "相关分析",
@@ -393,7 +381,6 @@ DESIGN_LABELS = {
 # 这些是「可被方案覆盖」的初始假设，不是编造的结果数据。
 DEFAULT_SS_PARAMS = {
     "two_proportions": {"p1": 0.20, "p2": 0.35},
-    "single_proportion": {"p_expected": 0.35, "p0": 0.20},
     "two_means": {"mean1": 0.0, "mean2": 0.5, "sd": 1.0},
     "survival": {"hr": 0.70, "event_rate": 0.50},
     "correlation": {"r": 0.30},
@@ -553,13 +540,6 @@ class StudyDesignBaseline:
                 f"对照组预期发生率 {p.get('p1', 0.20)*100:.0f}%，"
                 f"试验组预期发生率 {p.get('p2', 0.35)*100:.0f}%，"
             )
-        elif self.design_type == "single_proportion":
-            # 单臂设计没有对照组：只给单组预期发生率，外部参照值可选。
-            parts.append(
-                f"单组预期发生率 {p.get('p_expected', 0.35)*100:.0f}%，"
-            )
-            if p.get("p0") is not None:
-                parts.append(f"外部参照值 {p.get('p0')*100:.0f}%，")
         elif self.design_type == "two_means":
             parts.append(
                 f"两组均数差为 {p.get('mean2', 0.5) - p.get('mean1', 0.0)}，"
@@ -992,12 +972,6 @@ async def build_baseline(
         "合并严重肝肾功能不全或活动性感染者",
     ])
     base["design_type"] = ENDPOINT_TYPE_TO_DESIGN[base["primary_endpoint_type"]]
-    # 单臂设计（只有一个组/臂）且主要终点为二分类时，统计模型应为「单组率」，
-    # 而不是「两组率比较」——否则下游样本量会被迫填写「对照组预期发生率 p1」，
-    # 等于凭空造出一个不存在的对照臂。
-    if (base["design_type"] == "two_proportions"
-            and len(base.get("groups") or []) == 1):
-        base["design_type"] = "single_proportion"
     # 方法句必须在 design_type 定下来之后再生成，否则与实际分析通道错配。
     # 上面两个分支都不再写 statistical_method，这里统一按模型补齐。
     base["statistical_method"] = _fallback_stat_method(base["design_type"], _rwe)
@@ -1103,13 +1077,6 @@ def parse_baseline_from_context(project_context: str) -> Dict[str, Any]:
         r = re.search(r"[（(]\s*(\d+\s*:\s*\d+)\s*[)）]", v)
         if r:
             out["allocation_ratio"] = r.group(1).replace(" ", "")
-
-    # 上下文回读时同样要区分单臂：只有一组且终点为二分类 → 单组率。
-    # 否则从上下文重建的基线会把单臂研究当成两组率比较，样本量阶段
-    # 又会要求「对照组预期发生率 p1」。
-    if (out.get("design_type") == "two_proportions"
-            and len(out.get("groups") or []) == 1):
-        out["design_type"] = "single_proportion"
 
     v = _one(r"【随访安排】\s*(.+)")
     if v:

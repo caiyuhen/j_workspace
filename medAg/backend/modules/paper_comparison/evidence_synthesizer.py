@@ -169,24 +169,7 @@ class EvidenceSynthesizer:
             text = str(llm_text).strip()
 
             citation_ref_re = re.compile(r"\[([\d,\s]+)\]")
-            # 句切分：中文句末标点与换行恒为句界；ASCII .!? 仅当其后为空白/
-            # 引号/行尾时才断句，避免把 0.05、1.5 等小数与 al./Fig./vs. 等
-            # 缩写后的点号误当句界（strict 模式会把误切出的半句当「无引用句」
-            # 整句删除，造成内容丢失与引用错配）。
-            sentence_split_re = re.compile(
-                r"(?<=[。！？\n])|(?<=[.!?])(?=\s|[\"'）)】]|$)"
-            )
-            # 小数点与缩写点先用占位符临时保护，切句后再还原（正文不会出现 \x00）。
-            _DOT_PLACEHOLDER = "\x00"
-            _abbr_re = re.compile(r"\b(?:et al|i\.e|e\.g|vs|Fig|cf)\.")
-
-            def _protect_dots(segment: str) -> str:
-                segment = re.sub(
-                    r"(?<=\d)\.(?=\d)", _DOT_PLACEHOLDER, segment
-                )
-                return _abbr_re.sub(
-                    lambda mm: mm.group(0)[:-1] + _DOT_PLACEHOLDER, segment
-                )
+            sentence_split_re = re.compile(r"(?<=[。！？.!?\n])")
 
             paragraphs = re.split(r"\n{2,}", text)
             cleaned_paragraphs: List[str] = []
@@ -194,11 +177,7 @@ class EvidenceSynthesizer:
             for para in paragraphs:
                 if not para.strip():
                     continue
-                raw_sentences = [
-                    s.replace(_DOT_PLACEHOLDER, ".").strip()
-                    for s in sentence_split_re.split(_protect_dots(para))
-                    if s.strip()
-                ]
+                raw_sentences = [s for s in sentence_split_re.split(para) if s.strip()]
                 if not raw_sentences:
                     cleaned_paragraphs.append(para.strip())
                     continue
@@ -269,9 +248,7 @@ class EvidenceSynthesizer:
             orphan_bracket_re = re.compile(r"\[\s*\]")
             joined = "\n\n".join(cleaned_paragraphs)
             joined = orphan_bracket_re.sub("", joined)
-            # 只压缩段内多余的水平空白，保留 \n\n 段界；旧实现用 \s{2,} 会把
-            # 段落分隔一并压成空格，使 answer_text 丢失段落结构。
-            joined = re.sub(r"[ \t]{2,}", " ", joined)
+            joined = re.sub(r"\s{2,}", " ", joined)
             joined = re.sub(r"\n{3,}", "\n\n", joined)
 
             answer_text = joined.strip()

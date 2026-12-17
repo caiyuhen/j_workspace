@@ -99,10 +99,6 @@ QUALITY_LEVELS = {
         "description": "进一步研究很可能对效应估计有重要影响，很可能改变信心"},
     1: {"level": "very_low", "label": "极低", "label_en": "Very Low", "color": "red",
         "description": "对效应估计的任何估计都不确定"},
-    # 得分为 0 时同样映射为「极低」：五级降级全部 serious 时理论下限为 0，
-    # 不能再被钳到 1 而给出偏高等级。
-    0: {"level": "very_low", "label": "极低", "label_en": "Very Low", "color": "red",
-        "description": "对效应估计的任何估计都不确定"},
 }
 
 # GRADE 证据概要表 (Summary of Findings) 列定义
@@ -180,10 +176,10 @@ class GradeService:
                         "description": factor_def["description"],
                     })
 
-        # 确保得分在 0-4 范围内：下限 0（五级降级全 serious 时），上限 4（升级不得突破顶级）
-        score = max(0, min(4, score))
+        # 确保得分在 1-4 范围内
+        score = max(1, min(4, score))
 
-        quality_info = QUALITY_LEVELS.get(score, QUALITY_LEVELS[0])
+        quality_info = QUALITY_LEVELS.get(score, QUALITY_LEVELS[1])
 
         return {
             "score": score,

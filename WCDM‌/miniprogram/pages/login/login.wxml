@@ -1,0 +1,70 @@
+<view class="login-page">
+  <view class="brand">
+    <view class="brand-title">全病程健康管理</view>
+    <view class="brand-sub">AI 助手 · 计划 / 任务 / 评估</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">手机号登录</view>
+
+    <view class="field">
+      <text class="field-label">手机号</text>
+      <input
+        class="field-input"
+        type="number"
+        maxlength="11"
+        value="{{phone}}"
+        placeholder="请输入手机号"
+        bindinput="onPhone"
+      />
+    </view>
+
+    <view class="field">
+      <text class="field-label">姓名（选填）</text>
+      <input
+        class="field-input"
+        value="{{name}}"
+        placeholder="请输入姓名"
+        bindinput="onName"
+      />
+    </view>
+
+    <view class="field">
+      <text class="field-label">院外管理系统患者 ID（选填）</text>
+      <input
+        class="field-input"
+        type="number"
+        value="{{oohPatientId}}"
+        placeholder="留空则自动派生"
+        bindinput="onOohPatientId"
+      />
+    </view>
+
+    <view class="field">
+      <text class="field-label">疾病类型（可多选，决定评估维度）</text>
+      <checkbox-group class="disease-group" bindchange="onDiseaseChange">
+        <label class="disease-item" wx:for="{{diseaseOptions}}" wx:key="code">
+          <checkbox value="{{item.code}}" color="#1677ff" />
+          <view class="disease-text">
+            <text class="disease-name">{{item.name}}</text>
+            <text class="disease-hint" wx:if="{{item.hint}}">+{{item.hint}}</text>
+          </view>
+        </label>
+      </checkbox-group>
+      <view class="muted disease-tip" wx:if="{{baseDimensions}}">
+        通用维度：{{baseDimensions}}；选择疾病后叠加其专属维度
+      </view>
+    </view>
+
+    <button
+      class="login-btn"
+      type="primary"
+      bindtap="onLogin"
+      loading="{{loading}}"
+      disabled="{{loading}}"
+    >
+      登录
+    </button>
+    <view class="muted login-tip">首次登录将自动创建健康档案</view>
+  </view>
+</view>

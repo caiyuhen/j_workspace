@@ -30,10 +30,6 @@ PROBE_INTERVAL_S = float(os.getenv("LLM_HEALTH_PROBE_INTERVAL", "60"))
 PROBE_TIMEOUT_S = float(os.getenv("LLM_HEALTH_PROBE_TIMEOUT", "30"))
 # 供测试 / 特殊部署关闭后台探活（不设置即默认开启）。
 PROBE_DISABLED = os.getenv("LLM_HEALTH_PROBE_DISABLED", "").lower() in ("1", "true", "yes")
-# 迟滞阈值：连续失败达到该次数才把对外状态置为 down，单次成功立即恢复 up，
-# 避免上游单次抖动导致健康状态频繁跳变与误告警。首次探活（状态为 unknown）
-# 失败时仍立即置 down，不让健康检查长时间停留在未知态。
-FAIL_THRESHOLD = int(os.getenv("LLM_HEALTH_FAIL_THRESHOLD", "3"))
 
 
 def _now_iso() -> str:
@@ -129,16 +125,10 @@ class LLMHealthProbe:
                 self._last_error = None
                 self._consecutive_failures = 0
             else:
+                self._state = "down"
                 self._last_error = error
                 self._consecutive_failures += 1
                 self._total_failures += 1
-                # 迟滞：仅当连续失败达到阈值、或此前尚为 unknown 时才置 down，
-                # 否则维持上一次状态（单次抖动不改变对外健康判定）。
-                if (
-                    self._consecutive_failures >= FAIL_THRESHOLD
-                    or self._state == "unknown"
-                ):
-                    self._state = "down"
                 logger.warning("LLM 健康探针失败(连续 %d 次): %s", self._consecutive_failures, error)
 
     # ---------------- 对外快照 ----------------

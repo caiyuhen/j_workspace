@@ -15,9 +15,9 @@
 from __future__ import annotations
 
 import base64
+import csv
 import io
 import logging
-import os
 import re
 import time
 import uuid
@@ -31,19 +31,6 @@ from backend.core.token_budget import (
     estimate_tokens,
     truncate_to_tokens,
 )
-
-# 结构化解析能力（设计规格 §2）：service 仅做编排，格式解析与相关性映射委托子包。
-from . import relevance as _relevance
-from .errors import (
-    CORRUPTED,
-    ENCRYPTED,
-    TIMEOUT,
-    TOO_LARGE,
-    UNSUPPORTED,
-    make_error,
-)
-from .parsers import is_supported as _is_supported
-from .parsers import parse_attachment
 
 logger = logging.getLogger(__name__)
 
@@ -60,93 +47,16 @@ MAX_ITEM_INJECT_TOKENS = 4000
 # 超过此阈值的内容改用 LLM 语义摘要（未超则本地截断优先）
 SUMMARY_TRIGGER_TOKENS = 8000
 
-# ---- 多轮历史注入预算（可由环境变量覆盖；默认值面向长对话连贯性）----
-def _env_int_positive(name: str, default: int) -> int:
-    """读取正整数环境变量，非法/未设置时回退默认值。"""
-    try:
-        value = int(str(os.getenv(name, "") or "").strip())
-        return value if value > 0 else default
-    except (TypeError, ValueError):
-        return default
+# ---- 多轮历史注入预算 ----
+HISTORY_FETCH_LIMIT = 20            # 从 DB 读取的最近消息条数上限
+MAX_HISTORY_TOKENS = 3000           # 历史消息注入的总 token 上限
+HISTORY_PER_MESSAGE_TOKENS = 1200   # 单条历史消息的 token 上限
 
-
-HISTORY_FETCH_LIMIT = _env_int_positive("HISTORY_FETCH_LIMIT", 50)      # 从 DB 读取的最近消息条数上限
-MAX_HISTORY_TOKENS = _env_int_positive("MAX_HISTORY_TOKENS", 6000)      # 历史消息注入的总 token 上限
-HISTORY_PER_MESSAGE_TOKENS = _env_int_positive("HISTORY_PER_MESSAGE_TOKENS", 2000)  # 单条历史消息的 token 上限
-# 被预算丢弃的更早轮次，压缩为一条「早期对话要点」消息，保证长对话不丢信息。
-HISTORY_EARLY_DIGEST_TOKENS = _env_int_positive("HISTORY_EARLY_DIGEST_TOKENS", 600)
-HISTORY_EARLY_GIST_TOKENS = 80      # 每条早期消息抽取的要点 token 上限
-HISTORY_HEAD_RATIO = 0.6            # 单条超长消息头尾截断时，头部占比（其余留给尾部结论）
-
-# 纯文本后缀集合。刻意不含 .py/.js/.html/.htm：这些类型会被原样落盘且可被
-# 浏览器直接解析/执行，属于存储型 XSS 与脚本投放的载体，从白名单移除（SEC-12）。
-TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".json", ".yaml", ".yml", ".log"}
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
-# 与 parsers 子包对齐：新增 PPTX / RTF / ZIP（递归）与 .xlsm。
+TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".json", ".yaml", ".yml", ".log", ".py", ".js", ".html", ".htm"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 SUPPORTED_SUFFIXES = TEXT_SUFFIXES | IMAGE_SUFFIXES | {
-    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".xlsm", ".csv", ".tsv",
-    ".pptx", ".rtf", ".zip",
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".tsv",
 }
-
-# 致命解析错误：这些类别下文件不落盘、不留半成品，并把结构化错误回传前端（设计 §6）。
-_FATAL_PARSE_CATEGORIES = frozenset({ENCRYPTED, CORRUPTED, UNSUPPORTED, TOO_LARGE, TIMEOUT})
-
-# OLE2/CFB 复合文档文件头（加密的 OOXML 亦为 OLE2 容器，需放行交解析器判「已加密」）。
-_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-
-# ---- 文件内容（magic number）校验 ----
-# 仅凭扩展名/客户端声明落盘，会接受「改名伪装的脚本或任意文本」，
-# 导致内容与声明类型不符的文件被保存（TC-PREAD-004 / SEC-12）。
-# 对二进制类型做头部签名校验；纯文本类型（.txt/.md/.json/.csv 等）按后缀
-# 读取文本，风险低，不做校验（避免换行/编码差异造成误伤）。
-MAGIC_BYTES: Dict[str, tuple] = {
-    ".pdf": (b"%PDF-",),
-    # docx/xlsx/xlsm/pptx 正常为 ZIP 容器；被加密后成为 OLE2 容器，需一并放行，
-    # 交由解析器给出「已加密」分类（否则会误判为「内容与扩展名不符」）。
-    ".docx": (b"PK\x03\x04", _OLE2_MAGIC),
-    ".xlsx": (b"PK\x03\x04", _OLE2_MAGIC),
-    ".xlsm": (b"PK\x03\x04", _OLE2_MAGIC),
-    ".pptx": (b"PK\x03\x04", _OLE2_MAGIC),
-    ".rtf": (b"{\\rtf",),
-    ".zip": (b"PK\x03\x04",),
-    ".doc": (_OLE2_MAGIC,),                           # 旧版 OLE2/CFB 复合文档
-    ".xls": (_OLE2_MAGIC,),
-    ".png": (b"\x89PNG\r\n\x1a\n",),
-    ".jpg": (b"\xff\xd8\xff",),
-    ".jpeg": (b"\xff\xd8\xff",),
-    ".gif": (b"GIF87a", b"GIF89a"),
-    ".bmp": (b"BM",),
-    ".tif": (b"II*\x00", b"MM\x00*"),
-    ".tiff": (b"II*\x00", b"MM\x00*"),
-}
-
-# 拒绝提示中展示的期望文件头（人类可读）
-_MAGIC_HINT = {
-    ".pdf": "%PDF-", ".docx": "PK（ZIP）或 OLE2", ".xlsx": "PK（ZIP）或 OLE2",
-    ".xlsm": "PK（ZIP）或 OLE2", ".pptx": "PK（ZIP）或 OLE2",
-    ".rtf": "{\\rtf", ".zip": "PK（ZIP）",
-    ".doc": "D0 CF 11 E0（OLE2）", ".xls": "D0 CF 11 E0（OLE2）",
-    ".png": "\\x89PNG", ".jpg": "FF D8 FF", ".jpeg": "FF D8 FF",
-    ".gif": "GIF87a/GIF89a", ".webp": "RIFF…WEBP", ".bmp": "BM",
-    ".tif": "II*\\x00/MM\\x00*", ".tiff": "II*\\x00/MM\\x00*",
-}
-
-
-def _sniff_ok(suffix: str, head: bytes) -> bool:
-    """
-    按文件头部字节判断内容是否与扩展名匹配（magic number 校验）。
-
-    - 未登记签名的类型（纯文本 .txt/.md/.json/.csv 等）→ 直接放行；
-    - .webp 按「RIFF(4) + 4 字节长度 + WEBP」结构判定；
-    - 已登记签名者，头部匹配任一签名即通过；头部长度不足视为不符。
-    """
-    suffix = (suffix or "").lower()
-    if suffix == ".webp":
-        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
-    signatures = MAGIC_BYTES.get(suffix)
-    if signatures is None:
-        return True
-    return any(head.startswith(sig) for sig in signatures)
 
 
 # ============================================================
@@ -192,35 +102,131 @@ def _read_text_file(path: Path) -> str:
     return path.read_bytes().decode("utf-8", errors="replace")
 
 
-def _normalize_extract(text: str) -> str:
-    """统一正文清洗与长度上限（与 parsers.base 的口径一致）。"""
+def _extract_pdf(path: Path) -> str:
+    try:
+        import pdfplumber  # type: ignore
+
+        parts: List[str] = []
+        with pdfplumber.open(str(path)) as pdf:
+            for i, page in enumerate(pdf.pages):
+                if i >= 60:
+                    parts.append("\n（后续页面已省略）")
+                    break
+                parts.append(page.extract_text() or "")
+        text = "\n".join(parts).strip()
+        if text:
+            return text
+    except Exception as e:  # pragma: no cover
+        logger.warning("pdfplumber 解析失败: %s", e)
+
+    try:
+        from PyPDF2 import PdfReader  # type: ignore
+
+        reader = PdfReader(str(path))
+        return "\n".join((p.extract_text() or "") for p in reader.pages[:60]).strip()
+    except Exception as e:  # pragma: no cover
+        logger.warning("PyPDF2 解析失败: %s", e)
+    return ""
+
+
+def _extract_docx(path: Path) -> str:
+    try:
+        import docx  # type: ignore
+
+        doc = docx.Document(str(path))
+        parts = [p.text for p in doc.paragraphs if p.text and p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [c.text.strip() for c in row.cells]
+                if any(cells):
+                    parts.append(" | ".join(cells))
+        return "\n".join(parts).strip()
+    except Exception as e:
+        logger.warning("docx 解析失败: %s", e)
+        return ""
+
+
+def _extract_excel(path: Path) -> str:
+    try:
+        import openpyxl  # type: ignore
+
+        # 优先 read_only=True 快速解析；若 worksheet dimension 元数据异常
+        # （部分第三方工具导出的 xlsx 只记录了第一列，如 A1:A53577），
+        # iter_rows 只会返回第一列，导致药品名称/剂量等关键列丢失。
+        # 此时回退到 read_only=False 重新扫描整个 worksheet 计算维度。
+        wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+        need_fallback = False
+        for ws in wb.worksheets:
+            try:
+                if ws.max_column is not None and ws.max_column <= 1:
+                    need_fallback = True
+                    break
+            except Exception:
+                need_fallback = True
+                break
+        wb.close()
+
+        if need_fallback:
+            wb = openpyxl.load_workbook(str(path), read_only=False, data_only=True)
+
+        parts: List[str] = []
+        for ws in wb.worksheets:
+            parts.append(f"### 工作表：{ws.title}")
+            for r, row in enumerate(ws.iter_rows(values_only=True)):
+                if r >= 200:
+                    parts.append("（后续行已省略）")
+                    break
+                cells = ["" if v is None else str(v) for v in row]
+                if any(c.strip() for c in cells):
+                    parts.append(" | ".join(cells))
+        wb.close()
+        return "\n".join(parts).strip()
+    except Exception as e:
+        logger.warning("excel 解析失败: %s", e)
+        return ""
+
+
+def _extract_csv(path: Path, delimiter: Optional[str] = None) -> str:
+    raw = _read_text_file(path)
+    if delimiter is None:
+        delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+    parts: List[str] = []
+    try:
+        for i, row in enumerate(csv.reader(io.StringIO(raw), delimiter=delimiter)):
+            if i >= 300:
+                parts.append("（后续行已省略）")
+                break
+            parts.append(" | ".join(row))
+    except Exception:
+        return raw
+    return "\n".join(parts).strip()
+
+
+def extract_text_from_path(path: Path) -> str:
+    """按后缀分派抽取纯文本；图片返回空串"""
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".pdf":
+            text = _extract_pdf(path)
+        elif suffix in (".docx", ".doc"):
+            text = _extract_docx(path)
+        elif suffix in (".xlsx", ".xls"):
+            text = _extract_excel(path)
+        elif suffix in (".csv", ".tsv"):
+            text = _extract_csv(path)
+        elif suffix in TEXT_SUFFIXES:
+            text = _read_text_file(path)
+        elif suffix in IMAGE_SUFFIXES:
+            text = ""
+        else:
+            text = _read_text_file(path)
+    except Exception as e:
+        logger.warning("提取文本失败 %s: %s", path, e)
+        return ""
     text = re.sub(r"\n{3,}", "\n\n", (text or "").strip())
     if len(text) > MAX_EXTRACT_CHARS:
         text = text[:MAX_EXTRACT_CHARS] + "\n…（内容过长已截断）"
     return text
-
-
-def extract_text_from_path(path: Path) -> str:
-    """按后缀/文件头分派抽取文本（保持原签名与返回类型：str）。
-
-    内部委托 ``parsers.parse_attachment``（结构化解析），并把结果线性化为
-    「正文 + 表格 Markdown + 图片清单」返回（向后兼容，且不再丢表格/图片信息）。
-    Fail-Safe：任何异常返回空串，绝不抛出。
-    """
-    path = Path(path)
-    suffix = path.suffix.lower()
-    try:
-        if not _is_supported(suffix):
-            # 未登记类型（如项目内的 .html/.py 交付物）：保持旧行为——按文本读取。
-            return _normalize_extract(_read_text_file(path))
-        parsed = parse_attachment(path)
-        if parsed.error is not None and not parsed.has_content:
-            # 致命错误且无任何可注入内容：返回空串（错误由 save_upload 结构化透传）。
-            return ""
-        return _normalize_extract(parsed.render_content())
-    except Exception as e:
-        logger.warning("提取文本失败 %s: %s", path, e)
-        return ""
 
 
 # ============================================================
@@ -228,76 +234,28 @@ def extract_text_from_path(path: Path) -> str:
 # ============================================================
 async def save_upload(file: Any, kind: str = "file", user_id: Optional[int] = None) -> Dict[str, Any]:
     """
-    保存 FastAPI UploadFile 并按格式结构化解析正文。
-    返回可直接落库的附件字典；解析失败时回传结构化 ``error``（设计 §6）。
+    保存 FastAPI UploadFile 并提取正文。
+    返回可直接落库的附件字典。
     """
     filename = _safe_name(getattr(file, "filename", "") or "unnamed")
     suffix = Path(filename).suffix.lower()
     if suffix and suffix not in SUPPORTED_SUFFIXES:
-        err = make_error(
-            UNSUPPORTED, suffix=suffix,
-            message=f"暂不支持的文件类型：{suffix}。支持："
-                    + "、".join(sorted(s.lstrip('.') for s in SUPPORTED_SUFFIXES)),
-        )
-        return {"success": False, "message": err.message, "error": err.to_dict()}
+        return {
+            "success": False,
+            "message": f"暂不支持的文件类型：{suffix}。支持："
+                       + "、".join(sorted(s.lstrip('.') for s in SUPPORTED_SUFFIXES)),
+        }
 
     content = await file.read()
     if not content:
         return {"success": False, "message": "文件内容为空"}
 
-    # 单文件大小上限（设计 §6「超限」）：超限不落盘，结构化回传可解释原因。
-    max_bytes = int(getattr(settings, "MAX_ATTACHMENT_BYTES", 50 * 1024 * 1024) or 50 * 1024 * 1024)
-    if len(content) > max_bytes:
-        err = make_error(TOO_LARGE, detail=f"{len(content)} > {max_bytes}",
-                         limit_mb=round(max_bytes / (1024 * 1024), 1))
-        return {"success": False, "message": err.message, "error": err.to_dict()}
-
-    # 内容与扩展名一致性校验（SEC-12）：二进制类型文件头不符则不落盘直接拒绝
-    if not _sniff_ok(suffix, content[:16]):
-        err = make_error(
-            CORRUPTED,
-            detail=f"文件头与扩展名不符：{suffix}",
-            message=(
-                f"文件内容与扩展名不符（{suffix or '未知'} 应以 "
-                f"{_MAGIC_HINT.get(suffix, '对应文件头')} 开头），已拒绝保存"
-            ),
-        )
-        return {"success": False, "message": err.message, "error": err.to_dict()}
-
     dest = _unique_path(filename, user_id)
     dest.write_bytes(content)
 
-    parsed = parse_attachment(dest)
+    text = extract_text_from_path(dest)
     is_image = suffix in IMAGE_SUFFIXES
-
-    # 致命解析错误（加密/损坏/超时/超限）：不落盘、不留半成品，结构化回传。
-    if parsed.error is not None and parsed.error.category in _FATAL_PARSE_CATEGORIES:
-        try:
-            dest.unlink()
-        except OSError:
-            pass
-        return {"success": False, "message": parsed.error.message, "error": parsed.error.to_dict()}
-
-    text = "" if is_image else _normalize_extract(parsed.render_content())
-    meta: Dict[str, Any] = {
-        "suffix": suffix,
-        "extracted": bool(text),
-        "parse_ok": parsed.ok,
-    }
-    if parsed.error is not None:
-        meta["error"] = parsed.error.to_dict()
-    if parsed.warnings:
-        meta["warnings"] = parsed.warnings[:10]
-    summary = parsed.summary_lines()
-    if summary:
-        meta["summary"] = summary
-    if parsed.tables:
-        meta["tables"] = [t.to_dict() for t in parsed.tables[:20]]
-        meta["table_count"] = len(parsed.tables)
-    if parsed.images:
-        meta["images"] = [i.to_dict() for i in parsed.images[:20]]
-
-    result = {
+    return {
         "success": True,
         "attachment": {
             "kind": "screenshot" if (is_image and kind == "screenshot") else ("image" if is_image else "file"),
@@ -308,19 +266,13 @@ async def save_upload(file: Any, kind: str = "file", user_id: Optional[int] = No
             "size": len(content),
             "content": text,
             "char_count": len(text),
-            "meta": meta,
+            "meta": {"suffix": suffix, "extracted": bool(text)},
         },
         "message": (
             f"已上传「{filename}」，提取正文 {len(text)} 字"
             if text else f"已上传「{filename}」" + ("（图片，作为视觉附件引用）" if is_image else "（未能提取到文本）")
         ),
     }
-    if parsed.error is not None:
-        # 非致命（如空内容 / 扫描件 PDF）：文件已保存，但仍把原因回传前端气泡。
-        result["error"] = parsed.error.to_dict()
-        if not text and not is_image:
-            result["message"] = f"已上传「{filename}」，但{parsed.error.message}"
-    return result
 
 
 # ============================================================
@@ -654,44 +606,24 @@ def search_knowledge(docs: List[Any], query: str, top_k: int = 5) -> List[Dict[s
     """
     轻量关键词打分检索（无需额外依赖）：
     对 query 切分出的词元在标题/正文中的命中次数加权求和。
-
-    TC-LIB-001：用户按对话习惯整句提问（如「主要终点是什么？计划入组多少例？」）时，
-    原实现把整句作为一个字面词元去匹配，几乎不可能命中正文 → 0 结果。
-    这里对中文长词元额外按 2 字滑窗拆出子词元参与打分，使「主要终点是什么」能命中
-    正文里的「主要终点」；子词元权重较低，只提升召回、不喧宾夺主。
     """
-    raw_tokens = [
-        t for t in re.split(r"[\s,，。、；;：:？?！!/\\()（）\[\]{}]+", (query or ""))
-        if len(t) >= 2
-    ]
-    if not raw_tokens:
-        raw_tokens = [query] if query else []
-
-    # 词元 → 权重：整词元权重 1.0，长词元的 2 字滑窗子词元权重 0.4
-    terms: Dict[str, float] = {}
-    for t in raw_tokens:
-        terms[t] = max(terms.get(t, 0.0), 1.0)
-        if len(t) >= 4:
-            for i in range(len(t) - 1):
-                terms.setdefault(t[i:i + 2], 0.4)
-
+    tokens = [t for t in re.split(r"[\s,，。、；;：:？?！!/\\()（）\[\]{}]+", (query or "")) if len(t) >= 2]
+    if not tokens:
+        tokens = [query] if query else []
     results: List[Dict[str, Any]] = []
     for d in docs:
         content = (getattr(d, "content", "") or "")
         title = (getattr(d, "title", "") or "")
-        content_l = content.lower()
-        title_l = title.lower()
         score = 0.0
-        for t, w in terms.items():
-            tl = t.lower()
-            score += title_l.count(tl) * 3.0 * w
-            score += content_l.count(tl) * 1.0 * w
+        for t in tokens:
+            score += title.lower().count(t.lower()) * 3.0
+            score += content.lower().count(t.lower()) * 1.0
         if score <= 0:
             continue
-        # 摘取首个命中片段：优先用整词元，其次用子词元
+        # 摘取首个命中片段
         snippet = ""
-        for t in raw_tokens + [t for t in terms if t not in raw_tokens]:
-            idx = content_l.find(t.lower())
+        for t in tokens:
+            idx = content.lower().find(t.lower())
             if idx >= 0:
                 start = max(0, idx - 80)
                 snippet = content[start:start + 320].replace("\n", " ")
@@ -816,15 +748,10 @@ async def build_reference_block(
     llm_service: Any = None,
     max_total_tokens: int = MAX_TOTAL_INJECT_TOKENS,
     item_max_tokens: int = MAX_ITEM_INJECT_TOKENS,
-    query: Optional[str] = None,
 ) -> str:
     """
     把附件列表渲染为注入到用户消息前的参考资料块（token 预算版）。
-    attachments 每项支持键：kind / title / source / content / meta
-
-    每条资料由「与当前问题最相关的片段（可选）」+「文件概要（meta.summary）」
-    +「正文（含表格 Markdown 与图片清单）」组成；整体仍走 token 预算公平分配，
-    避免个别超长资料挤占全部上下文（设计 §3/§5.2）。
+    attachments 每项支持键：kind / title / source / content
 
     相比原字符截断，改为按 token 计数：单条先压缩（本地截断优先，超硬阈值才
     LLM 摘要），再做总量预算公平分配，避免个别超长资料挤占全部上下文。
@@ -832,22 +759,6 @@ async def build_reference_block(
     """
     if not attachments:
         return ""
-
-    # 0) 相关性映射（可选）：仅在传入用户问题时计算，语义通道不可用则词法兜底。
-    snippets_map: Dict[str, List[str]] = {}
-    if (query or "").strip() and getattr(settings, "ATTACHMENT_RELEVANCE_ENABLED", True):
-        try:
-            rank_items = [
-                (str(i), (att.get("content") or "").strip())
-                for i, att in enumerate(attachments)
-                if (att.get("content") or "").strip()
-            ]
-            if rank_items:
-                top_k = int(getattr(settings, "ATTACHMENT_TOP_K", 5) or 5)
-                snippets_map = await _relevance.rank_attachments(query, rank_items, top_k=top_k)
-        except Exception as exc:  # noqa: BLE001 - 相关性失败不影响主流程
-            logger.debug("附件相关性映射失败，跳过: %s", exc)
-            snippets_map = {}
 
     # 1) 逐条压缩，得到 (head, body, is_placeholder)
     entries: List[tuple] = []
@@ -870,28 +781,11 @@ async def build_reference_block(
             entries.append((head, body, True))
             continue
 
-        # 「相关片段 + 文件概要 + 正文」合并后再统一走预算压缩，保证总量不超。
-        enriched_parts: List[str] = []
-        snips = snippets_map.get(str(i - 1)) or []
-        if snips:
-            enriched_parts.append(
-                "【与当前问题最相关的片段（相关性：高）】\n"
-                + "\n\n".join(s.strip()[:800] for s in snips if s and s.strip())
-            )
-        summary = (att.get("meta") or {}).get("summary")
-        if summary:
-            lines = summary if isinstance(summary, list) else [summary]
-            enriched_parts.append(
-                "【文件概要】\n" + "\n".join(f"- {str(s).strip()}" for s in lines if str(s).strip())
-            )
-        enriched_parts.append(content)
-        enriched = "\n\n".join(p for p in enriched_parts if p)
-
         try:
-            body = await _compress_item_content(enriched, item_max_tokens, llm_service)
+            body = await _compress_item_content(content, item_max_tokens, llm_service)
         except Exception as exc:
             logger.warning("资料压缩异常，回退本地截断: %s", exc)
-            body = truncate_to_tokens(enriched, item_max_tokens)
+            body = truncate_to_tokens(content, item_max_tokens)
         entries.append((head, body, False))
 
     # 2) 总量预算：仅对真实正文条目按 token 公平分配
@@ -930,11 +824,8 @@ async def build_reference_block(
 #   2) 不支持（如内置维塔）→ 调 OCR 微服务把图片识别成文本注入。
 # 两条通道均为 Fail-Safe：任何异常只降级，不阻断对话主流程。
 # ============================================================
-_VISION_IMAGE_MAX_COUNT = _env_int_positive("VISION_IMAGE_MAX_COUNT", 4)          # 单次最多直传的图片张数
-_VISION_IMAGE_MAX_BYTES = _env_int_positive("VISION_IMAGE_MAX_BYTES", 5 * 1024 * 1024)  # 单张图片上限（base64 后约 1.35 倍）
-_VISION_IMAGE_MAX_DIMENSION = _env_int_positive("VISION_IMAGE_MAX_DIMENSION", 2048)     # 预处理后单边最长像素上限
-_VISION_IMAGE_JPEG_QUALITY = _env_int_positive("VISION_IMAGE_JPEG_QUALITY", 85)         # 预处理重编码 JPEG 起始质量
-_OCR_IMAGE_MAX_COUNT = _env_int_positive("OCR_IMAGE_MAX_COUNT", 8)              # 单次最多送 OCR 的图片张数（回退通道，可比视觉直传多）
+_VISION_IMAGE_MAX_COUNT = 4                  # 单次最多直传的图片张数
+_VISION_IMAGE_MAX_BYTES = 5 * 1024 * 1024    # 单张图片上限（base64 后约 1.35 倍）
 
 _IMAGE_MIME_BY_SUFFIX = {
     ".png": "image/png",
@@ -943,8 +834,6 @@ _IMAGE_MIME_BY_SUFFIX = {
     ".gif": "image/gif",
     ".webp": "image/webp",
     ".bmp": "image/bmp",
-    ".tif": "image/tiff",
-    ".tiff": "image/tiff",
 }
 
 
@@ -989,115 +878,33 @@ def collect_image_items(attachments: List[Dict[str, Any]]) -> List[Dict[str, str
     return items
 
 
-def _prepare_image_bytes(
-    path: str,
-    max_bytes: int = _VISION_IMAGE_MAX_BYTES,
-    mime_hint: str = "",
-) -> Optional[tuple]:
-    """
-    读取图片并做「方向校正 + 尺寸/体积压缩」预处理，返回 (bytes, mime)。
-
-    解决三个真实缺陷：
-      1) 手机拍摄的照片常带 EXIF 旋转量，不校正会导致模型/OCR「看图是躺着的」；
-      2) 高清照片常 > 上限，旧逻辑直接静默丢弃，用户以为「传了但没生效」——
-         这里改为等比降采样 + 逐级降质量，尽量保住图能进模型；
-      3) 透明通道图若直接转 JPEG 会变成黑底，故先合成白底再编码。
-
-    返回 None 表示文件不可读/为空；PIL 不可用或处理异常时退回原始字节（保持旧行为）。
-    Fail-Safe：绝不抛出。
-    """
-    try:
-        raw = Path(path).read_bytes()
-    except Exception as exc:  # noqa: BLE001 - 读取失败只降级
-        logger.warning("读取图片失败: %s", exc)
-        return None
-    if not raw:
-        return None
-    fallback_mime = mime_hint or _IMAGE_MIME_BY_SUFFIX.get(
-        Path(path).suffix.lower(), "image/png"
-    )
-    # 未超限的原始文件原样使用：无损、免去无谓重编码开销
-    if len(raw) <= max_bytes:
-        return (raw, fallback_mime)
-    try:
-        from PIL import Image, ImageOps
-    except Exception:  # noqa: BLE001 - 无 PIL 时保留旧行为（交上层按超限跳过）
-        return (raw, fallback_mime)
-    try:
-        with Image.open(io.BytesIO(raw)) as im:
-            im = ImageOps.exif_transpose(im) or im
-            # 透明图合成白底，避免转 JPEG 后出现黑块
-            if im.mode in ("RGBA", "LA", "P"):
-                rgba = im.convert("RGBA")
-                bg = Image.new("RGB", rgba.size, (255, 255, 255))
-                bg.paste(rgba, mask=rgba.split()[-1])
-                im = bg
-            elif im.mode not in ("RGB", "L"):
-                im = im.convert("RGB")
-            w, h = im.size
-            longest = max(w, h) or 1
-            for cap in (
-                _VISION_IMAGE_MAX_DIMENSION, 1600, 1280, 1024, 800,
-                640, 512, 384, 256,
-            ):
-                scale = min(1.0, cap / float(longest))
-                size = (max(1, int(w * scale)), max(1, int(h * scale)))
-                cur = im if size == (w, h) else im.resize(size, Image.LANCZOS)
-                for quality in (_VISION_IMAGE_JPEG_QUALITY, 80, 70, 60, 50):
-                    buf = io.BytesIO()
-                    cur.save(buf, format="JPEG", quality=quality, optimize=True)
-                    data = buf.getvalue()
-                    if len(data) <= max_bytes:
-                        return (data, "image/jpeg")
-    except Exception as exc:  # noqa: BLE001 - 预处理失败退回原图
-        logger.warning("图片预处理失败，使用原图: %s", exc)
-    return (raw, fallback_mime)
-
-
 def build_vision_parts(
     image_items: List[Dict[str, str]],
     max_images: int = _VISION_IMAGE_MAX_COUNT,
     max_bytes: int = _VISION_IMAGE_MAX_BYTES,
-    skipped: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """
     把图片转为 OpenAI 多模态 content parts（image_url + base64 data URL）。
-
-    超限图片不再直接丢弃：先经 _prepare_image_bytes 做方向校正与压缩，压缩后
-    仍无法入模型时才计入 skipped（供上层如实告知用户，避免「传了却没生效」）。
-    Fail-Safe：单张读取失败不影响其余，绝不抛出。
+    Fail-Safe：单张读取失败或超限则跳过，绝不抛出。
     """
     parts: List[Dict[str, Any]] = []
-    items = list(image_items or [])
-    for item in items[:max_images]:
+    for item in (image_items or [])[:max_images]:
         try:
-            prepared = _prepare_image_bytes(
-                item["path"], max_bytes, item.get("mime") or ""
-            )
-            if not prepared:
-                logger.warning("图片不可读，跳过视觉注入: %s", item.get("path"))
-                if skipped is not None:
-                    skipped.append(item.get("title") or item.get("path") or "图片")
+            raw = Path(item["path"]).read_bytes()
+            if not raw:
+                logger.warning("图片为空，跳过视觉注入: %s", item.get("path"))
                 continue
-            data, mime = prepared
-            if len(data) > max_bytes:
-                logger.warning("图片压缩后仍超限，跳过视觉注入: %s", item.get("path"))
-                if skipped is not None:
-                    skipped.append(item.get("title") or item.get("path") or "图片")
+            if len(raw) > max_bytes:
+                logger.warning("图片超过 %d 字节，跳过视觉注入: %s", max_bytes, item.get("path"))
                 continue
-            b64 = base64.b64encode(data).decode("ascii")
+            b64 = base64.b64encode(raw).decode("ascii")
+            mime = item.get("mime") or "image/png"
             parts.append({
                 "type": "image_url",
                 "image_url": {"url": f"data:{mime};base64,{b64}"},
             })
         except Exception as exc:  # noqa: BLE001 - 单张失败不影响其余
             logger.warning("图片转 data URL 失败，已跳过: %s", exc)
-            if skipped is not None:
-                skipped.append(item.get("title") or item.get("path") or "图片")
-    # 超出张数上限的部分同样如实记录，便于上层提示
-    if skipped is not None:
-        for item in items[max_images:]:
-            skipped.append(item.get("title") or item.get("path") or "图片")
     return parts
 
 
@@ -1127,60 +934,10 @@ def inject_images_into_messages(
     return messages
 
 
-# 通用 OCR 结果中常见的文本字段名（大小写不敏感匹配）
-_GENERIC_OCR_TEXT_KEYS = (
-    "text", "content", "result", "ocr_text", "ocrtext", "words", "lines",
-    "message", "data", "preds", "rec_texts",
-)
-
-
-def _generic_flatten(data: Any, depth: int = 0) -> str:
-    """
-    通用 OCR 结果扁平化：抽取可读文本，最多递归 4 层，去重保序后按行拼接。
-    用于非医学检验报告结构的图片（如截图、通用文档照片）。
-    """
-    if data is None or depth > 4:
-        return ""
-    if isinstance(data, str):
-        return data.strip()
-    if isinstance(data, (int, float)):
-        return str(data)
-    if isinstance(data, dict):
-        # 命中常见文本字段优先，避免把元数据（status/code 等）也拼进来
-        lowered = {str(k).lower(): v for k, v in data.items()}
-        for key in _GENERIC_OCR_TEXT_KEYS:
-            if key in lowered:
-                text = _generic_flatten(lowered[key], depth + 1)
-                if text:
-                    return text
-        # 否则拼接所有子值中的可读文本
-        parts = [_generic_flatten(v, depth + 1) for v in data.values()]
-    elif isinstance(data, (list, tuple)):
-        parts = [_generic_flatten(v, depth + 1) for v in data]
-    else:
-        return ""
-    seen = set()
-    out: List[str] = []
-    for p in parts:
-        if p and p not in seen:
-            seen.add(p)
-            out.append(p)
-    return "\n".join(out)
-
-
 def _format_ocr_result(data: Any) -> str:
-    """
-    把 OCR 返回结果渲染为可读文本。
-
-    优先按医学检验报告结构化字段渲染；若不是该结构（如通用截图/文档照片），
-    回退到通用抽取，避免通用图片的识别结果被静默丢弃。非预期结构返回空串。
-    """
-    if data is None:
-        return ""
-    # 非 dict（纯文本 / 数字 / 列表）一律走通用抽取
+    """把 OCR 返回的结构化 JSON 渲染为可读文本；非预期结构时返回空串。"""
     if not isinstance(data, dict):
-        return _generic_flatten(data)
-
+        return ""
     lines: List[str] = []
     for key, label in (
         ("yiyuan", "医院"), ("xingming", "姓名"), ("sex", "性别"),
@@ -1204,21 +961,15 @@ def _format_ocr_result(data: Any) -> str:
                 row.get("result") or "", row.get("unit") or "",
                 row.get("reference") or "", row.get("tishi") or "",
             ))
-    medical = "\n".join(lines).strip()
-    if medical:
-        return medical
-    # 结构化字段未命中 → 通用回退
-    return _generic_flatten(data)
+    return "\n".join(lines).strip()
 
 
 async def ocr_image_items(
     image_items: List[Dict[str, str]],
-    max_images: int = _OCR_IMAGE_MAX_COUNT,
+    max_images: int = _VISION_IMAGE_MAX_COUNT,
 ) -> Dict[str, str]:
     """
     调 OCR 微服务把图片识别为文本，返回 {file_path: 识别文本}（模型不支持视觉时的回退）。
-    送识别前统一经 _prepare_image_bytes 做方向校正与压缩：既提升小字识别率
-    （纠正 EXIF 旋转），又避免超大图拖慢/压垮 OCR 服务。
     未配置 OCR_SERVICE_URL 或调用失败时返回空字典。Fail-Safe：绝不抛出。
     """
     result: Dict[str, str] = {}
@@ -1239,14 +990,8 @@ async def ocr_image_items(
             for item in image_items[:max_images]:
                 path = item.get("path") or ""
                 try:
-                    prepared = _prepare_image_bytes(
-                        path, _VISION_IMAGE_MAX_BYTES, item.get("mime") or ""
-                    )
-                    if not prepared:
-                        logger.warning("图片不可读，跳过 OCR: %s", path)
-                        continue
-                    data, mime = prepared
-                    files = {"file": (Path(path).name, data, mime)}
+                    raw = Path(path).read_bytes()
+                    files = {"file": (Path(path).name, raw, item.get("mime") or "image/jpeg")}
                     resp = await client.post(endpoint, files=files)
                     resp.raise_for_status()
                     text = _format_ocr_result(resp.json())
@@ -1269,116 +1014,18 @@ _HISTORY_ROLE_MAP = {
 }
 
 
-def _tail_to_tokens(text: str, max_tokens: int) -> str:
-    """保留文本末尾不超过 max_tokens 的部分（对起点做二分搜索）。"""
-    if not text or max_tokens <= 0:
-        return ""
-    if estimate_tokens(text) <= max_tokens:
-        return text
-    lo, hi = 0, len(text)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if estimate_tokens(text[mid:]) <= max_tokens:
-            hi = mid
-        else:
-            lo = mid + 1
-    tail = text[lo:]
-    while tail and estimate_tokens(tail) > max_tokens:
-        tail = tail[1:]
-    return tail
-
-
-def _truncate_head_tail(
-    text: str,
-    max_tokens: int,
-    head_ratio: float = HISTORY_HEAD_RATIO,
-) -> str:
-    """对单条文本按 token 预算做「头 + 尾」截断。
-
-    仅保留前缀的截断会把长消息的结论/关键参数（往往在末尾）丢掉；这里
-    同时保留头部（背景）与尾部（结论），中间以省略标记连接。
-    """
-    if not text or max_tokens <= 0:
-        return ""
-    if estimate_tokens(text) <= max_tokens:
-        return text
-    marker = "\n…（中间已省略）…\n"
-    if estimate_tokens(marker) >= max_tokens:
-        return truncate_to_tokens(text, max_tokens)
-    budget = max_tokens - estimate_tokens(marker)
-    head_budget = max(1, int(budget * head_ratio))
-    tail_budget = max(1, budget - head_budget)
-    head = truncate_to_tokens(text, head_budget, marker="")
-    tail = _tail_to_tokens(text, tail_budget)
-    return f"{head}{marker}{tail}"
-
-
-def _compact_gist(text: str, max_tokens: int = HISTORY_EARLY_GIST_TOKENS) -> str:
-    """把一条历史消息压缩成一行要点（取开头，按 token 截断）。"""
-    s = re.sub(r"\s+", " ", str(text or "").strip())
-    if not s:
-        return ""
-    if estimate_tokens(s) <= max_tokens:
-        return s
-    return truncate_to_tokens(s, max_tokens, marker="…")
-
-
-def _build_early_digest(
-    dropped: List[tuple],
-    summary: Optional[str] = None,
-    max_tokens: int = HISTORY_EARLY_DIGEST_TOKENS,
-) -> str:
-    """把被预算丢弃的更早轮次压缩为「早期对话要点」文本（确定性、无 LLM 调用）。
-
-    dropped 为按时间先后排列的 (role, content) 列表；summary 为可选的会话摘要。
-    用户侧与助手侧消息统一抽取开头要点，直至用满预算，保证长对话不丢信息。
-    """
-    lines: List[str] = []
-    used = 0
-    summary_text = str(summary or "").strip()
-    if summary_text:
-        block = "【会话摘要】" + (
-            summary_text
-            if estimate_tokens(summary_text) <= max_tokens
-            else truncate_to_tokens(summary_text, max_tokens, marker="…")
-        )
-        lines.append(block)
-        used += estimate_tokens(block)
-
-    gist_lines: List[str] = []
-    for role, content in dropped or []:
-        if used >= max_tokens:
-            break
-        gist = _compact_gist(content)
-        if not gist:
-            continue
-        label = "用户" if role == "user" else "助手"
-        line = f"- {label}：{gist}"
-        cost = estimate_tokens(line)
-        if used + cost > max_tokens:
-            break
-        gist_lines.append(line)
-        used += cost
-    if gist_lines:
-        lines.append("【早期对话要点（更早轮次已压缩）】")
-        lines.extend(gist_lines)
-    return "\n".join(lines)
-
-
 def build_history_messages(
     pairs: List[Any],
     max_total_tokens: int = MAX_HISTORY_TOKENS,
     per_message_tokens: int = HISTORY_PER_MESSAGE_TOKENS,
-    summary: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """
     把历史对话压缩成可注入 LLM 的 messages 列表（零 LLM 调用，低延迟）。
 
     压缩策略（本地截断优先，保持历史注入在热路径上的低延迟）：
-      1. 只保留 user/assistant 角色，跳过 system / 未知角色 / 空内容；
-      2. 单条超长按 token 做「头 + 尾」截断，避免结论/参数被前缀截断丢失；
-      3. 总量超预算时优先保留最近若干轮，更早轮次不再静默丢弃，而是压缩为
-         一条「早期对话要点」消息（可叠加调用方传入的会话摘要）置于最前。
+      1. 只保留 user/assistant 角色，跳过 system / 未知角色 / 空内容
+      2. 单条超长按 token 截断
+      3. 总量超预算时从最早的消息开始丢弃，优先保留最近若干轮
 
     pairs 支持 (role, content) 元组或带 role/content 属性的对象。
     Fail-Safe：任何异常返回空列表，绝不阻断主流程。
@@ -1398,46 +1045,26 @@ def build_history_messages(
             if not r or not c:
                 continue
             if estimate_tokens(c) > per_message_tokens:
-                c = _truncate_head_tail(c, per_message_tokens)
+                c = truncate_to_tokens(c, per_message_tokens)
             cleaned.append((r, c))
         if not cleaned:
             return []
 
-        # 从最近往前保留：预算不足时，其后更早的消息归入 dropped（用于早期要点）
+        # 从最近往前保留：预算不足时丢弃更早的消息
         total = 0
         kept: List[tuple] = []
-        dropped: List[tuple] = []
-        overflow = False
         for r, c in reversed(cleaned):
-            if overflow:
-                dropped.append((r, c))
-                continue
             t = estimate_tokens(c)
             remaining = max_total_tokens - total
-            if t <= remaining:
-                kept.append((r, c))
-                total += t
-                continue
-            # 本条已放不下：按剩余额度头尾截断保留（额度仍有意义时），
-            # 之后的更早消息统一进入 dropped。
-            if remaining > 50:
-                truncated = _truncate_head_tail(c, remaining)
-                kept.append((r, truncated))
-                total += estimate_tokens(truncated)
-            else:
-                dropped.append((r, c))
-            overflow = True
-
+            if t > remaining:
+                # 剩余预算仍有意义时对该条截断，否则停止
+                if remaining > 50:
+                    kept.append((r, truncate_to_tokens(c, remaining)))
+                break
+            kept.append((r, c))
+            total += t
         kept.reverse()
-        prefix: List[Dict[str, str]] = []
-        summary_text = str(summary or "").strip()
-        if dropped:
-            digest = _build_early_digest(list(reversed(dropped)), summary=summary)
-            if digest:
-                prefix.append({"role": "system", "content": digest})
-        elif summary_text:
-            prefix.append({"role": "system", "content": "【会话摘要】" + summary_text})
-        return prefix + [{"role": r, "content": c} for r, c in kept]
+        return [{"role": r, "content": c} for r, c in kept]
     except Exception as exc:
         logger.warning("历史消息压缩失败，跳过历史注入: %s", exc)
         return []
