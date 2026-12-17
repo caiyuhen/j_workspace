@@ -93,14 +93,12 @@
       "goals": [
         {
           "id": "ST-1",
-          "type": "behavioral",
           "category": "用药与监测",
           "description": "建立规律用药与监测习惯"
         },
         {
           "id": "ST-2",
           "type": "measurable",
-          "category": "血糖",
           "description": "空腹血糖降至 <7.5 mmol/L",
           "targets": [
             { "metric": "空腹血糖", "code": "GLU_FASTING", "operator": "<", "value": 7.5, "unit": "mmol/L" }
@@ -110,7 +108,6 @@
           "id": "ST-3",
           "type": "measurable",
           "category": "运动",
-          "description": "每周步行≥5天，每日≥30分钟",
           "targets": [
             { "metric": "步行频率", "operator": ">=", "value": 5, "unit": "天/周" },
             { "metric": "步行时长", "operator": ">=", "value": 30, "unit": "分钟/日" }
@@ -127,7 +124,6 @@
           "type": "measurable",
           "category": "血糖",
           "description": "HbA1c降至7.5%以下",
-          "targets": [
             { "metric": "糖化血红蛋白", "code": "HBAC1C", "operator": "<", "value": 7.5, "unit": "%" }
           ]
         },
@@ -137,7 +133,6 @@
           "category": "血压",
           "description": "收缩压稳定 <140/90 mmHg",
           "targets": [
-            { "metric": "收缩压", "operator": "<", "value": 140, "unit": "mmHg" },
             { "metric": "舒张压", "operator": "<", "value": 90, "unit": "mmHg" }
           ]
         },
@@ -148,7 +143,6 @@
           "description": "用药依从率 ≥85%",
           "targets": [
             { "metric": "用药依从率", "operator": ">=", "value": 85, "unit": "%" }
-          ]
         }
       ]
     },
@@ -164,7 +158,6 @@
           "targets": [
             { "metric": "糖化血红蛋白", "code": "HBAC1C", "operator": "<", "value": 7.0, "unit": "%" }
           ]
-        },
         {
           "id": "ML-2",
           "type": "behavioral",
@@ -174,14 +167,12 @@
         {
           "id": "ML-3",
           "type": "screening",
-          "category": "并发症",
           "description": "完成并发症筛查"
         }
       ]
     },
     "longTerm": {
       "phase": "长期",
-      "period": "12个月",
       "goals": [
         {
           "id": "LT-1",
@@ -194,7 +185,6 @@
         },
         {
           "id": "LT-2",
-          "type": "behavioral",
           "category": "生活方式",
           "description": "形成可持续生活方式"
         },
@@ -204,14 +194,12 @@
           "category": "并发症",
           "description": "完成并发症筛查"
         }
-      ]
     }
   },
   "coreExecutionPlan": {
     "diseaseIntervention": {
       "module": "疾病干预",
       "medication": { "drug": "二甲双胍", "dose": "0.5g", "frequency": "早晚餐后" },
-      "reminder": "App提醒按时服药",
       "reviewCycle": "每月复评用药方案"
     },
     "nutritionManagement": {

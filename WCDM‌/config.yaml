@@ -1,0 +1,57 @@
+server:
+  host: 0.0.0.0
+  port: 8020
+
+database:
+  # psycopg3：postgresql://用户:密码@主机:端口/库名
+  dsn: postgresql+psycopg://postgres:postgres@192.168.0.214:5432/wcdm
+  echo: false                       # true 时打印 SQL，排查用
+
+llm:
+  # 依据运行中进程日志 /tmp/wcdm_8020.log 中实际 POST .../chat 还原
+  base_url: http://192.168.0.214:8802
+  chat_path: /chat
+  health_path: /health
+  use_rag: true
+  retrieval_methods: [vector, bm25]
+  temperature: 0.3
+  top_p: 0.9
+  repetition_penalty: 1.05
+  max_new_tokens: 4096
+  timeout: 180
+  max_retries: 3
+  retry_backoff: 2.0
+
+ooh:
+  # OOH 仿真环境开放接口根地址（来自 docfile/inteface 联调配置，不含 /openapi 路径）
+  base_url: "https://ohmssimapi.jdhhealth.cn/ooh"
+  # 服务端分配的应用标识（X-OpenApi-App-Id），与历史联调排障指南一致
+  app_id: "5Bs7X7RUbZVRSMMv"
+  # RSA 2048 私钥，PKCS#8 DER 编码后的 Base64 单行（来源：docfile/inteface，已校验可解析）
+  # PEM 转换：openssl pkcs8 -topk8 -nocrypt -in 私钥.pem -outform DER | base64 -w 0
+  # 也可用环境变量 OOH_PRIVATE_KEY 提供，避免落盘
+  private_key_base64: "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC49QsaTtVAC5YxiTP3gI9P0L5W7xnuZTBC6wJk60JYQNw6lKmgX1x9ENwOsMQOkQu/nAxD4GlK/gBFLKrnbdnaZjgo9q3aiHcu/91FyXRQzxwg70/STa8K+krGFq8A3nXQuHr+5qulDjXBzX1KxN4HcynKnokpxSACjtmmO4Tz9pn3ih6rEf5CjMhnpPVK3USZEl2IbCnCD2sfYnrSPoN8j96vAOTrOeedwmjfoVEq6btcrAGbGbrQyIPppKGdXkTMToHzIJCKp1Ku4+IDGMPibNhbJNfhV9P2ZiSZL4qB6S1cxG5YBLw5YuSm0NhPLn45b6g3QVCmf5bYkhMPcQutAgMBAAECggEAIYzRpsQGCsgPRo0M0CiR1niXDk3w9j2Es57NoGDMeBXL3RR6cIzbyhP01vVZmwrUhr1XvDhI4UGR6vpfRfu3ONax+TxF7Q40EGJ5UN9qKf5nq9G9OPi+d89PIP+cXxv7YxETvok5OYeKWM1dnOJ5JADP4+E+IEWRuOUQtga150rU3nfrbk+ahKzMBcdgDsvqQ6rzzcRmU2NDM/2lbfkI1/wf2FEpdFEEYjAc+t89CIb2CpDr7qpQP39fQONmg4QM/RJJDKB6UmLmSfVdYxvUer8OHXtmoJweMJQDpv3nrEJJfNEvnCCh5jo0Vyv8LQomZ8BCs8R7AK2Ebx8xQO9QAQKBgQDyF/e+cQlxp53LP130kV+y0UbcA1wz9S9+kOF63Pp+2IyCMw4tJWQ+xWlrIDhzxsxeIByTdWElUQ1IIcE2Nrf6F7h9+A/6K4l0sY4GvRWd+a7YS47S3aSe9S13FAHs1HSJs52V+tz5BJsaAG469wbOU4VZEKgiS3kbMZJwhg4SQQKBgQDDlN+vrvFGOZz4n2sOB3IBFCwp0QfyiBpbAC/T8ztB8s7SOW2vCoTZA1HGCenmhtQBjblTSAqcLbyjfAfIR8HYSnsCSAnkLY+54S0Ko4f7Cx745mE3D1sHQDn3BEiE/uY3fdpupSku5v8JVAftFd2I7FFy5asfxf8jLPM5GhXGbQKBgQC59LcTzXfXmUyXZiEhTtkXXbD0JpCYSGkm6tqHqV2wOV4UVGs7OlF59eE3rBQwui8YzcmlarAoHc357hOfNQC0Vawc9oIvQ2nd/NR/UJZeNf+bnM4kIqPkhadapD+mTrsFWrZdEcjSbjtFCbeiC0VrDrSK6UR8s0RfIwC89fuxAQKBgGTz31IrltaMvn2GrBeduDbeVr1u7A9AOXpnakiY8ClmT2MryXXklBYAJKF4VIdtaNk0ckiOkwtygEBSsSGsCF7AcyYGUTS6X8mudTVcm7/1SZNoNx3Yiz/+4uyiBVzAxcw25hzem5deHJ6QBVdXRfZ7JL+N1PqdlMhvV0xOLpcxAoGAXHOrXwRj3b2bsCsabBPhvcjCCQWjMD4y/SO7PgOvTfdobvsLbTAuozPGrtg2aDqH9zY+wiHpMfXrYJWj6GrqEB7SSljLOs508N0vjjwjNJsOPALyOkT8w3z87bGRbnk6+MmXN9eQ8DOqPOU/VdYTwt8ixaYhg8HHlfCvQpWXP0c="
+  timestamp_skew_seconds: 300
+  # 接口名 -> 路径（依据 docfile/OpenAPI接口说明文档.md，base_url 之外的完整路径）
+  endpoints:
+    device_data: /openapi/bracelet/queryAllDeviceData
+    survey: /openapi/individual/patientAllSurveyResult
+    task_completion: /openapi/scheme/getPatientTaskCompletion
+    diagnosis: /openapi/patient/getAllDiagnosisData
+    plan_save: /openapi/patient/healthPlan/save
+    plan_update: /openapi/patient/healthPlan/update
+    plan_latest: /openapi/patient/healthPlan/latest
+
+weather:
+  # 依据运行中进程日志实际请求 GET https://wttr.in?format=j1 还原
+  provider: wttr
+  base_url: https://wttr.in
+  default_city: 北京
+  timeout: 8
+  fallback_on_error: true
+
+agent:
+  structured_dir: data/structured
+  max_loop_cycles: 3
+  plan_validation_retries: 2
+  daily_task_days: 7

@@ -1,0 +1,1051 @@
+{
+  "evaluation_date": "2026-12-17",
+  "evidence_cutoff": {
+    "snapshot_generated_at": "2026-12-08T06:10:50.554636",
+    "note": "数据库快照与后续结构化产物的导出时间不同，不合并为同一截止时点"
+  },
+  "scope": {
+    "included_ooh_patient_count": 3,
+    "excluded_test_ooh_patient_ids": [
+      "999111222"
+    ],
+    "new_llm_calls": 0,
+    "new_ooh_calls": 0,
+    "database_connections": 0
+  },
+  "operational": {
+    "patients": 3,
+    "plans": 32,
+    "plans_by_ooh_patient": {
+      "80005483": 20,
+      "80005489": 8,
+      "80007777": 4
+    },
+    "plan_status": {
+      "ACTIVE": 1,
+      "ARCHIVED": 7,
+      "DRAFT": 24
+    },
+    "plan_confirmation": {
+      "CONFIRMED": 1,
+      "PENDING": 24,
+      "REJECTED": 7
+    },
+    "patients_with_multiple_active_plans": 0,
+    "tasks": 142,
+    "tasks_by_ooh_patient": {
+      "80005483": 133,
+      "80005489": 5,
+      "80007777": 4
+    },
+    "task_status": {
+      "DONE": 18,
+      "PENDING": 124
+    },
+    "task_category": {
+      "康复": 1,
+      "康复护理": 1,
+      "心理作息": 15,
+      "护理": 2,
+      "用药": 14,
+      "监测": 21,
+      "营养": 11,
+      "运动": 25,
+      "量表填写": 40,
+      "随访": 12
+    },
+    "completion_records": 17,
+    "done_tasks_without_completion_record": 17,
+    "done_task_ids_without_completion_record": [
+      1,
+      2,
+      3,
+      4,
+      9,
+      12,
+      13,
+      14,
+      15,
+      54,
+      55,
+      56,
+      57,
+      58,
+      519,
+      1430,
+      1431
+    ],
+    "non_done_tasks_with_completion_record": 8,
+    "non_done_task_ids_with_completion_record": [
+      92,
+      93,
+      94,
+      1424,
+      1425,
+      1426,
+      1427,
+      1428
+    ],
+    "task_recurrence": {
+      "daily_recurring": 36,
+      "one_time_or_event": 106
+    },
+    "one_time_done_without_local_completion_record": [
+      1,
+      2,
+      3,
+      4,
+      9,
+      12,
+      13,
+      14,
+      15,
+      54,
+      55,
+      56,
+      57,
+      58,
+      519,
+      1430,
+      1431
+    ],
+    "daily_done_with_incomplete_checkin_coverage": [
+      {
+        "task_id": 91,
+        "status": "DONE",
+        "period_days": 7,
+        "checked_days_within_period": 1
+      }
+    ],
+    "daily_pending_with_partial_checkin_coverage": [
+      {
+        "task_id": 92,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 1
+      },
+      {
+        "task_id": 93,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 1
+      },
+      {
+        "task_id": 94,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 1
+      },
+      {
+        "task_id": 1424,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 2
+      },
+      {
+        "task_id": 1425,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 3
+      },
+      {
+        "task_id": 1426,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 3
+      },
+      {
+        "task_id": 1427,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 2
+      },
+      {
+        "task_id": 1428,
+        "status": "PENDING",
+        "period_days": 7,
+        "checked_days_within_period": 3
+      }
+    ],
+    "daily_full_coverage_but_not_done": [],
+    "same_task_same_date_duplicate_completion_groups": 0,
+    "scale_bindings": 40,
+    "scale_binding_status": {
+      "DONE": 3,
+      "PENDING": 37
+    },
+    "scale_submissions": 4,
+    "goals": 236,
+    "goals_without_targets": 9,
+    "goal_targets": 247,
+    "goal_targets_missing_operator_value_or_unit": 0,
+    "plan_baseline_projection": {
+      "content_nonnull_observations": 54,
+      "matched": 47,
+      "missing_in_relational_rows": 5,
+      "rounding_or_precision_difference": 2,
+      "other_value_mismatch": 0,
+      "differences": [
+        {
+          "plan_id": 1,
+          "code": "NSE",
+          "field": "value",
+          "plan_value": 35,
+          "type": "missing_in_relational_rows"
+        },
+        {
+          "plan_id": 1,
+          "code": "WBC",
+          "field": "value",
+          "plan_value": 3.2,
+          "type": "missing_in_relational_rows"
+        },
+        {
+          "plan_id": 1,
+          "code": "PROGRP",
+          "field": "value",
+          "plan_value": 150,
+          "type": "missing_in_relational_rows"
+        },
+        {
+          "plan_id": 3,
+          "code": "PROGRP",
+          "field": "value",
+          "plan_value": 120,
+          "type": "missing_in_relational_rows"
+        },
+        {
+          "plan_id": 13,
+          "code": "BP",
+          "field": "systolic",
+          "plan_value": 114.64,
+          "relational_values": [
+            115
+          ],
+          "type": "rounding_or_precision_difference"
+        },
+        {
+          "plan_id": 13,
+          "code": "BP",
+          "field": "diastolic",
+          "plan_value": 61.88,
+          "relational_values": [
+            62
+          ],
+          "type": "rounding_or_precision_difference"
+        },
+        {
+          "plan_id": 4,
+          "code": "TC",
+          "field": "value",
+          "plan_value": 5.2,
+          "type": "missing_in_relational_rows"
+        }
+      ]
+    }
+  },
+  "generation_audit": {
+    "identity_guard": {
+      "pass": 20
+    },
+    "plan_validation_traces": 20,
+    "first_round_pass": {
+      "successes": 7,
+      "total": 20,
+      "rate": 0.35,
+      "ci95_wilson": [
+        0.181192,
+        0.567146
+      ]
+    },
+    "eventual_pass": {
+      "successes": 20,
+      "total": 20,
+      "rate": 1.0,
+      "ci95_wilson": [
+        0.838875,
+        1.0
+      ]
+    },
+    "validation_round_distribution": {
+      "1": 7,
+      "2": 13
+    },
+    "first_round_failure_groups": {
+      "unsupported_bmi": 13
+    }
+  },
+  "runtime_logs": {
+    "available": true,
+    "source": "data/server.log",
+    "identity_guard_unique_traces_excluding_test_patient": {
+      "fail": 26,
+      "pass": 4
+    },
+    "identity_guard_unique_traces_for_excluded_test_patient": {
+      "fail": 13
+    },
+    "identity_guard_by_ooh_patient": {
+      "80005483": {
+        "pass": 4
+      },
+      "80005489": {
+        "fail": 13
+      },
+      "80007777": {
+        "fail": 13
+      },
+      "999111222": {
+        "fail": 13
+      }
+    },
+    "ooh_fetch_failure_log_rows_all_patients": {
+      "deviceData": 26,
+      "diagnosisData": 26,
+      "surveyResults": 26,
+      "taskCompletion": 26
+    },
+    "source_limitation": "仅统计 app.agent.engine 的 identity 事件并按 trace 去重；日志与数据库审计的覆盖期间不同，不能相加或计算统一通过率。OOH 警告行无法从该行直接归属 trace/患者。"
+  },
+  "rag_metadata": {
+    "assistant_messages": 35,
+    "messages_with_rag_metadata": 34,
+    "rag_used": {
+      "True": 34
+    },
+    "retrieval_count_distribution": {
+      "5": 7,
+      "6": 12,
+      "8": 15
+    },
+    "enabled_methods": {
+      "milvus": 7,
+      "milvus+pubmed+clinicaltrials": 27
+    },
+    "fallback_reason": {
+      "None": 34
+    },
+    "citations": 170,
+    "citation_relevance_evaluated": false,
+    "score_comparison_omitted": "不同检索通道的分数不可直接比较，且无人工相关性标注"
+  },
+  "historical_artifacts": {
+    "structured_dir": "data/structured/80005483",
+    "profiles_and_plans": 27,
+    "plan_current_code_level_replay": {
+      "successes": 12,
+      "total": 27,
+      "rate": 0.444444,
+      "ci95_wilson": [
+        0.275859,
+        0.62687
+      ],
+      "issue_groups": {
+        "medication_goal_missing": 14,
+        "phase_goal_incomplete": 6
+      },
+      "failing_traces_by_group": {
+        "medication_goal_missing": 14,
+        "phase_goal_incomplete": 2
+      }
+    },
+    "plan_replays": [
+      {
+        "trace": "03cd4caa",
+        "passed": false,
+        "groups": {
+          "phase_goal_incomplete": 3,
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "goalSettingSMART.midShortTerm 缺失，全周期计划必须覆盖短期/中短期/中长期/长期四个阶段",
+          "goalSettingSMART.midLongTerm 缺失，全周期计划必须覆盖短期/中短期/中长期/长期四个阶段",
+          "goalSettingSMART.longTerm 缺失，全周期计划必须覆盖短期/中短期/中长期/长期四个阶段",
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "09174923",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "12d49c84",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 4 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "14ffcb1f",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "34462616",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "4869a587",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "4d62a64b",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "52353dcc",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 4 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "561afed1",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 4 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "5d152f2a",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "5d593f46",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "6bbdc556",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "75e52045",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "782f0145",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "7ef5c650",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "945afc20",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "b053d2ae",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "b833ee6f",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "bac0fcec",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 3 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "bb0ae31d",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "bfd2823f",
+        "passed": false,
+        "groups": {
+          "phase_goal_incomplete": 3
+        },
+        "issues": [
+          "goalSettingSMART.midShortTerm 缺失，全周期计划必须覆盖短期/中短期/中长期/长期四个阶段",
+          "goalSettingSMART.midLongTerm 缺失，全周期计划必须覆盖短期/中短期/中长期/长期四个阶段",
+          "goalSettingSMART.longTerm 缺失，全周期计划必须覆盖短期/中短期/中长期/长期四个阶段"
+        ]
+      },
+      {
+        "trace": "c248088b",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "e9b100d8",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "ee36f7ab",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "f824beec",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      },
+      {
+        "trace": "fb7a904a",
+        "passed": false,
+        "groups": {
+          "medication_goal_missing": 1
+        },
+        "issues": [
+          "coreExecutionPlan 含 4 条用药方案，但 goalSettingSMART.shortTerm.goals 缺少 category 为“用药”的短期目标，请补充规律服药/用药依从性管理目标，以便拆解每日服药任务"
+        ]
+      },
+      {
+        "trace": "fb912446",
+        "passed": true,
+        "groups": {},
+        "issues": []
+      }
+    ],
+    "task_artifacts": 24,
+    "tasks_in_replayed_files": 362,
+    "task_current_rule_replay": {
+      "successes": 4,
+      "total": 24,
+      "rate": 0.166667,
+      "ci95_wilson": [
+        0.066787,
+        0.358531
+      ],
+      "issue_groups": {
+        "event_date_in_past": 1,
+        "invalid_day_offset": 2,
+        "missing_required_dimensions": 47,
+        "missing_tasks_for_day": 54,
+        "task_goal_invalid": 6
+      },
+      "failing_traces_by_group": {
+        "event_date_in_past": 1,
+        "invalid_day_offset": 2,
+        "missing_required_dimensions": 11,
+        "missing_tasks_for_day": 9,
+        "task_goal_invalid": 3
+      }
+    },
+    "task_replays": [
+      {
+        "trace": "03cd4caa",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6
+        },
+        "tasks": 5,
+        "run_date": "2026-11-13",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务"
+        ]
+      },
+      {
+        "trace": "09174923",
+        "passed": true,
+        "groups": {},
+        "tasks": 36,
+        "run_date": "2026-11-25",
+        "date_source": "audit",
+        "issues": []
+      },
+      {
+        "trace": "12d49c84",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6,
+          "missing_required_dimensions": 1
+        },
+        "tasks": 5,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务",
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养、用药、心理作息"
+        ]
+      },
+      {
+        "trace": "14ffcb1f",
+        "passed": true,
+        "groups": {},
+        "tasks": 38,
+        "run_date": "2026-12-03",
+        "date_source": "audit",
+        "issues": []
+      },
+      {
+        "trace": "34462616",
+        "passed": false,
+        "groups": {
+          "missing_required_dimensions": 7
+        },
+        "tasks": 15,
+        "run_date": "2026-11-23",
+        "date_source": "audit",
+        "issues": [
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养、用药",
+          "第 1 天（dayOffset=1）缺少每日必备维度任务：饮食/营养、用药、心理作息",
+          "第 2 天（dayOffset=2）缺少每日必备维度任务：饮食/营养、用药、心理作息",
+          "第 3 天（dayOffset=3）缺少每日必备维度任务：饮食/营养、用药、心理作息",
+          "第 4 天（dayOffset=4）缺少每日必备维度任务：饮食/营养、用药、心理作息",
+          "第 5 天（dayOffset=5）缺少每日必备维度任务：饮食/营养、用药、心理作息",
+          "第 6 天（dayOffset=6）缺少每日必备维度任务：饮食/营养、用药、心理作息"
+        ]
+      },
+      {
+        "trace": "4869a587",
+        "passed": true,
+        "groups": {},
+        "tasks": 38,
+        "run_date": "2026-12-04",
+        "date_source": "audit",
+        "issues": []
+      },
+      {
+        "trace": "4d62a64b",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6,
+          "missing_required_dimensions": 1
+        },
+        "tasks": 4,
+        "run_date": "2026-11-13",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务",
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：心理作息"
+        ]
+      },
+      {
+        "trace": "52353dcc",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6,
+          "missing_required_dimensions": 1
+        },
+        "tasks": 4,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务",
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：用药"
+        ]
+      },
+      {
+        "trace": "561afed1",
+        "passed": false,
+        "groups": {
+          "missing_required_dimensions": 7
+        },
+        "tasks": 14,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养、用药",
+          "第 1 天（dayOffset=1）缺少每日必备维度任务：饮食/营养、用药",
+          "第 2 天（dayOffset=2）缺少每日必备维度任务：饮食/营养、用药",
+          "第 3 天（dayOffset=3）缺少每日必备维度任务：饮食/营养、用药",
+          "第 4 天（dayOffset=4）缺少每日必备维度任务：饮食/营养、用药",
+          "第 5 天（dayOffset=5）缺少每日必备维度任务：饮食/营养、用药",
+          "第 6 天（dayOffset=6）缺少每日必备维度任务：饮食/营养、用药"
+        ]
+      },
+      {
+        "trace": "5d152f2a",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6,
+          "missing_required_dimensions": 1
+        },
+        "tasks": 3,
+        "run_date": "2026-11-23",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务",
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养、用药、监测/体征"
+        ]
+      },
+      {
+        "trace": "5d593f46",
+        "passed": false,
+        "groups": {
+          "task_goal_invalid": 1,
+          "invalid_day_offset": 1
+        },
+        "tasks": 37,
+        "run_date": "2026-12-08",
+        "date_source": "file_mtime",
+        "issues": [
+          "任务 执行术后营养支持饮食计划：少量多餐，每日5-6次，每次进食量控制在半饱，优先选择高蛋白、易消化食物（如蒸蛋、鱼肉、豆腐），避免生冷、辛辣及粗纤维食物，记录每餐进食量及胃部舒适度。 缺少 goalCode，无法追溯到 SMART 目标",
+          "DAILY 任务 执行术后营养支持饮食计划：少量多餐，每日5-6次，每次进食量控制在半饱，优先选择高蛋白、易消化食物（如蒸蛋、鱼肉、豆腐），避免生冷、辛辣及粗纤维食物，记录每餐进食量及胃部舒适度。 的 dayOffset 非法或超出 0..6: None"
+        ]
+      },
+      {
+        "trace": "6bbdc556",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6
+        },
+        "tasks": 6,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务"
+        ]
+      },
+      {
+        "trace": "75e52045",
+        "passed": false,
+        "groups": {
+          "missing_required_dimensions": 7
+        },
+        "tasks": 7,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息",
+          "第 1 天（dayOffset=1）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息",
+          "第 2 天（dayOffset=2）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息",
+          "第 3 天（dayOffset=3）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息",
+          "第 4 天（dayOffset=4）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息",
+          "第 5 天（dayOffset=5）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息",
+          "第 6 天（dayOffset=6）缺少每日必备维度任务：饮食/营养、用药、监测/体征、心理作息"
+        ]
+      },
+      {
+        "trace": "782f0145",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6
+        },
+        "tasks": 7,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务"
+        ]
+      },
+      {
+        "trace": "7ef5c650",
+        "passed": false,
+        "groups": {
+          "missing_required_dimensions": 7
+        },
+        "tasks": 21,
+        "run_date": "2026-11-23",
+        "date_source": "audit",
+        "issues": [
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养、用药",
+          "第 1 天（dayOffset=1）缺少每日必备维度任务：饮食/营养、用药",
+          "第 2 天（dayOffset=2）缺少每日必备维度任务：饮食/营养、用药",
+          "第 3 天（dayOffset=3）缺少每日必备维度任务：饮食/营养、用药",
+          "第 4 天（dayOffset=4）缺少每日必备维度任务：饮食/营养、用药",
+          "第 5 天（dayOffset=5）缺少每日必备维度任务：饮食/营养、用药",
+          "第 6 天（dayOffset=6）缺少每日必备维度任务：饮食/营养、用药"
+        ]
+      },
+      {
+        "trace": "945afc20",
+        "passed": false,
+        "groups": {
+          "task_goal_invalid": 2
+        },
+        "tasks": 5,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "任务 情绪管理与休息 缺少 goalCode，无法追溯到 SMART 目标",
+          "任务 体重监测 缺少 goalCode，无法追溯到 SMART 目标"
+        ]
+      },
+      {
+        "trace": "b053d2ae",
+        "passed": false,
+        "groups": {
+          "task_goal_invalid": 3
+        },
+        "tasks": 5,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "任务 用药依从性核查 缺少 goalCode，无法追溯到 SMART 目标",
+          "任务 情绪自我调节 缺少 goalCode，无法追溯到 SMART 目标",
+          "任务 腹部轻柔按摩 缺少 goalCode，无法追溯到 SMART 目标"
+        ]
+      },
+      {
+        "trace": "b833ee6f",
+        "passed": false,
+        "groups": {
+          "missing_required_dimensions": 7
+        },
+        "tasks": 15,
+        "run_date": "2026-11-18",
+        "date_source": "audit",
+        "issues": [
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：用药",
+          "第 1 天（dayOffset=1）缺少每日必备维度任务：用药、心理作息",
+          "第 2 天（dayOffset=2）缺少每日必备维度任务：用药、心理作息",
+          "第 3 天（dayOffset=3）缺少每日必备维度任务：用药、心理作息",
+          "第 4 天（dayOffset=4）缺少每日必备维度任务：用药、心理作息",
+          "第 5 天（dayOffset=5）缺少每日必备维度任务：用药、心理作息",
+          "第 6 天（dayOffset=6）缺少每日必备维度任务：用药、心理作息"
+        ]
+      },
+      {
+        "trace": "bb0ae31d",
+        "passed": false,
+        "groups": {
+          "event_date_in_past": 1
+        },
+        "tasks": 5,
+        "run_date": "2026-11-23",
+        "date_source": "audit",
+        "issues": [
+          "EVENT 任务 首次术后常规复查 的 scheduledDate 2026-10-07 早于今天 2026-11-23"
+        ]
+      },
+      {
+        "trace": "bfd2823f",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6
+        },
+        "tasks": 6,
+        "run_date": "2026-11-13",
+        "date_source": "file_mtime",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务"
+        ]
+      },
+      {
+        "trace": "c248088b",
+        "passed": false,
+        "groups": {
+          "missing_tasks_for_day": 6,
+          "missing_required_dimensions": 1
+        },
+        "tasks": 5,
+        "run_date": "2026-11-23",
+        "date_source": "audit",
+        "issues": [
+          "第 1 天（dayOffset=1）完全没有 DAILY 任务",
+          "第 2 天（dayOffset=2）完全没有 DAILY 任务",
+          "第 3 天（dayOffset=3）完全没有 DAILY 任务",
+          "第 4 天（dayOffset=4）完全没有 DAILY 任务",
+          "第 5 天（dayOffset=5）完全没有 DAILY 任务",
+          "第 6 天（dayOffset=6）完全没有 DAILY 任务",
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：饮食/营养"
+        ]
+      },
+      {
+        "trace": "e9b100d8",
+        "passed": false,
+        "groups": {
+          "missing_required_dimensions": 7
+        },
+        "tasks": 9,
+        "run_date": "2026-11-23",
+        "date_source": "audit",
+        "issues": [
+          "第 0 天（dayOffset=0）缺少每日必备维度任务：运动、心理作息",
+          "第 1 天（dayOffset=1）缺少每日必备维度任务：运动、饮食/营养、监测/体征、心理作息",
+          "第 2 天（dayOffset=2）缺少每日必备维度任务：饮食/营养、用药、心理作息",
+          "第 3 天（dayOffset=3）缺少每日必备维度任务：运动、饮食/营养、用药",
+          "第 4 天（dayOffset=4）缺少每日必备维度任务：运动、饮食/营养、用药、心理作息",
+          "第 5 天（dayOffset=5）缺少每日必备维度任务：运动、饮食/营养、用药、心理作息",
+          "第 6 天（dayOffset=6）缺少每日必备维度任务：运动、饮食/营养、心理作息"
+        ]
+      },
+      {
+        "trace": "ee36f7ab",
+        "passed": true,
+        "groups": {},
+        "tasks": 35,
+        "run_date": "2026-12-11",
+        "date_source": "file_mtime",
+        "issues": []
+      },
+      {
+        "trace": "fb912446",
+        "passed": false,
+        "groups": {
+          "invalid_day_offset": 1
+        },
+        "tasks": 37,
+        "run_date": "2026-12-14",
+        "date_source": "file_mtime",
+        "issues": [
+          "DAILY 任务 每日监测体温、腹部体征及体重，重点关注感染与出血征象 的 dayOffset 非法或超出 0..6: None"
+        ]
+      }
+    ],
+    "task_run_date_sources": {
+      "audit": 20,
+      "file_mtime": 4
+    },
+    "baseline_profile_consistency": {
+      "BMI.value": {
+        "available_runs": 24,
+        "matched_to_profile": 9,
+        "omitted_after_bmi_validation_failure": 13,
+        "omitted_available": 15,
+        "omitted_without_bmi_failure_record": 2,
+        "plan_nonnull": 9
+      },
+      "BP.diastolic": {},
+      "BP.systolic": {},
+      "GLU_FASTING.value": {},
+      "HBAC1C.value": {}
+    },
+    "disease_merge_risk": {
+      "both_keys_present": 26,
+      "duplicate_items_from_naive_concat": 0,
+      "high_risk_unique_additions": 81,
+      "profiles": 27,
+      "profiles_with_naive_concat_duplicates": 0
+    },
+    "task_goal_references": {
+      "total": 362,
+      "resolved": 356,
+      "missing": 6,
+      "invalid": 0,
+      "resolution_scope": "resolved/missing/invalid 仅按四阶段 goalCode 并集审计，不代表阶段匹配；阶段化结果见 phase_scoped",
+      "phase_scoped": {
+        "resolved": 356,
+        "invalid": 6,
+        "not_evaluated_without_catalog": 0,
+        "resolution_scope": "复用当前 TaskValidationHook 的 phase + goalCode 校验；DAILY 缺省 SHORT_TERM，EVENT 缺 phase 且同码跨阶段重复时判为无法确定"
+      }
+    },
+    "raw_ooh_fact_replay": {
+      "evaluated": false,
+      "reason": "本地导出不含各次运行的原始 OOH 快照，无法验证 code/value/unit/measuredAt 与原始事实的一致性"
+    }
+  },
+  "interpretation_limits": [
+    "仅 3 个非测试患者，且历史产物主要来自其中 1 例，不能代表多病种或总体临床效果",
+    "历史产物来自旧版算法；当前规则回放表示能否被当前门禁拦截，不是当前 LLM 的首轮通过率",
+    "画像内一致性只验证计划与同次结构化画像，不等于与原始 OOH 测量一致",
+    "任务完成、量表提交和计划状态受工作流及时间窗影响，不能直接解释为依从性或疗效",
+    "无临床盲评、无 RAG 人工相关性标注、无跨诊次身份冲突标注，不能估计这些能力的真实灵敏度"
+  ]
+}

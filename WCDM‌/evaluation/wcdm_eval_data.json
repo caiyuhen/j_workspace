@@ -1,0 +1,2921 @@
+{
+  "generated_at": "2026-11-30T02:40:17.640442+00:00",
+  "sql_log": [
+    {
+      "name": "db_identity",
+      "sql": "SELECT current_database() AS db, current_user AS usr, inet_server_addr() AS host, inet_server_port() AS port, now() AS db_now, current_setting('server_version') AS pg_ver",
+      "row_count": 1
+    },
+    {
+      "name": "time_range",
+      "sql": "SELECT 'task' AS tbl, min(created_at) AS min_t, max(created_at) AS max_t FROM task UNION ALL SELECT 'task_completion', min(created_at), max(created_at) FROM task_completion UNION ALL SELECT 'scale_submission', min(created_at), max(created_at) FROM scale_submission UNION ALL SELECT 'health_plan', min(created_at), max(created_at) FROM health_plan UNION ALL SELECT 'audit_log', min(created_at), max(created_at) FROM audit_log UNION ALL SELECT 'message', min(created_at), max(created_at) FROM message",
+      "row_count": 6
+    },
+    {
+      "name": "task_overview",
+      "sql": "SELECT count(*) AS total, count(*) FILTER (WHERE status='DONE') AS done, count(*) FILTER (WHERE status='PENDING') AS pending, count(*) FILTER (WHERE is_must) AS must_cnt, count(*) FILTER (WHERE frequency LIKE %s OR frequency LIKE %s) AS daily_cnt, count(*) FILTER (WHERE due_at IS NULL) AS null_due FROM task",
+      "row_count": 1
+    },
+    {
+      "name": "task_by_patient",
+      "sql": "SELECT p.id AS patient_id, p.name, count(t.*) AS tasks, count(t.*) FILTER (WHERE t.status='DONE') AS done, count(DISTINCT tc.id) AS completions FROM patient p LEFT JOIN task t ON t.patient_id=p.id LEFT JOIN task_completion tc ON tc.task_id=t.id GROUP BY p.id, p.name ORDER BY p.id",
+      "row_count": 4
+    },
+    {
+      "name": "completion_checkin_dates",
+      "sql": "SELECT tc.id, tc.task_id, tc.patient_id, tc.completed_at, tc.feedback->>'checkin_date' AS checkin_date, tc.feedback->>'source' AS source, CASE WHEN tc.feedback ? 'inherited_from_task' THEN true ELSE false END AS inherited FROM task_completion tc ORDER BY tc.id",
+      "row_count": 19
+    },
+    {
+      "name": "completion_anomaly",
+      "sql": "SELECT count(*) FILTER (WHERE completed_at IS NULL) AS null_completed_at, count(*) FILTER (WHERE feedback IS NULL) AS null_feedback, count(*) FILTER (WHERE feedback->>'checkin_date' IS NULL) AS null_checkin_date, count(*) FILTER (WHERE tc.task_id NOT IN (SELECT id FROM task)) AS orphan_task_fk FROM task_completion tc",
+      "row_count": 1
+    },
+    {
+      "name": "task_no_completion",
+      "sql": "SELECT t.id, t.patient_id, t.category, left(t.title,30) AS title, t.status, t.period_key FROM task t WHERE NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id=t.id) ORDER BY t.patient_id, t.id",
+      "row_count": 113
+    },
+    {
+      "name": "daily_checkin_by_date",
+      "sql": "SELECT feedback->>'checkin_date' AS d, count(*) AS cnt, count(DISTINCT task_id) AS tasks, count(DISTINCT patient_id) AS patients FROM task_completion WHERE feedback->>'checkin_date' IS NOT NULL GROUP BY 1 ORDER BY 1",
+      "row_count": 7
+    },
+    {
+      "name": "scale_definition_cnt",
+      "sql": "SELECT count(*) AS cnt, count(*) FILTER (WHERE is_active) AS active FROM scale_definition",
+      "row_count": 1
+    },
+    {
+      "name": "scale_binding_status",
+      "sql": "SELECT status, count(*) AS cnt FROM scale_binding GROUP BY status ORDER BY cnt DESC",
+      "row_count": 2
+    },
+    {
+      "name": "scale_binding_by_code",
+      "sql": "SELECT scale_code, scale_name, count(*) AS bindings, count(*) FILTER (WHERE status='DONE') AS done, count(*) FILTER (WHERE status='PENDING') AS pending FROM scale_binding GROUP BY scale_code, scale_name ORDER BY bindings DESC",
+      "row_count": 21
+    },
+    {
+      "name": "scale_submission_detail",
+      "sql": "SELECT ss.id, ss.binding_id, ss.task_id, ss.patient_id, ss.scale_id, ss.status, ss.total_score, ss.level, ss.submitted_at, ss.created_at FROM scale_submission ss ORDER BY ss.id",
+      "row_count": 4
+    },
+    {
+      "name": "scale_binding_no_submission",
+      "sql": "SELECT sb.id, sb.patient_id, sb.scale_code, sb.scale_name, sb.status, sb.period_key FROM scale_binding sb WHERE NOT EXISTS (SELECT 1 FROM scale_submission ss WHERE ss.binding_id=sb.id) ORDER BY sb.patient_id, sb.id",
+      "row_count": 32
+    },
+    {
+      "name": "scale_submission_anomaly",
+      "sql": "SELECT count(*) FILTER (WHERE submitted_at IS NULL) AS null_submitted, count(*) FILTER (WHERE total_score IS NULL) AS null_score, count(*) FILTER (WHERE level IS NULL) AS null_level FROM scale_submission",
+      "row_count": 1
+    },
+    {
+      "name": "plan_status",
+      "sql": "SELECT status, confirmation, source, count(*) AS cnt FROM health_plan GROUP BY 1,2,3 ORDER BY cnt DESC",
+      "row_count": 4
+    },
+    {
+      "name": "plan_by_patient",
+      "sql": "SELECT patient_id, count(*) AS plans, min(created_at) AS first_plan, max(created_at) AS last_plan, count(*) FILTER (WHERE confirmation='CONFIRMED') AS confirmed, count(*) FILTER (WHERE valid_from IS NULL) AS null_valid_from FROM health_plan GROUP BY patient_id ORDER BY patient_id",
+      "row_count": 4
+    },
+    {
+      "name": "plan_child_counts",
+      "sql": "SELECT hp.id AS plan_id, hp.patient_id, hp.status, (SELECT count(*) FROM plan_goal g WHERE g.plan_id=hp.id) AS goals, (SELECT count(*) FROM plan_goal_target gt JOIN plan_goal g ON g.id=gt.goal_id WHERE g.plan_id=hp.id) AS targets, (SELECT count(*) FROM plan_baseline_metric b WHERE b.plan_id=hp.id) AS baselines, (SELECT count(*) FROM plan_diagnosis d WHERE d.plan_id=hp.id) AS diagnoses, (SELECT count(*) FROM plan_exercise e WHERE e.plan_id=hp.id) AS exercises, (SELECT count(*) FROM plan_nutrition_rule n WHERE n.plan_id=hp.id) AS nutrition, (SELECT count(*) FROM plan_lifestyle l WHERE l.plan_id=hp.id) AS lifestyle, (SELECT count(*) FROM plan_predictive_intervention pi WHERE pi.plan_id=hp.id) AS interventions, (SELECT count(*) FROM plan_revision r WHERE r.plan_id=hp.id) AS revisions FROM health_plan hp ORDER BY hp.id",
+      "row_count": 31
+    },
+    {
+      "name": "baseline_metric_missing",
+      "sql": "SELECT count(*) AS total, count(*) FILTER (WHERE value IS NULL) AS null_value, count(*) FILTER (WHERE status IS NULL) AS null_status, count(*) FILTER (WHERE status=%s) AS unmeasured FROM plan_baseline_metric",
+      "row_count": 1
+    },
+    {
+      "name": "goal_target_missing",
+      "sql": "SELECT count(*) AS total, count(*) FILTER (WHERE value IS NULL) AS null_value, count(*) FILTER (WHERE operator IS NULL) AS null_operator FROM plan_goal_target",
+      "row_count": 1
+    },
+    {
+      "name": "plan_revision_detail",
+      "sql": "SELECT id, plan_id, doctor_name, revision_no, status, published_at FROM plan_revision ORDER BY id",
+      "row_count": 1
+    },
+    {
+      "name": "fk_orphan_check",
+      "sql": "SELECT 'task->health_plan' AS ref, count(*) AS orphan FROM task t WHERE NOT EXISTS (SELECT 1 FROM health_plan h WHERE h.id=t.plan_id) UNION ALL SELECT 'task_completion->task', count(*) FROM task_completion c WHERE NOT EXISTS (SELECT 1 FROM task t WHERE t.id=c.task_id) UNION ALL SELECT 'task_completion->patient', count(*) FROM task_completion c WHERE NOT EXISTS (SELECT 1 FROM patient p WHERE p.id=c.patient_id) UNION ALL SELECT 'scale_binding->task', count(*) FROM scale_binding b WHERE NOT EXISTS (SELECT 1 FROM task t WHERE t.id=b.task_id) UNION ALL SELECT 'scale_submission->binding', count(*) FROM scale_submission s WHERE NOT EXISTS (SELECT 1 FROM scale_binding b WHERE b.id=s.binding_id) UNION ALL SELECT 'plan_goal->health_plan', count(*) FROM plan_goal g WHERE NOT EXISTS (SELECT 1 FROM health_plan h WHERE h.id=g.plan_id) UNION ALL SELECT 'message->conversation', count(*) FROM message m WHERE NOT EXISTS (SELECT 1 FROM conversation c WHERE c.id=m.conversation_id) UNION ALL SELECT 'conversation->patient', count(*) FROM conversation c WHERE NOT EXISTS (SELECT 1 FROM patient p WHERE p.id=c.patient_id)",
+      "row_count": 8
+    },
+    {
+      "name": "patient_completeness",
+      "sql": "SELECT id, ooh_patient_id, (name IS NULL) AS name_null, (phone IS NULL) AS phone_null, (open_id IS NULL) AS openid_null, (diseases IS NULL) AS diseases_null FROM patient ORDER BY id",
+      "row_count": 4
+    },
+    {
+      "name": "audit_overview",
+      "sql": "SELECT hook, action, count(*) AS cnt, min(created_at) AS first_at, max(created_at) AS last_at FROM audit_log GROUP BY hook, action ORDER BY cnt DESC",
+      "row_count": 18
+    },
+    {
+      "name": "audit_trace_gap",
+      "sql": "SELECT count(*) AS total, count(*) FILTER (WHERE trace_id IS NULL) AS null_trace, count(*) FILTER (WHERE patient_id IS NULL) AS null_patient, count(DISTINCT trace_id) AS distinct_trace FROM audit_log",
+      "row_count": 1
+    },
+    {
+      "name": "message_role_dist",
+      "sql": "SELECT role, count(*) AS cnt, count(*) FILTER (WHERE content IS NULL) AS null_content, count(*) FILTER (WHERE tool_calls IS NOT NULL) AS with_tool_calls FROM message GROUP BY role ORDER BY cnt DESC",
+      "row_count": 2
+    },
+    {
+      "name": "table_rowcounts",
+      "sql": "SELECT relname AS table_name, n_live_tup AS approx_rows FROM pg_stat_user_tables ORDER BY relname",
+      "row_count": 25
+    },
+    {
+      "name": "exact_count__alembic_version",
+      "sql": "SELECT count(*) AS exact_rows FROM alembic_version",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__assessment",
+      "sql": "SELECT count(*) AS exact_rows FROM assessment",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__attachment",
+      "sql": "SELECT count(*) AS exact_rows FROM attachment",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__audit_log",
+      "sql": "SELECT count(*) AS exact_rows FROM audit_log",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__conversation",
+      "sql": "SELECT count(*) AS exact_rows FROM conversation",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__doctor",
+      "sql": "SELECT count(*) AS exact_rows FROM doctor",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__health_plan",
+      "sql": "SELECT count(*) AS exact_rows FROM health_plan",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__message",
+      "sql": "SELECT count(*) AS exact_rows FROM message",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__patient",
+      "sql": "SELECT count(*) AS exact_rows FROM patient",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_baseline_metric",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_baseline_metric",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_diagnosis",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_diagnosis",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_doctor",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_doctor",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_exercise",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_exercise",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_goal",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_goal",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_goal_target",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_goal_target",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_lifestyle",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_lifestyle",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_nutrition_rule",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_nutrition_rule",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_predictive_intervention",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_predictive_intervention",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__plan_revision",
+      "sql": "SELECT count(*) AS exact_rows FROM plan_revision",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__prompt_template",
+      "sql": "SELECT count(*) AS exact_rows FROM prompt_template",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__scale_binding",
+      "sql": "SELECT count(*) AS exact_rows FROM scale_binding",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__scale_definition",
+      "sql": "SELECT count(*) AS exact_rows FROM scale_definition",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__scale_submission",
+      "sql": "SELECT count(*) AS exact_rows FROM scale_submission",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__task",
+      "sql": "SELECT count(*) AS exact_rows FROM task",
+      "row_count": 1
+    },
+    {
+      "name": "exact_count__task_completion",
+      "sql": "SELECT count(*) AS exact_rows FROM task_completion",
+      "row_count": 1
+    }
+  ],
+  "results": {
+    "db_identity": [
+      {
+        "db": "wcdm",
+        "usr": "postgres",
+        "host": "172.22.0.6",
+        "port": 5432,
+        "db_now": "2026-11-30T10:40:17.593468+08:00",
+        "pg_ver": "15.19"
+      }
+    ],
+    "time_range": [
+      {
+        "tbl": "task",
+        "min_t": "2026-11-13T14:31:06.828716+08:00",
+        "max_t": "2026-11-25T18:42:10.115848+08:00"
+      },
+      {
+        "tbl": "task_completion",
+        "min_t": "2026-11-25T10:22:43.505709+08:00",
+        "max_t": "2026-11-26T16:52:23.652570+08:00"
+      },
+      {
+        "tbl": "scale_submission",
+        "min_t": "2026-11-24T14:24:29.057110+08:00",
+        "max_t": "2026-11-26T16:52:35.952104+08:00"
+      },
+      {
+        "tbl": "health_plan",
+        "min_t": "2026-11-10T16:31:45.531941+08:00",
+        "max_t": "2026-11-25T18:42:09.454735+08:00"
+      },
+      {
+        "tbl": "audit_log",
+        "min_t": "2026-11-13T14:44:58.236213+08:00",
+        "max_t": "2026-11-30T10:16:14.899324+08:00"
+      },
+      {
+        "tbl": "message",
+        "min_t": "2026-11-11T16:31:05.766865+08:00",
+        "max_t": "2026-11-30T10:23:14.742690+08:00"
+      }
+    ],
+    "task_overview": [
+      {
+        "total": 123,
+        "done": 17,
+        "pending": 106,
+        "must_cnt": 102,
+        "daily_cnt": 78,
+        "null_due": 37
+      }
+    ],
+    "task_by_patient": [
+      {
+        "patient_id": 1,
+        "name": "测试患者80005489",
+        "tasks": 5,
+        "done": 0,
+        "completions": 0
+      },
+      {
+        "patient_id": 2,
+        "name": "全新验证患者",
+        "tasks": 4,
+        "done": 0,
+        "completions": 0
+      },
+      {
+        "patient_id": 3,
+        "name": "菲菲",
+        "tasks": 116,
+        "done": 17,
+        "completions": 12
+      },
+      {
+        "patient_id": 383,
+        "name": "调试患者",
+        "tasks": 7,
+        "done": 0,
+        "completions": 7
+      }
+    ],
+    "completion_checkin_dates": [
+      {
+        "id": 33,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.514285+08:00",
+        "checkin_date": "2026-11-23",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 34,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.514345+08:00",
+        "checkin_date": "2026-11-24",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 35,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.514372+08:00",
+        "checkin_date": "2026-11-26",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 36,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.514392+08:00",
+        "checkin_date": "2026-11-27",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 37,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.514412+08:00",
+        "checkin_date": "2026-11-28",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 38,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.514431+08:00",
+        "checkin_date": "2026-11-29",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 39,
+        "task_id": 816,
+        "patient_id": 383,
+        "completed_at": "2026-11-25T10:22:43.528508+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 81,
+        "task_id": 91,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T14:29:12.525083+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 134,
+        "task_id": 93,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T15:02:14.839137+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 213,
+        "task_id": 94,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T15:25:16.003753+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 214,
+        "task_id": 92,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T15:25:27.056329+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 272,
+        "task_id": 1428,
+        "patient_id": 3,
+        "completed_at": "2026-11-26T15:42:09.199885+08:00",
+        "checkin_date": "2026-11-26",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 273,
+        "task_id": 1425,
+        "patient_id": 3,
+        "completed_at": "2026-11-26T15:42:12.082638+08:00",
+        "checkin_date": "2026-11-26",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 392,
+        "task_id": 1425,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T14:29:12.525083+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": true
+      },
+      {
+        "id": 393,
+        "task_id": 1426,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T15:25:27.056329+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": true
+      },
+      {
+        "id": 394,
+        "task_id": 1427,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T15:02:14.839137+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": true
+      },
+      {
+        "id": 395,
+        "task_id": 1428,
+        "patient_id": 3,
+        "completed_at": "2026-11-25T15:25:16.003753+08:00",
+        "checkin_date": "2026-11-25",
+        "source": null,
+        "inherited": true
+      },
+      {
+        "id": 396,
+        "task_id": 1426,
+        "patient_id": 3,
+        "completed_at": "2026-11-26T16:52:18.637281+08:00",
+        "checkin_date": "2026-11-26",
+        "source": null,
+        "inherited": false
+      },
+      {
+        "id": 397,
+        "task_id": 1424,
+        "patient_id": 3,
+        "completed_at": "2026-11-26T16:52:23.656583+08:00",
+        "checkin_date": "2026-11-26",
+        "source": null,
+        "inherited": false
+      }
+    ],
+    "completion_anomaly": [
+      {
+        "null_completed_at": 0,
+        "null_feedback": 0,
+        "null_checkin_date": 0,
+        "orphan_task_fk": 0
+      }
+    ],
+    "task_no_completion": [
+      {
+        "id": 95,
+        "patient_id": 1,
+        "category": "运动",
+        "title": "术后/慢病康复期室内慢走训练",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 96,
+        "patient_id": 1,
+        "category": "监测",
+        "title": "每日体征监测：血糖与血压",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 97,
+        "patient_id": 1,
+        "category": "心理作息",
+        "title": "心理作息：焦虑抑郁情绪管理与睡眠优化",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 268,
+        "patient_id": 1,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 521,
+        "patient_id": 1,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（每日体征监测：血糖与血压）",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 98,
+        "patient_id": 2,
+        "category": "运动",
+        "title": "术后/慢病康复期室内慢走训练",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 99,
+        "patient_id": 2,
+        "category": "营养",
+        "title": "低盐饮食执行：每日食盐摄入量控制在 5g 以内，避免腌制食品",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 100,
+        "patient_id": 2,
+        "category": "监测",
+        "title": "每日血压监测",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 520,
+        "patient_id": 2,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（每日血压监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 1,
+        "patient_id": 3,
+        "category": "营养",
+        "title": "流质/半流质饮食与营养补充",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 2,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "按时服用抑酸及护胃药物",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 3,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "升白/升血小板药物监测与服用",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 4,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "完成焦虑抑郁量表自评",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 5,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走与腹部按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 6,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "记录不良反应与体征",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 7,
+        "patient_id": 3,
+        "category": "营养",
+        "title": "高蛋白易消化饮食执行",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 8,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走活动",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 9,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "体温及腹部体征监测",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 10,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "抑酸药及胃黏膜保护剂服用",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 11,
+        "patient_id": 3,
+        "category": "护理",
+        "title": "腹部轻柔按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 12,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "按时服用抑酸药及胃黏膜保护剂",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 13,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "记录营养支持药物服用情况",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 14,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走锻炼",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 15,
+        "patient_id": 3,
+        "category": "护理",
+        "title": "腹部轻柔按摩",
+        "status": "DONE",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 16,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "术后室内慢走",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 23,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "体温及感染迹象监测",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 30,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "每日室内慢走",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 31,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "完成心理量表初筛",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 32,
+        "patient_id": 3,
+        "category": "营养",
+        "title": "流质饮食适配与体重监测",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 33,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "每日体温监测",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 34,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "出血倾向自查",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 35,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "防跌倒措施执行",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 36,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "腹部轻柔按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 37,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走活动",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 38,
+        "patient_id": 3,
+        "category": "营养",
+        "title": "每日记录富含铁食物摄入",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 39,
+        "patient_id": 3,
+        "category": "营养",
+        "title": "监测体重变化",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 40,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走锻炼",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 41,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "情绪自我调节",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 42,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "每日体温及腹部体征监测",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 43,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走活动",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 44,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "规范服用术后基础药物",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 45,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "腹部轻柔按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 46,
+        "patient_id": 3,
+        "category": "随访",
+        "title": "预约并完成术后首次复查",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 47,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "情绪状态自我觉察与记录",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 48,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "每日室内慢走",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 49,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "按时服用药物",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 50,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "监测体温和腹部体征",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 51,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "情绪管理与休息",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 52,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "体重监测",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 53,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走活动",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 54,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "每日室内慢走活动",
+        "status": "DONE",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 55,
+        "patient_id": 3,
+        "category": "营养",
+        "title": "体重监测与饮食调整",
+        "status": "DONE",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 56,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "用药依从性核查",
+        "status": "DONE",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 57,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "情绪自我调节",
+        "status": "DONE",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 58,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "腹部轻柔按摩",
+        "status": "DONE",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 59,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "化疗/辅助治疗用药执行与记录",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 60,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "体温及腹部体征监测",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 61,
+        "patient_id": 3,
+        "category": "康复",
+        "title": "腹部轻柔按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 62,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走活动",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 63,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "情绪自我觉察与记录",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 64,
+        "patient_id": 3,
+        "category": "康复护理",
+        "title": "腹部轻柔按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 65,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 66,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "完成HADS及EORTC量表评分",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 67,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "每日室内慢走",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 68,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "完成心理量表自测",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 69,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "监测体重及腹围",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 70,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内慢走锻炼",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 71,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "腹部轻柔按摩",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 72,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "症状监测（出血及发热）",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 73,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "规律服药核对",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 74,
+        "patient_id": 3,
+        "category": "随访",
+        "title": "门诊复诊（术后1月）",
+        "status": "PENDING",
+        "period_key": "2026-12-23"
+      },
+      {
+        "id": 75,
+        "patient_id": 3,
+        "category": "用药",
+        "title": "胃癌术后规范服药",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 76,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "室内适度活动",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 77,
+        "patient_id": 3,
+        "category": "监测",
+        "title": "体重监测",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 78,
+        "patient_id": 3,
+        "category": "心理作息",
+        "title": "情绪自我觉察",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 79,
+        "patient_id": 3,
+        "category": "随访",
+        "title": "首次术后常规复查",
+        "status": "PENDING",
+        "period_key": "2026-12-23"
+      },
+      {
+        "id": 87,
+        "patient_id": 3,
+        "category": "随访",
+        "title": "首次术后常规复查",
+        "status": "PENDING",
+        "period_key": "2026-12-23"
+      },
+      {
+        "id": 88,
+        "patient_id": 3,
+        "category": "随访",
+        "title": "年度全面复查",
+        "status": "PENDING",
+        "period_key": "2027-11-23"
+      },
+      {
+        "id": 90,
+        "patient_id": 3,
+        "category": "运动",
+        "title": "术后康复期室内慢走",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 236,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 238,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 240,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 247,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 249,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 251,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 254,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 255,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 258,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 263,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 270,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 271,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 280,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 281,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 285,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 504,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（体温及腹部体征监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 505,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（记录不良反应与体征）",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 506,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（体温及感染迹象监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 507,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（每日体温监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 508,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（出血倾向自查）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 509,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（防跌倒措施执行）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 510,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（每日体温及腹部体征监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 511,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（腹部轻柔按摩）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 512,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（监测体温和腹部体征）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 513,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（体重监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 514,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（体温及腹部体征监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 515,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（用药依从性核查）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 516,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（监测体重及腹围）",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 517,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（症状监测（出血及发热））",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 518,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（体重监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 519,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（每日体征与体重监测）",
+        "status": "DONE",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 1429,
+        "patient_id": 3,
+        "category": "随访",
+        "title": "T36",
+        "status": "PENDING",
+        "period_key": "2027-11-25"
+      },
+      {
+        "id": 1430,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "监测记录：监测记录表（每日体征监测与记录）",
+        "status": "PENDING",
+        "period_key": "2026-11-25..2026-12-01"
+      },
+      {
+        "id": 1431,
+        "patient_id": 3,
+        "category": "量表填写",
+        "title": "量表填写：医院焦虑抑郁量表（HADS 简版）",
+        "status": "DONE",
+        "period_key": "2026-11-25..2026-12-01"
+      }
+    ],
+    "daily_checkin_by_date": [
+      {
+        "d": "2026-11-23",
+        "cnt": 1,
+        "tasks": 1,
+        "patients": 1
+      },
+      {
+        "d": "2026-11-24",
+        "cnt": 1,
+        "tasks": 1,
+        "patients": 1
+      },
+      {
+        "d": "2026-11-25",
+        "cnt": 9,
+        "tasks": 9,
+        "patients": 2
+      },
+      {
+        "d": "2026-11-26",
+        "cnt": 5,
+        "tasks": 5,
+        "patients": 2
+      },
+      {
+        "d": "2026-11-27",
+        "cnt": 1,
+        "tasks": 1,
+        "patients": 1
+      },
+      {
+        "d": "2026-11-28",
+        "cnt": 1,
+        "tasks": 1,
+        "patients": 1
+      },
+      {
+        "d": "2026-11-29",
+        "cnt": 1,
+        "tasks": 1,
+        "patients": 1
+      }
+    ],
+    "scale_definition_cnt": [
+      {
+        "cnt": 22,
+        "active": 22
+      }
+    ],
+    "scale_binding_status": [
+      {
+        "status": "PENDING",
+        "cnt": 34
+      },
+      {
+        "status": "DONE",
+        "cnt": 2
+      }
+    ],
+    "scale_binding_by_code": [
+      {
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "bindings": 13,
+        "done": 1,
+        "pending": 12
+      },
+      {
+        "scale_code": "SYMPTOM",
+        "scale_name": "常见症状自评量表",
+        "bindings": 4,
+        "done": 0,
+        "pending": 4
+      },
+      {
+        "scale_code": "MON-T42",
+        "scale_name": "监测记录表（每日体温及腹部体征监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T1427",
+        "scale_name": "监测记录表（每日体征监测与记录）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T35",
+        "scale_name": "监测记录表（防跌倒措施执行）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T34",
+        "scale_name": "监测记录表（出血倾向自查）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T72",
+        "scale_name": "监测记录表（症状监测（出血及发热））",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T77",
+        "scale_name": "监测记录表（体重监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T50",
+        "scale_name": "监测记录表（监测体温和腹部体征）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T60",
+        "scale_name": "监测记录表（体温及腹部体征监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T23",
+        "scale_name": "监测记录表（体温及感染迹象监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T69",
+        "scale_name": "监测记录表（监测体重及腹围）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T9",
+        "scale_name": "监测记录表（体温及腹部体征监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T100",
+        "scale_name": "监测记录表（每日血压监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T6",
+        "scale_name": "监测记录表（记录不良反应与体征）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T33",
+        "scale_name": "监测记录表（每日体温监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T96",
+        "scale_name": "监测记录表（每日体征监测：血糖与血压）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T45",
+        "scale_name": "监测记录表（腹部轻柔按摩）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T93",
+        "scale_name": "监测记录表（每日体征与体重监测）",
+        "bindings": 1,
+        "done": 1,
+        "pending": 0
+      },
+      {
+        "scale_code": "MON-T52",
+        "scale_name": "监测记录表（体重监测）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      },
+      {
+        "scale_code": "MON-T56",
+        "scale_name": "监测记录表（用药依从性核查）",
+        "bindings": 1,
+        "done": 0,
+        "pending": 1
+      }
+    ],
+    "scale_submission_detail": [
+      {
+        "id": 49,
+        "binding_id": 69,
+        "task_id": 94,
+        "patient_id": 3,
+        "scale_id": 1,
+        "status": "DRAFT",
+        "total_score": null,
+        "level": null,
+        "submitted_at": null,
+        "created_at": "2026-11-24T14:24:29.057110+08:00"
+      },
+      {
+        "id": 167,
+        "binding_id": 246,
+        "task_id": 93,
+        "patient_id": 3,
+        "scale_id": 33,
+        "status": "SUBMITTED",
+        "total_score": null,
+        "level": "已记录",
+        "submitted_at": "2026-11-25T10:29:24.939511+08:00",
+        "created_at": "2026-11-25T10:29:05.956611+08:00"
+      },
+      {
+        "id": 267,
+        "binding_id": 559,
+        "task_id": 1427,
+        "patient_id": 3,
+        "scale_id": 230,
+        "status": "DRAFT",
+        "total_score": null,
+        "level": null,
+        "submitted_at": null,
+        "created_at": "2026-11-26T16:52:05.620823+08:00"
+      },
+      {
+        "id": 268,
+        "binding_id": 560,
+        "task_id": 1428,
+        "patient_id": 3,
+        "scale_id": 1,
+        "status": "SUBMITTED",
+        "total_score": 0.0,
+        "level": "情绪状态正常",
+        "submitted_at": "2026-11-26T16:52:49.451319+08:00",
+        "created_at": "2026-11-26T16:52:35.952104+08:00"
+      }
+    ],
+    "scale_binding_no_submission": [
+      {
+        "id": 28,
+        "patient_id": 1,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 248,
+        "patient_id": 1,
+        "scale_code": "MON-T96",
+        "scale_name": "监测记录表（每日体征监测：血糖与血压）",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 247,
+        "patient_id": 2,
+        "scale_code": "MON-T100",
+        "scale_name": "监测记录表（每日血压监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-24..2026-11-30"
+      },
+      {
+        "id": 31,
+        "patient_id": 3,
+        "scale_code": "SYMPTOM",
+        "scale_name": "常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 32,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 36,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 37,
+        "patient_id": 3,
+        "scale_code": "SYMPTOM",
+        "scale_name": "常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 42,
+        "patient_id": 3,
+        "scale_code": "SYMPTOM",
+        "scale_name": "常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 44,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 48,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 51,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 53,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 55,
+        "patient_id": 3,
+        "scale_code": "SYMPTOM",
+        "scale_name": "常见症状自评量表",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 59,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 60,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 62,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 68,
+        "patient_id": 3,
+        "scale_code": "HADS",
+        "scale_name": "医院焦虑抑郁量表（HADS 简版）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 231,
+        "patient_id": 3,
+        "scale_code": "MON-T9",
+        "scale_name": "监测记录表（体温及腹部体征监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 232,
+        "patient_id": 3,
+        "scale_code": "MON-T6",
+        "scale_name": "监测记录表（记录不良反应与体征）",
+        "status": "PENDING",
+        "period_key": "2026-11-13"
+      },
+      {
+        "id": 233,
+        "patient_id": 3,
+        "scale_code": "MON-T23",
+        "scale_name": "监测记录表（体温及感染迹象监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18..2026-11-24"
+      },
+      {
+        "id": 234,
+        "patient_id": 3,
+        "scale_code": "MON-T33",
+        "scale_name": "监测记录表（每日体温监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 235,
+        "patient_id": 3,
+        "scale_code": "MON-T34",
+        "scale_name": "监测记录表（出血倾向自查）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 236,
+        "patient_id": 3,
+        "scale_code": "MON-T35",
+        "scale_name": "监测记录表（防跌倒措施执行）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 237,
+        "patient_id": 3,
+        "scale_code": "MON-T42",
+        "scale_name": "监测记录表（每日体温及腹部体征监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 238,
+        "patient_id": 3,
+        "scale_code": "MON-T45",
+        "scale_name": "监测记录表（腹部轻柔按摩）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 239,
+        "patient_id": 3,
+        "scale_code": "MON-T50",
+        "scale_name": "监测记录表（监测体温和腹部体征）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 240,
+        "patient_id": 3,
+        "scale_code": "MON-T52",
+        "scale_name": "监测记录表（体重监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 241,
+        "patient_id": 3,
+        "scale_code": "MON-T60",
+        "scale_name": "监测记录表（体温及腹部体征监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      },
+      {
+        "id": 242,
+        "patient_id": 3,
+        "scale_code": "MON-T56",
+        "scale_name": "监测记录表（用药依从性核查）",
+        "status": "PENDING",
+        "period_key": "2026-11-18"
+      },
+      {
+        "id": 243,
+        "patient_id": 3,
+        "scale_code": "MON-T69",
+        "scale_name": "监测记录表（监测体重及腹围）",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 244,
+        "patient_id": 3,
+        "scale_code": "MON-T72",
+        "scale_name": "监测记录表（症状监测（出血及发热））",
+        "status": "PENDING",
+        "period_key": "2026-11-23..2026-11-29"
+      },
+      {
+        "id": 245,
+        "patient_id": 3,
+        "scale_code": "MON-T77",
+        "scale_name": "监测记录表（体重监测）",
+        "status": "PENDING",
+        "period_key": "2026-11-23"
+      }
+    ],
+    "scale_submission_anomaly": [
+      {
+        "null_submitted": 2,
+        "null_score": 3,
+        "null_level": 2
+      }
+    ],
+    "plan_status": [
+      {
+        "status": "DRAFT",
+        "confirmation": "PENDING",
+        "source": "agent",
+        "cnt": 22
+      },
+      {
+        "status": "ARCHIVED",
+        "confirmation": "REJECTED",
+        "source": "agent",
+        "cnt": 7
+      },
+      {
+        "status": "ACTIVE",
+        "confirmation": "CONFIRMED",
+        "source": "agent",
+        "cnt": 1
+      },
+      {
+        "status": "ACTIVE",
+        "confirmation": "CONFIRMED",
+        "source": "AI_AGENT",
+        "cnt": 1
+      }
+    ],
+    "plan_by_patient": [
+      {
+        "patient_id": 1,
+        "plans": 8,
+        "first_plan": "2026-11-10T16:31:45.531941+08:00",
+        "last_plan": "2026-11-12T12:15:22.364690+08:00",
+        "confirmed": 0,
+        "null_valid_from": 0
+      },
+      {
+        "patient_id": 2,
+        "plans": 4,
+        "first_plan": "2026-11-10T16:35:53.069863+08:00",
+        "last_plan": "2026-11-10T17:55:59.829324+08:00",
+        "confirmed": 0,
+        "null_valid_from": 0
+      },
+      {
+        "patient_id": 3,
+        "plans": 18,
+        "first_plan": "2026-11-13T14:31:05.441519+08:00",
+        "last_plan": "2026-11-25T18:42:09.454735+08:00",
+        "confirmed": 1,
+        "null_valid_from": 0
+      },
+      {
+        "patient_id": 383,
+        "plans": 1,
+        "first_plan": "2026-11-25T10:22:43.505709+08:00",
+        "last_plan": "2026-11-25T10:22:43.505709+08:00",
+        "confirmed": 1,
+        "null_valid_from": 1
+      }
+    ],
+    "plan_child_counts": [
+      {
+        "plan_id": 1,
+        "patient_id": 1,
+        "status": "DRAFT",
+        "goals": 4,
+        "targets": 4,
+        "baselines": 1,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 2,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 2,
+        "patient_id": 2,
+        "status": "ARCHIVED",
+        "goals": 4,
+        "targets": 6,
+        "baselines": 2,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 3,
+        "patient_id": 1,
+        "status": "DRAFT",
+        "goals": 6,
+        "targets": 5,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 2,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 4,
+        "patient_id": 2,
+        "status": "ARCHIVED",
+        "goals": 4,
+        "targets": 7,
+        "baselines": 3,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 3,
+        "interventions": 1,
+        "revisions": 0
+      },
+      {
+        "plan_id": 5,
+        "patient_id": 2,
+        "status": "DRAFT",
+        "goals": 4,
+        "targets": 2,
+        "baselines": 3,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 2,
+        "interventions": 1,
+        "revisions": 0
+      },
+      {
+        "plan_id": 6,
+        "patient_id": 2,
+        "status": "DRAFT",
+        "goals": 4,
+        "targets": 6,
+        "baselines": 3,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 2,
+        "interventions": 1,
+        "revisions": 0
+      },
+      {
+        "plan_id": 7,
+        "patient_id": 1,
+        "status": "ARCHIVED",
+        "goals": 4,
+        "targets": 5,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 2,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 9,
+        "patient_id": 1,
+        "status": "ARCHIVED",
+        "goals": 5,
+        "targets": 5,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 1,
+        "lifestyle": 2,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 10,
+        "patient_id": 1,
+        "status": "ARCHIVED",
+        "goals": 4,
+        "targets": 3,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 1,
+        "lifestyle": 2,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 11,
+        "patient_id": 1,
+        "status": "ARCHIVED",
+        "goals": 5,
+        "targets": 4,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 1,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 12,
+        "patient_id": 1,
+        "status": "ARCHIVED",
+        "goals": 5,
+        "targets": 4,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 1,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 13,
+        "patient_id": 1,
+        "status": "DRAFT",
+        "goals": 5,
+        "targets": 5,
+        "baselines": 4,
+        "diagnoses": 2,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 14,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 4,
+        "targets": 4,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 15,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 3,
+        "targets": 3,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 16,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 12,
+        "targets": 15,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 17,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 8,
+        "targets": 8,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 4,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 18,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 12,
+        "targets": 12,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 3,
+        "revisions": 0
+      },
+      {
+        "plan_id": 20,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 8,
+        "targets": 10,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 21,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 8,
+        "targets": 8,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 4,
+        "lifestyle": 4,
+        "interventions": 3,
+        "revisions": 0
+      },
+      {
+        "plan_id": 22,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 9,
+        "targets": 9,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 4,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 23,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 12,
+        "targets": 12,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 2,
+        "lifestyle": 4,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 24,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 8,
+        "targets": 8,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 4,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 25,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 8,
+        "targets": 8,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 4,
+        "interventions": 3,
+        "revisions": 0
+      },
+      {
+        "plan_id": 26,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 9,
+        "targets": 9,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 27,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 9,
+        "targets": 9,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 3,
+        "revisions": 0
+      },
+      {
+        "plan_id": 28,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 9,
+        "targets": 9,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 29,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 9,
+        "targets": 11,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 3,
+        "revisions": 0
+      },
+      {
+        "plan_id": 30,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 9,
+        "targets": 9,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 2,
+        "interventions": 2,
+        "revisions": 0
+      },
+      {
+        "plan_id": 31,
+        "patient_id": 3,
+        "status": "DRAFT",
+        "goals": 10,
+        "targets": 10,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 3,
+        "revisions": 0
+      },
+      {
+        "plan_id": 374,
+        "patient_id": 383,
+        "status": "ACTIVE",
+        "goals": 0,
+        "targets": 0,
+        "baselines": 0,
+        "diagnoses": 0,
+        "exercises": 0,
+        "nutrition": 0,
+        "lifestyle": 0,
+        "interventions": 0,
+        "revisions": 0
+      },
+      {
+        "plan_id": 809,
+        "patient_id": 3,
+        "status": "ACTIVE",
+        "goals": 9,
+        "targets": 9,
+        "baselines": 4,
+        "diagnoses": 1,
+        "exercises": 1,
+        "nutrition": 3,
+        "lifestyle": 3,
+        "interventions": 2,
+        "revisions": 1
+      }
+    ],
+    "baseline_metric_missing": [
+      {
+        "total": 112,
+        "null_value": 85,
+        "null_status": 72,
+        "unmeasured": 0
+      }
+    ],
+    "goal_target_missing": [
+      {
+        "total": 219,
+        "null_value": 0,
+        "null_operator": 0
+      }
+    ],
+    "plan_revision_detail": [
+      {
+        "id": 71,
+        "plan_id": 809,
+        "doctor_name": "李医生",
+        "revision_no": 1,
+        "status": "PUBLISHED",
+        "published_at": "2026-11-30T10:16:14.919144+08:00"
+      }
+    ],
+    "fk_orphan_check": [
+      {
+        "ref": "task->health_plan",
+        "orphan": 0
+      },
+      {
+        "ref": "task_completion->task",
+        "orphan": 0
+      },
+      {
+        "ref": "task_completion->patient",
+        "orphan": 0
+      },
+      {
+        "ref": "scale_binding->task",
+        "orphan": 0
+      },
+      {
+        "ref": "scale_submission->binding",
+        "orphan": 0
+      },
+      {
+        "ref": "plan_goal->health_plan",
+        "orphan": 0
+      },
+      {
+        "ref": "message->conversation",
+        "orphan": 0
+      },
+      {
+        "ref": "conversation->patient",
+        "orphan": 0
+      }
+    ],
+    "patient_completeness": [
+      {
+        "id": 1,
+        "ooh_patient_id": 80005489,
+        "name_null": false,
+        "phone_null": false,
+        "openid_null": true,
+        "diseases_null": false
+      },
+      {
+        "id": 2,
+        "ooh_patient_id": 80007777,
+        "name_null": false,
+        "phone_null": false,
+        "openid_null": true,
+        "diseases_null": false
+      },
+      {
+        "id": 3,
+        "ooh_patient_id": 80005483,
+        "name_null": false,
+        "phone_null": false,
+        "openid_null": true,
+        "diseases_null": false
+      },
+      {
+        "id": 383,
+        "ooh_patient_id": 999111222,
+        "name_null": false,
+        "phone_null": true,
+        "openid_null": true,
+        "diseases_null": true
+      }
+    ],
+    "audit_overview": [
+      {
+        "hook": "plan_generation",
+        "action": "plan_generation:start",
+        "cnt": 31,
+        "first_at": "2026-11-13T14:44:58.260035+08:00",
+        "last_at": "2026-11-25T18:42:09.424107+08:00"
+      },
+      {
+        "hook": "task_generation",
+        "action": "task_generation:done",
+        "cnt": 24,
+        "first_at": "2026-11-13T14:44:58.269777+08:00",
+        "last_at": "2026-11-25T18:42:09.450983+08:00"
+      },
+      {
+        "hook": "structure",
+        "action": "structure:start",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.249112+08:00",
+        "last_at": "2026-11-25T18:42:09.416148+08:00"
+      },
+      {
+        "hook": "plan_validation",
+        "action": "plan_validation:pass",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.263206+08:00",
+        "last_at": "2026-11-25T18:42:09.426289+08:00"
+      },
+      {
+        "hook": "attachment",
+        "action": "attachment:done",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.256137+08:00",
+        "last_at": "2026-11-25T18:42:09.421264+08:00"
+      },
+      {
+        "hook": "task_generation",
+        "action": "task_generation:start",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.266806+08:00",
+        "last_at": "2026-11-25T18:42:09.431804+08:00"
+      },
+      {
+        "hook": "ingest",
+        "action": "ingest:done",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.241928+08:00",
+        "last_at": "2026-11-25T18:42:09.410838+08:00"
+      },
+      {
+        "hook": "structure",
+        "action": "structure:done",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.252942+08:00",
+        "last_at": "2026-11-25T18:42:09.418998+08:00"
+      },
+      {
+        "hook": "identity_guard",
+        "action": "identity_guard:pass",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.245813+08:00",
+        "last_at": "2026-11-25T18:42:09.413821+08:00"
+      },
+      {
+        "hook": "ingest",
+        "action": "ingest:start",
+        "cnt": 18,
+        "first_at": "2026-11-13T14:44:58.236213+08:00",
+        "last_at": "2026-11-25T18:42:09.407205+08:00"
+      },
+      {
+        "hook": "plan_validation",
+        "action": "plan_validation:fail",
+        "cnt": 13,
+        "first_at": "2026-11-18T12:21:08.520605+08:00",
+        "last_at": "2026-11-23T12:14:53.151496+08:00"
+      },
+      {
+        "hook": "plan_generation",
+        "action": "plan_generation:done",
+        "cnt": 11,
+        "first_at": "2026-11-18T15:44:20.153546+08:00",
+        "last_at": "2026-11-25T18:42:09.429204+08:00"
+      },
+      {
+        "hook": "batch",
+        "action": "batch:done",
+        "cnt": 2,
+        "first_at": "2026-11-24T09:46:01.104554+08:00",
+        "last_at": "2026-11-24T09:48:31.179009+08:00"
+      },
+      {
+        "hook": "batch",
+        "action": "batch:dimensions",
+        "cnt": 2,
+        "first_at": "2026-11-24T09:43:16.450165+08:00",
+        "last_at": "2026-11-24T09:46:01.113883+08:00"
+      },
+      {
+        "hook": "batch",
+        "action": "batch:start",
+        "cnt": 2,
+        "first_at": "2026-11-24T09:43:16.432486+08:00",
+        "last_at": "2026-11-24T09:46:01.106922+08:00"
+      },
+      {
+        "hook": "task_validation",
+        "action": "task_validation:pass",
+        "cnt": 1,
+        "first_at": "2026-11-25T18:42:09.448973+08:00",
+        "last_at": "2026-11-25T18:42:09.448973+08:00"
+      },
+      {
+        "hook": "DOCTOR_PLAN_EDIT",
+        "action": "PUBLISH",
+        "cnt": 1,
+        "first_at": "2026-11-30T10:16:14.899324+08:00",
+        "last_at": "2026-11-30T10:16:14.899324+08:00"
+      },
+      {
+        "hook": "scale",
+        "action": "scale_binding:done",
+        "cnt": 1,
+        "first_at": "2026-11-25T18:42:29.798742+08:00",
+        "last_at": "2026-11-25T18:42:29.798742+08:00"
+      }
+    ],
+    "audit_trace_gap": [
+      {
+        "total": 232,
+        "null_trace": 1,
+        "null_patient": 0,
+        "distinct_trace": 20
+      }
+    ],
+    "message_role_dist": [
+      {
+        "role": "assistant",
+        "cnt": 22,
+        "null_content": 0,
+        "with_tool_calls": 11
+      },
+      {
+        "role": "user",
+        "cnt": 11,
+        "null_content": 0,
+        "with_tool_calls": 0
+      }
+    ],
+    "table_rowcounts": [
+      {
+        "table_name": "alembic_version",
+        "approx_rows": 1
+      },
+      {
+        "table_name": "assessment",
+        "approx_rows": 0
+      },
+      {
+        "table_name": "attachment",
+        "approx_rows": 0
+      },
+      {
+        "table_name": "audit_log",
+        "approx_rows": 232
+      },
+      {
+        "table_name": "conversation",
+        "approx_rows": 4
+      },
+      {
+        "table_name": "doctor",
+        "approx_rows": 2
+      },
+      {
+        "table_name": "health_plan",
+        "approx_rows": 31
+      },
+      {
+        "table_name": "message",
+        "approx_rows": 33
+      },
+      {
+        "table_name": "patient",
+        "approx_rows": 4
+      },
+      {
+        "table_name": "plan_baseline_metric",
+        "approx_rows": 112
+      },
+      {
+        "table_name": "plan_diagnosis",
+        "approx_rows": 38
+      },
+      {
+        "table_name": "plan_doctor",
+        "approx_rows": 2
+      },
+      {
+        "table_name": "plan_exercise",
+        "approx_rows": 30
+      },
+      {
+        "table_name": "plan_goal",
+        "approx_rows": 210
+      },
+      {
+        "table_name": "plan_goal_target",
+        "approx_rows": 219
+      },
+      {
+        "table_name": "plan_lifestyle",
+        "approx_rows": 88
+      },
+      {
+        "table_name": "plan_nutrition_rule",
+        "approx_rows": 73
+      },
+      {
+        "table_name": "plan_predictive_intervention",
+        "approx_rows": 63
+      },
+      {
+        "table_name": "plan_revision",
+        "approx_rows": 1
+      },
+      {
+        "table_name": "prompt_template",
+        "approx_rows": 0
+      },
+      {
+        "table_name": "scale_binding",
+        "approx_rows": 36
+      },
+      {
+        "table_name": "scale_definition",
+        "approx_rows": 22
+      },
+      {
+        "table_name": "scale_submission",
+        "approx_rows": 4
+      },
+      {
+        "table_name": "task",
+        "approx_rows": 123
+      },
+      {
+        "table_name": "task_completion",
+        "approx_rows": 19
+      }
+    ],
+    "exact_count__alembic_version": [
+      {
+        "exact_rows": 1
+      }
+    ],
+    "exact_count__assessment": [
+      {
+        "exact_rows": 0
+      }
+    ],
+    "exact_count__attachment": [
+      {
+        "exact_rows": 0
+      }
+    ],
+    "exact_count__audit_log": [
+      {
+        "exact_rows": 232
+      }
+    ],
+    "exact_count__conversation": [
+      {
+        "exact_rows": 4
+      }
+    ],
+    "exact_count__doctor": [
+      {
+        "exact_rows": 2
+      }
+    ],
+    "exact_count__health_plan": [
+      {
+        "exact_rows": 31
+      }
+    ],
+    "exact_count__message": [
+      {
+        "exact_rows": 33
+      }
+    ],
+    "exact_count__patient": [
+      {
+        "exact_rows": 4
+      }
+    ],
+    "exact_count__plan_baseline_metric": [
+      {
+        "exact_rows": 112
+      }
+    ],
+    "exact_count__plan_diagnosis": [
+      {
+        "exact_rows": 38
+      }
+    ],
+    "exact_count__plan_doctor": [
+      {
+        "exact_rows": 2
+      }
+    ],
+    "exact_count__plan_exercise": [
+      {
+        "exact_rows": 30
+      }
+    ],
+    "exact_count__plan_goal": [
+      {
+        "exact_rows": 210
+      }
+    ],
+    "exact_count__plan_goal_target": [
+      {
+        "exact_rows": 219
+      }
+    ],
+    "exact_count__plan_lifestyle": [
+      {
+        "exact_rows": 88
+      }
+    ],
+    "exact_count__plan_nutrition_rule": [
+      {
+        "exact_rows": 73
+      }
+    ],
+    "exact_count__plan_predictive_intervention": [
+      {
+        "exact_rows": 63
+      }
+    ],
+    "exact_count__plan_revision": [
+      {
+        "exact_rows": 1
+      }
+    ],
+    "exact_count__prompt_template": [
+      {
+        "exact_rows": 0
+      }
+    ],
+    "exact_count__scale_binding": [
+      {
+        "exact_rows": 36
+      }
+    ],
+    "exact_count__scale_definition": [
+      {
+        "exact_rows": 22
+      }
+    ],
+    "exact_count__scale_submission": [
+      {
+        "exact_rows": 4
+      }
+    ],
+    "exact_count__task": [
+      {
+        "exact_rows": 123
+      }
+    ],
+    "exact_count__task_completion": [
+      {
+        "exact_rows": 19
+      }
+    ]
+  }
+}
