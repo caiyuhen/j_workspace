@@ -44,7 +44,7 @@ def _add_skip(
         })
         detail = _ERROR_SECRET
     db.add(AuditLog(
-        patient_id=424242,
+        patient_id=None,
         hook="auto_refresh",
         action="REFRESH_SKIPPED",
         payload=payload,

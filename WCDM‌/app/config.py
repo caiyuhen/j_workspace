@@ -5,6 +5,8 @@
   WCDM_DSN                数据库 DSN
   OOH_PRIVATE_KEY         OOH RSA 私钥（Base64 PKCS#8，免换行单行）
   LLM_BASE_URL            大模型网关地址
+  WCDM_MONGO_URI          MongoDB 日志连接串（凭据只通过环境变量注入）
+  WCDM_MONGO_DB           日志数据库，默认 wcdm_logs
 """
 from __future__ import annotations
 
@@ -91,6 +93,27 @@ class AgentConfig:
 
 
 @dataclass
+class MongoLogConfig:
+    uri: str = ""
+    database: str = "wcdm_logs"
+    queue_size: int = 10_000
+    batch_size: int = 100
+    flush_interval: float = 1.0
+    max_retries: int = 3
+    retry_backoff: float = 0.5
+    max_string_length: int = 50_000
+    max_body_chars: int = 65_536
+    spool_dir: str = "data/logs/mongo_spool"
+
+    @property
+    def spool_path(self) -> Path:
+        path = Path(self.spool_dir)
+        if not path.is_absolute():
+            path = PROJECT_ROOT / path
+        return path
+
+
+@dataclass
 class Settings:
     server: ServerConfig = field(default_factory=ServerConfig)
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
@@ -98,6 +121,7 @@ class Settings:
     ooh: OOHConfig = field(default_factory=OOHConfig)
     weather: WeatherConfig = field(default_factory=WeatherConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
+    mongo_log: MongoLogConfig = field(default_factory=MongoLogConfig)
     project_root: Path = PROJECT_ROOT
 
     @classmethod
@@ -113,6 +137,7 @@ class Settings:
             ooh=OOHConfig(**raw.get("ooh", {})),
             weather=WeatherConfig(**raw.get("weather", {})),
             agent=AgentConfig(**raw.get("agent", {})),
+            mongo_log=MongoLogConfig(**raw.get("mongo_log", {})),
         )
 
         # 环境变量覆盖（敏感/环境相关项）
@@ -122,6 +147,29 @@ class Settings:
             s.ooh.private_key_base64 = os.environ["OOH_PRIVATE_KEY"]
         if os.environ.get("LLM_BASE_URL"):
             s.llm.base_url = os.environ["LLM_BASE_URL"]
+        if os.environ.get("WCDM_MONGO_URI"):
+            s.mongo_log.uri = os.environ["WCDM_MONGO_URI"]
+        if os.environ.get("WCDM_MONGO_DB"):
+            s.mongo_log.database = os.environ["WCDM_MONGO_DB"]
+        int_overrides = {
+            "WCDM_LOG_QUEUE_SIZE": ("queue_size", int),
+            "WCDM_LOG_BATCH_SIZE": ("batch_size", int),
+            "WCDM_LOG_MAX_RETRIES": ("max_retries", int),
+            "WCDM_LOG_MAX_STRING_LENGTH": ("max_string_length", int),
+            "WCDM_LOG_MAX_BODY_CHARS": ("max_body_chars", int),
+        }
+        for env_name, (attr, converter) in int_overrides.items():
+            if os.environ.get(env_name):
+                setattr(s.mongo_log, attr, converter(os.environ[env_name]))
+        float_overrides = {
+            "WCDM_LOG_FLUSH_INTERVAL": "flush_interval",
+            "WCDM_LOG_RETRY_BACKOFF": "retry_backoff",
+        }
+        for env_name, attr in float_overrides.items():
+            if os.environ.get(env_name):
+                setattr(s.mongo_log, attr, float(os.environ[env_name]))
+        if os.environ.get("WCDM_LOG_SPOOL_DIR"):
+            s.mongo_log.spool_dir = os.environ["WCDM_LOG_SPOOL_DIR"]
         return s
 
 

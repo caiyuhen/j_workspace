@@ -180,9 +180,9 @@ def test_full_period_completion_sets_done(db, patient, plan):
     assert db.get(Task, t.id).status == "DONE"
 
 
-def test_auto_checkin_recomputes_scale_gate_and_audits_transition(db, patient, plan):
-    from app.db.models import AuditLog
-
+def test_auto_checkin_recomputes_scale_gate_and_audits_transition(
+    db, patient, plan, mongo_logs
+):
     today = date.today()
     t = _make_task(
         db,
@@ -208,16 +208,17 @@ def test_auto_checkin_recomputes_scale_gate_and_audits_transition(db, patient, p
     db.flush()
     task_service.auto_checkin_after_monitor_submit(db, t.id, patient.id)
     db.flush()
+    db.commit()
 
     assert t.status == "DONE"
-    logs = db.query(AuditLog).filter(
-        AuditLog.patient_id == patient.id,
-        AuditLog.action == "STATUS_TRANSITION",
-    ).all()
+    logs = mongo_logs.find_documents("audit_log", {
+        "patient_id": patient.id,
+        "action": "STATUS_TRANSITION",
+    })
     assert len(logs) == 1
-    assert logs[0].payload["from_status"] == "PENDING"
-    assert logs[0].payload["to_status"] == "DONE"
-    assert logs[0].payload["reason"] == "daily_completion_and_scale_gate_recomputed"
+    assert logs[0]["payload"]["from_status"] == "PENDING"
+    assert logs[0]["payload"]["to_status"] == "DONE"
+    assert logs[0]["payload"]["reason"] == "daily_completion_and_scale_gate_recomputed"
 
 
 def test_final_daily_checkin_still_requires_period_scale(
@@ -409,7 +410,7 @@ def test_partition_moves_to_done_after_today_checkin(db, patient, plan):
     assert t.id in pending_ids and t.id not in done_ids
 
 
-def test_partition_non_daily_task_still_uses_status(db, patient, plan):
+def test_partition_non_daily_task_still_uses_status(db, patient, plan, mongo_logs):
     """非每日任务仍按整体 status 分区，不受今日打卡逻辑影响。"""
     t = _make_task(db, patient, plan, frequency="每周 1 次")
     pending, done = task_service.list_tasks_by_patient(db, patient.id)
@@ -418,17 +419,15 @@ def test_partition_non_daily_task_still_uses_status(db, patient, plan):
     pending, done = task_service.list_tasks_by_patient(db, patient.id)
     assert t.id in {x.id for x in done}
 
-    from app.db.models import AuditLog
-
-    logs = db.query(AuditLog).filter(
-        AuditLog.patient_id == patient.id,
-        AuditLog.hook == "task",
-        AuditLog.action == "STATUS_TRANSITION",
-    ).all()
+    logs = mongo_logs.find_documents("audit_log", {
+        "patient_id": patient.id,
+        "hook": "task",
+        "action": "STATUS_TRANSITION",
+    })
     assert len(logs) == 1
-    assert logs[0].payload["task_id"] == t.id
-    assert logs[0].payload["from_status"] == "PENDING"
-    assert logs[0].payload["to_status"] == "DONE"
+    assert logs[0]["payload"]["task_id"] == t.id
+    assert logs[0]["payload"]["from_status"] == "PENDING"
+    assert logs[0]["payload"]["to_status"] == "DONE"
 
 
 def test_daily_map_day_flags(db, patient, plan):

@@ -22,8 +22,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db.connection import SessionLocal
-from app.db.models import AgentRun, AuditLog, HealthPlan, Patient, Task
-from app.services import agent_service, task_service
+from app.db.models import AgentRun, HealthPlan, Patient, Task
+from app.services import agent_service
+from app.services import mongo_log_service as logs
+from app.services import task_service
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,10 @@ def _record_refresh_skip(
             db = SessionLocal()
 
         # 兼容仅实现 close 的测试替身；没有完整会话能力时不产生异常噪声。
-        if not all(callable(getattr(db, name, None)) for name in ("query", "add", "commit")):
+        if (
+            not all(callable(getattr(db, name, None)) for name in ("query", "commit"))
+            or not isinstance(getattr(db, "info", None), dict)
+        ):
             return
 
         patient_pk: Optional[int] = None
@@ -162,14 +167,15 @@ def _record_refresh_skip(
         if retry_after_seconds is not None:
             payload["retry_after_seconds"] = retry_after_seconds
 
-        db.add(AuditLog(
+        logs.record_audit_after_commit(
+            db,
             trace_id=None,
             patient_id=patient_pk,
             hook="auto_refresh",
             action="REFRESH_SKIPPED",
             payload=payload,
             detail=None,
-        ))
+        )
         db.commit()
     except Exception:
         try:
@@ -192,6 +198,7 @@ def ensure_refresh(
     force: bool = False,
     trigger: str = "MANUAL",
     idempotency_key: Optional[str] = None,
+    task_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """幂等地为患者刷新计划。已在生成中则直接返回 skipped，不重复触发 LLM 流水线。
 
@@ -292,14 +299,18 @@ def ensure_refresh(
                 return outcome
 
         try:
+            pipeline_kwargs: Dict[str, Any] = {}
+            if task_id is not None:
+                pipeline_kwargs["task_id"] = task_id
             if idempotency_key:
                 result = agent_service.run_full_pipeline(
                     db, ooh_patient_id, progress=progress, trigger=trigger,
-                    idempotency_key=idempotency_key,
+                    idempotency_key=idempotency_key, **pipeline_kwargs,
                 )
             else:
                 result = agent_service.run_full_pipeline(
-                    db, ooh_patient_id, progress=progress, trigger=trigger
+                    db, ooh_patient_id, progress=progress, trigger=trigger,
+                    **pipeline_kwargs,
                 )
         except Exception:
             cooldown_seconds = settings.agent.refresh_failure_cooldown_seconds

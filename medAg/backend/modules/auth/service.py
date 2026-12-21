@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -30,6 +32,65 @@ _USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fa5.-]{2,32}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 _UNSET = object()
+
+
+# ============================================================
+# 登录爆破防护（内存实现）
+#
+# 同一账号连续登录失败达到阈值后短时锁定，抵御撞库 / 暴力破解。
+# 键为归一化用户名（去空白 + 转小写），值为失败时间戳列表；
+# 用 threading.Lock 保护读写。单进程内存实现，多实例部署需换共享存储。
+# ============================================================
+LOGIN_MAX_FAILURES = 5          # 触发锁定所需的失败次数
+LOGIN_LOCK_SECONDS = 900        # 达到阈值后的锁定秒数（15 分钟）
+LOGIN_FAILURE_WINDOW = 900      # 失败计数的滑动窗口秒数
+
+_LOGIN_FAILED: Dict[str, List[float]] = {}
+_LOGIN_LOCK = threading.Lock()
+
+
+def _login_key(username: Optional[str]) -> str:
+    """归一化用户名：去空白 + 转小写，避免大小写/空格绕过计数。"""
+    return (username or "").strip().lower()
+
+
+def _prune_login_locked(now: float) -> None:
+    """清理窗口外的失败记录，避免计数器随运行时间无界增长。调用方须持有锁。"""
+    cutoff = now - max(LOGIN_FAILURE_WINDOW, LOGIN_LOCK_SECONDS)
+    stale = [k for k, stamps in _LOGIN_FAILED.items()
+             if not stamps or stamps[-1] < cutoff]
+    for k in stale:
+        _LOGIN_FAILED.pop(k, None)
+
+
+def _login_is_locked(key: str, now: float) -> bool:
+    """账号当前是否处于锁定期。"""
+    with _LOGIN_LOCK:
+        stamps = [t for t in _LOGIN_FAILED.get(key, [])
+                  if now - t < LOGIN_FAILURE_WINDOW]
+        if not stamps:
+            _LOGIN_FAILED.pop(key, None)
+            return False
+        _LOGIN_FAILED[key] = stamps
+        # 窗口内失败达到阈值，且距最近一次失败未超过锁定时长
+        return (len(stamps) >= LOGIN_MAX_FAILURES
+                and now - stamps[-1] < LOGIN_LOCK_SECONDS)
+
+
+def _login_record_failure(key: str, now: float) -> None:
+    """记录一次登录失败（按时间戳），并顺带清理过期条目。"""
+    with _LOGIN_LOCK:
+        stamps = [t for t in _LOGIN_FAILED.get(key, [])
+                  if now - t < LOGIN_FAILURE_WINDOW]
+        stamps.append(now)
+        _LOGIN_FAILED[key] = stamps
+        _prune_login_locked(now)
+
+
+def _login_clear(key: str) -> None:
+    """登录成功后清零该账号的失败计数。"""
+    with _LOGIN_LOCK:
+        _LOGIN_FAILED.pop(key, None)
 
 
 class AuthError(Exception):
@@ -328,6 +389,12 @@ class AuthService:
         if not username or not password:
             raise AuthError("请输入用户名与密码")
 
+        # 爆破防护：同账号失败达阈值后短时锁定，锁定期间直接 429
+        key = _login_key(username)
+        now = time.time()
+        if _login_is_locked(key, now):
+            raise AuthError("登录失败次数过多，请稍后再试", status_code=429)
+
         # 允许用邮箱登录
         u = (
             db.query(User)
@@ -336,10 +403,12 @@ class AuthService:
         )
         # 用户不存在与密码错误返回同一提示，避免撞库时枚举用户名
         if not u or not verify_password(password, u.password_hash):
+            _login_record_failure(key, now)
             raise AuthError("用户名或密码错误", status_code=401)
         if not u.is_active:
             raise AuthError("该账号已被禁用，请联系管理员", status_code=403)
 
+        _login_clear(key)
         u.last_login_at = datetime.utcnow()
         db.commit()
         db.refresh(u)

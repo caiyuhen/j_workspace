@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from app.db.connection import get_db
 from app.db.models import HealthPlan, PlanGoal, ScaleBinding, ScaleDefinition, Task
 from app.main import app
-from app.services import auto_refresh_service
+from app.services import auto_refresh_service, plan_service
 from app.web.routes import openapi as openapi_routes
 from conftest import make_task
 
@@ -236,6 +236,26 @@ def test_logusr_required(client, payload):
     assert resp.json()["code"] == 40001
 
 
+def test_task_id_accepts_max_length(client):
+    resp = client.post(URL, json=_payload(
+        patient_id=999000999,
+        manage_plan="Y", manage_task="N", status="ACTIVE",
+        task_id="t" * 64))
+    assert resp.status_code == 404
+    assert resp.json()["code"] == 40401
+
+
+def test_task_id_rejects_over_length(client):
+    resp = client.post(URL, json=_payload(
+        patient_id=999000999,
+        manage_plan="Y", manage_task="N", status="ACTIVE",
+        task_id="t" * 65))
+    assert resp.status_code == 400
+    body = resp.json()
+    assert body["code"] == 40001
+    assert "64" in body["message"]
+
+
 def test_invalid_combinations(client):
     # new 场景必须 plan=Y 且 task=Y
     resp = client.post(URL, json=_payload(
@@ -264,17 +284,21 @@ def test_plan_not_found(client, patient):
 
 
 # ---------------- 四种合法组合 ----------------
-def test_read_plan_and_task(client, seeded):
+def test_read_plan_and_task(client, db, seeded):
     resp = client.post(URL, json=_payload(
         patient_id=seeded["patient_id"],
-        manage_plan="Y", manage_task="Y", status="ACTIVE"))
+        manage_plan="Y", manage_task="Y", status="ACTIVE",
+        task_id="task-active-ignored"))
     assert resp.status_code == 200
     body = resp.json()
     assert body["code"] == 0 and body["message"] == "success"
     data = body["data"]
     assert data["patientId"] == seeded["patient_id"]
     assert data["plan"]["planId"] == seeded["plan_id"]
+    assert data["plan"]["taskId"] is None
     assert data["plan"]["planContent"] == {}  # 夹具未给 plan_content
+    db.expire_all()
+    assert db.get(HealthPlan, seeded["plan_id"]).task_id is None
 
     road_map = data["roadMap"]
     _assert_roadmap_contract(road_map)
@@ -322,20 +346,27 @@ def test_read_task_only(client, seeded):
 def test_new_generates_then_returns(client, seeded, monkeypatch):
     calls = []
 
-    def _fake_ensure(ooh_patient_id, progress=None):
-        calls.append(ooh_patient_id)
+    def _fake_ensure(ooh_patient_id, progress=None, task_id=None):
+        calls.append((ooh_patient_id, task_id))
         return {"status": "done", "result": {"plan_id": seeded["plan_id"]}}
 
     monkeypatch.setattr(auto_refresh_service, "ensure_refresh", _fake_ensure)
 
     resp = client.post(URL, json=_payload(
         patient_id=seeded["patient_id"],
-        manage_plan="Y", manage_task="Y", status="new"))
+        manage_plan="Y", manage_task="Y", status="new",
+        task_id="task-10001"))
     assert resp.status_code == 200
     body = resp.json()
-    assert body["code"] == 0
-    assert calls == [seeded["patient_id"]]
-    _assert_roadmap_contract(body["data"]["roadMap"])
+    assert body == {"code": 0, "message": "success"}
+    assert calls == [(seeded["patient_id"], "task-10001")]
+
+
+def test_new_validation_error_omits_data(client):
+    resp = client.post(URL, json=_payload(
+        patient_id=1, manage_plan="X", manage_task="Y", status="new"))
+    assert resp.status_code == 400
+    assert set(resp.json()) == {"code", "message"}
 
 
 def test_new_already_running(client, seeded, monkeypatch):
@@ -372,18 +403,25 @@ def test_new_pipeline_exception(client, seeded, monkeypatch):
     assert resp.json()["code"] == 50001
 
 
-def test_new_already_running_returns_40901(client, seeded, monkeypatch):
-    def _skipped(ooh_id, progress=None):
+def test_new_already_running_returns_40901(client, db, seeded, monkeypatch):
+    calls = []
+
+    def _skipped(ooh_id, progress=None, task_id=None):
+        calls.append((ooh_id, task_id))
         return {"status": "skipped", "reason": "already_running"}
 
     monkeypatch.setattr(auto_refresh_service, "ensure_refresh", _skipped)
     resp = client.post(URL, json=_payload(
         patient_id=seeded["patient_id"],
-        manage_plan="Y", manage_task="Y", status="new"))
+        manage_plan="Y", manage_task="Y", status="new",
+        task_id="task-busy-10001"))
     assert resp.status_code == 409
     body = resp.json()
     assert body["code"] == 40901
-    assert body["data"] is None
+    assert set(body) == {"code", "message"}
+    assert calls == [(seeded["patient_id"], "task-busy-10001")]
+    db.expire_all()
+    assert db.get(HealthPlan, seeded["plan_id"]).task_id is None
 
 
 # ---------------- 草稿计划读取接口 ----------------
@@ -452,6 +490,35 @@ def test_read_draft_param_validation(client, payload):
     resp = client.post(DRAFT_URL, json=payload)
     assert resp.status_code == 400
     assert resp.json()["code"] == 40001
+
+
+def test_save_plan_persists_task_id(db, patient):
+    plan = plan_service.save_plan(
+        db,
+        patient.id,
+        patient.ooh_patient_id,
+        _plan_body()["planContent"],
+        trace_id="trace-task-id",
+        task_id="task-10001",
+    )
+
+    db.expire_all()
+    row = db.get(HealthPlan, plan.id)
+    assert row.task_id == "task-10001"
+
+
+def test_draft_plan_returns_associated_task_id(client, db, patient):
+    draft = _make_draft(db, patient)
+    draft.task_id = "task-10001"
+
+    resp = client.post(DRAFT_URL, json=_payload(
+        patient_id=patient.ooh_patient_id,
+        manage_plan="Y", manage_task="N", status="DRAFT"))
+
+    assert resp.status_code == 200
+    plan = resp.json()["data"]["plan"]
+    assert plan["planId"] == draft.id
+    assert plan["taskId"] == "task-10001"
 
 
 # ---------------- planMeta.status 英文归一化 ----------------
@@ -629,6 +696,16 @@ def test_update_plan_patient_not_found(client):
 
 
 # ---------------- 修改接口参数/内容校验 ----------------
+def test_update_plan_new_status_only_returns_code_and_message(client, patient):
+    resp = client.post(PLAN_URL, json=_payload(
+        patient_id=patient.ooh_patient_id,
+        status="new",
+        plan=_plan_body(),
+    ))
+    assert resp.status_code == 400
+    assert set(resp.json()) == {"code", "message"}
+
+
 def test_update_plan_bad_datetime_returns_40003(client, db, patient):
     _make_draft(db, patient)
     resp = client.post(PLAN_URL, json=_payload(
@@ -719,6 +796,22 @@ def test_update_plan_valid_datetime_written(client, db, patient):
     assert payload["validTo"].startswith("2027-12-14T09:00:00")
     row = db.get(HealthPlan, draft.id)
     assert row.valid_from is not None and row.valid_to is not None
+
+
+def test_update_plan_accepts_task_id_echo_without_rebinding(client, db, patient):
+    draft = _make_draft(db, patient)
+
+    resp = client.post(PLAN_URL, json=_payload(
+        patient_id=patient.ooh_patient_id,
+        status="DRAFT",
+        plan=_plan_body(taskId="task-from-ooh"),
+    ))
+
+    assert resp.status_code == 200
+    payload = resp.json()["data"]["plan"]
+    assert payload["taskId"] is None
+    db.expire_all()
+    assert db.get(HealthPlan, draft.id).task_id is None
 
 
 # ---------------- 审计日志 ----------------

@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.config import settings
 from backend.core.llm_service import LLMService
+from backend.core.algorithm_params import ALGORITHM_PARAMS as _AP
 
 # ---- 等待计时（Fail-Safe：导入失败时使用 dummy ctx，绝不对原 PubMed 逻辑产生副作用）----
 try:
@@ -58,7 +59,8 @@ DEFAULT_PUBMED_SORT = "relevance"
 # 按标题解析文献时的最低标题相似度。PubMed 的标题检索没有唯一性保证，
 # 命中的第一条可能是同主题的另一篇文献（例如会议摘要），
 # 一旦把别人的摘要当成用户的论文，后续对比表会输出完全错误的数据。
-TITLE_RESOLVE_MIN_SIM = 0.85
+# 集中出处见 backend/core/algorithm_params.py（title_resolve_min_sim）。
+TITLE_RESOLVE_MIN_SIM = _AP.title_resolve_min_sim
 
 # PubMed E-utilities 在不带 api_key 时限速约 3 请求/秒，超限直接返回
 # 429 Too Many Requests。解析多个 DOI 时会连发 esearch，实测已触发限流并
@@ -274,6 +276,59 @@ _STAGE_LINE_TERMS_LOWER: "frozenset[str]" = frozenset({
     "treatment-naive", "treatment naive", "untreated", "previously untreated",
 })
 
+# ============================================================
+# 「研究类型」词但 PubMed 无对应 [pt] 出版物类型过滤器（真实世界证据类）。
+# 这些词与主题概念（人群/干预/结局）语义正交：AND 入式会让「要找 RCT」的检索式
+# 被 RWE 标签一票否决（交集≈0）。处理：识别后从自由文本 AND 中剥离，不参与检索式，
+# 仅在结果侧作标签披露。（真实世界证据无 [pt] 过滤器，故不能像 RCT 那样后置过滤。）
+# ============================================================
+_STUDY_TYPE_NO_FILTER_TERMS: "frozenset[str]" = frozenset({
+    "real-world evidence", "real world evidence",
+    "real-world study", "real world study",
+    "real-world research", "real world research",
+    "real-world data", "real world data",
+    "real-world", "real world",
+    "rws", "rwd", "rwe",
+    "真实世界研究", "真实世界证据", "真实世界数据", "真实世界",
+})
+
+# ============================================================
+# 「可放宽丢弃」的非核心限定词（除分期/治疗线数之外）：
+#   - 高危人群限定（High Risk 等）
+#   - 分子分型自由短语（HR+/HER2- 等）
+#   - 无 [pt] 过滤器的研究类型标签（真实世界证据类；正常已在 build_search_term 剥离，
+#     此处兜底，防止其他路径漏网后仍无法放宽）
+# 这些词 AND 入式后极易把召回压到 0，放宽阶段应优先丢弃。
+# ============================================================
+_RELAX_DROPPABLE_TERMS_LOWER: "frozenset[str]" = frozenset({
+    "high risk", "high-risk", "high risk population", "high-risk population",
+    "hr-positive her2-negative", "hr positive her2 negative",
+    "hr+/her2-", "hr-/her2-",
+    "hormone receptor positive her2 negative", "hormone receptor-positive her2-negative",
+}) | _STUDY_TYPE_NO_FILTER_TERMS
+
+# 「自由短语」检索块：整串引号短语在 PubMed 中几乎 0 命中——论文实际写作多为
+# 连字符/加号/斜杠变体（HR+/HER2-negative、hormone receptor-positive/HER2-negative
+# 等）。因此对已知的高危/分子分型短语改为「词元级 OR 变体」块，提升召回。
+_HR_POS_HER2_NEG_BLOCK: str = (
+    '("HR positive"[tiab] OR "HR-positive"[tiab] OR "HR+"[tiab] OR '
+    '"hormone receptor positive"[tiab] OR "hormone receptor-positive"[tiab]) '
+    'AND ("HER2 negative"[tiab] OR "HER2-negative"[tiab] OR "HER2-"[tiab] OR '
+    '"HER2 low"[tiab] OR "HER2-low"[tiab])'
+)
+_HIGH_RISK_BLOCK: str = (
+    '("high risk"[tiab] OR "high-risk"[tiab] OR "high risk population"[tiab] OR '
+    '"high-risk population"[tiab] OR "high risk patients"[tiab])'
+)
+_FREETEXT_PHRASE_BLOCKS: "dict[str, str]" = {
+    "hr-positive her2-negative": _HR_POS_HER2_NEG_BLOCK,
+    "hr positive her2 negative": _HR_POS_HER2_NEG_BLOCK,
+    "hormone receptor positive her2 negative": _HR_POS_HER2_NEG_BLOCK,
+    "hormone receptor-positive her2-negative": _HR_POS_HER2_NEG_BLOCK,
+    "high risk": _HIGH_RISK_BLOCK,
+    "high-risk": _HIGH_RISK_BLOCK,
+}
+
 # 需要从检索词中剔除的中文助词/无意义词
 _CN_STOPWORDS = [
     "的", "相关", "研究", "文献", "关于", "有关", "以及", "和", "与",
@@ -286,6 +341,30 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 def _has_cjk(text: str) -> bool:
     """判断文本是否含中日韩字符"""
     return bool(_CJK_RE.search(text or ""))
+
+
+# ============================================================
+# 疾病域统一治理层接入（P0）
+# 把 core/disease 收敛后的病种英文名并入离线术语表，使「非小细胞肺癌」
+# 「心房颤动」等中文病种名也能离线翻译（此前不在 _CN_EN_TERMS 中）。
+# 仅补充 _CN_EN_TERMS 未覆盖的中文别名，绝不覆盖既有映射，保证既有检索
+# 行为不变；治理层不可用时静默回退，不影响检索主流程。
+# ============================================================
+def _merge_disease_terms() -> None:
+    try:
+        from backend.core.disease.registry import all_diseases
+    except Exception:  # pragma: no cover - 治理层缺失时保持原行为
+        return
+    for disease in (all_diseases() or {}).values():
+        en = (disease or {}).get("english_name")
+        if not en:
+            continue
+        for alias in (disease.get("aliases") or []):
+            if _has_cjk(alias) and alias not in _CN_EN_TERMS:
+                _CN_EN_TERMS[alias] = en
+
+
+_merge_disease_terms()
 
 
 class LiteratureSearchService:
@@ -377,6 +456,13 @@ class LiteratureSearchService:
         "研究类型限定：已转换为 PubMed 出版物类型过滤器（[pt]），不作为自由文本 AND（避免零命中）"
     )
 
+    # 无 [pt] 过滤器的研究类型（真实世界证据类）的剔除说明：这些词被识别为研究类型后
+    # 直接脱离自由文本 AND，仅在结果侧作标签披露。
+    _STUDY_TYPE_LABEL_REASON: str = (
+        "研究类型标签：PubMed 无对应 [pt] 出版物类型过滤器（真实世界证据类），"
+        "不作为自由文本 AND 入式（否则与主题概念 AND 后零命中），仅在结果侧作标签披露"
+    )
+
     # ==========================================================================
     # 疾病/并发症/共病词根（单源 DRY）
     # 同时服务于 PICO 分类（_extract_pico）与检索式概念排序（build_search_term）：
@@ -443,16 +529,40 @@ class LiteratureSearchService:
         return filt, matched, remaining
 
     @classmethod
+    def _split_study_type_no_filter(
+        cls, terms: List[str],
+    ) -> "Tuple[List[str], List[str]]":
+        """
+        从术语列表中分离「无 PubMed [pt] 过滤器的研究类型词」（真实世界证据类）。
+
+        这些词与主题概念（人群/干预/结局）语义正交：若 AND 入式，会让「要找 RCT」
+        的检索式被 RWE 标签一票否决（交集≈0）。因此识别后从自由文本 AND 中剥离，
+        不参与检索式，仅在结果侧作标签披露（真实世界证据无 [pt] 过滤器，无法像
+        RCT 那样转为后置过滤器）。
+
+        返回 (matched_labels, remaining_terms)。
+        """
+        labels: List[str] = []
+        remaining: List[str] = []
+        for t in terms:
+            if (t or "").lower().strip() in _STUDY_TYPE_NO_FILTER_TERMS:
+                labels.append(t)
+            else:
+                remaining.append(t)
+        return labels, remaining
+
+    @classmethod
     def _concept_rank(cls, term: str) -> int:
         """
         概念在检索式中的排序优先级（升序）。渐进放宽按「从末尾丢弃」执行，
         因此 rank 越小的概念越靠前、越晚被丢弃：
           0 = 人群/疾病（P，最核心，最后丢弃）
           1 = 干预/暴露/结局等其它概念
-          2 = 分期/治疗线数等限定词（最先丢弃）
+          2 = 非核心限定词（分期/治疗线数、高危人群限定、分子分型短语、
+              无 [pt] 过滤器的研究类型标签），最先被丢弃
         """
         low = (term or "").lower().strip()
-        if low in _STAGE_LINE_TERMS_LOWER:
+        if low in _STAGE_LINE_TERMS_LOWER or low in _RELAX_DROPPABLE_TERMS_LOWER:
             return 2
         if any(
             (root in low)
@@ -461,6 +571,25 @@ class LiteratureSearchService:
         ):
             return 0
         return 1
+
+    @classmethod
+    def _is_relax_droppable(cls, term: str) -> bool:
+        """
+        判断某概念是否属于「可放宽丢弃」的非核心限定词（放宽阶段可安全丢弃）：
+          - 分期/治疗线数限定词（_STAGE_LINE_TERMS_LOWER）
+          - 高危人群限定 / 分子分型自由短语（High Risk、HR+/HER2- 等）
+          - 无 [pt] 过滤器的研究类型标签（真实世界证据类）
+        人群/疾病（rank 0）与核心干预/结局概念一律不可丢弃。
+        """
+        low = (term or "").lower().strip()
+        if not low:
+            return False
+        return low in _STAGE_LINE_TERMS_LOWER or low in _RELAX_DROPPABLE_TERMS_LOWER
+
+    @classmethod
+    def _freetext_phrase_block(cls, term: str) -> Optional[str]:
+        """已知自由短语（高危/分子分型等）→ 词元级 OR 变体块；无则返回 None。"""
+        return _FREETEXT_PHRASE_BLOCKS.get((term or "").lower().strip())
 
     # 非 MeSH 规范词的启发式特征：术语若含这些自由词（作为独立词元）或「字母-数字」
     # 缩写（PD-1/IL-6/HER-2 等），很可能是自由文本短语而非 MeSH 受控主题词，
@@ -515,6 +644,22 @@ class LiteratureSearchService:
         """
         safe = (term or "").replace('"', "").strip()
         return f'("{safe}"[tiab] OR "{safe}"[All Fields])'
+
+    @classmethod
+    def _build_concept_clause(cls, term: str) -> str:
+        """
+        单个概念的检索块（单源 DRY，供严格检索式与放宽检索式共用）：
+          1) 已知自由短语（高危人群/分子分型）→ 词元级 OR 变体块，避免整串引号
+             短语在 PubMed 中 0 命中；
+          2) 非核心限定词（rank 2）→ 自由词块（不做 MeSH 映射）；
+          3) 其余概念 → MeSH+tiab 联合块。
+        """
+        block = cls._freetext_phrase_block(term)
+        if block:
+            return f"({block})"
+        if cls._concept_rank(term) == 2:
+            return cls._qualifier_block(term)
+        return cls._concept_block(term)
 
     @classmethod
     def get_query_stopwords(cls) -> "dict[str, str]":
@@ -618,7 +763,10 @@ class LiteratureSearchService:
     # ------------------------------------------------------------------
     async def search(self, req: Any) -> Dict[str, Any]:
         p = _to_dict(req)
-        query = p.get("query") or ""
+        query = (p.get("query") or "").strip()
+        # 空检索词属于用户输入问题: 直接返回 error, 不构建检索式、不抛异常
+        if not query:
+            return {"error": "检索词不能为空"}
         databases = p.get("databases") or ["pubmed"]
         raw_max = p.get("max_results")
         user_explicit_max = raw_max is not None and raw_max != ""
@@ -639,7 +787,7 @@ class LiteratureSearchService:
         else:
             max_results = depth_defaults.get(depth, 20)
             max_results_used = max_results
-        dedup_threshold = float(p.get("dedup_threshold") or 0.85)
+        dedup_threshold = float(p.get("dedup_threshold") or _AP.dedup_threshold)
 
         # 发表年份窗口：调用方未指定时套用「近 N 年」默认窗口。
         # 不设窗口会导致 esearch 在上万条命中中按入库时间返回一批
@@ -657,6 +805,8 @@ class LiteratureSearchService:
         # 研究类型（RCT/系统评价…）已被转换为 [pt] 过滤器并并入 search_term；
         # 此处单独取出，供渐进放宽阶段始终保留该限定。
         study_type_filter = term_info.get("study_type_filter")
+        # 无 [pt] 过滤器的研究类型（真实世界证据类）：未参与 AND，仅作结果侧标签披露。
+        study_type_labels = term_info.get("study_type_labels", [])
         removed_terms_info = {
             "removed_terms": term_info.get("removed_terms", []),
             "removal_reasons": term_info.get("removal_reasons", {}),
@@ -1099,6 +1249,7 @@ class LiteratureSearchService:
             "removed_terms": removed_terms_info.get("removed_terms", []),
             "removal_reasons": removed_terms_info.get("removal_reasons", {}),
             "study_type_filter": study_type_filter,
+            "study_type_labels": study_type_labels,
             "databases": databases,
             "source": source,
             "source_status": source_status,
@@ -1630,17 +1781,17 @@ class LiteratureSearchService:
                 if _fallback:
                     i_text = _fallback
 
-        # C/O 兜底：需求未显式给出对照/结局时，若已解析出人群或干预（临床问题成立），
-        # 按研究类型给出可确认的常规预设，避免 PICO 表出现无信息量的「未明确」。
-        # 措辞显式标注「未显式声明/按常规预设」，避免被判为无依据断言。
+        # C/O 兜底：需求未显式给出对照/结局时，不再替用户臆造具体的对照方案或
+        # 具体结局指标（如「化疗/安慰剂」「缓解率/PFS/OS」）——下游若直接采用，
+        # 会引入与研究设计不符的默认值。此处仅如实标注「未明确」，交由人工确认。
         # 注意：中文与英文缩写之间不存在 \b 词边界（「已发表的RCT」里「的」与「RCT」
         # 均为 \w 字符，中间无边界），因此 rct 不能用 \b 包裹，否则该高频表述会漏匹配。
         if not c_text and (p_text or i_text) and re.search(
             r"rct|随机对照|randomi[sz]ed|对照|controlled trial", q, re.IGNORECASE
         ):
-            c_text = "化疗/安慰剂/标准治疗（未显式声明，按 RCT 常规对照预设，建议确认）"
+            c_text = "未明确（问题未指定对照，请人工确认）"
         if not o_text and (p_text or i_text):
-            o_text = "疗效（主要终点，如缓解率/无进展生存期/总生存期）与安全性（不良事件）"
+            o_text = "未明确（问题未指定结局指标，请人工确认）"
 
         return {"P": p_text, "I": i_text, "C": c_text, "O": o_text}
 
@@ -1725,7 +1876,8 @@ class LiteratureSearchService:
         """
         raw = (query or "").strip()
         if not raw:
-            return {"term": "", "original": raw, "translated_terms": [], "method": "empty"}
+            # 空检索词属于用户输入问题: 不构建检索式, 返回 error 而非空 term
+            return {"error": "检索词不能为空", "original": raw, "translated_terms": [], "method": "empty"}
 
         # 纯英文/无中文：直接使用
         if not _has_cjk(raw):
@@ -1786,14 +1938,22 @@ class LiteratureSearchService:
         filtered_terms: List[str] = []
         parent_lower_to_term: Dict[str, str] = {}
 
-        # PASS 0: 分离研究类型（RCT / 系统评价 / meta 分析…）
-        # 研究类型不作为自由文本 AND，而是转换为 PubMed [pt] 出版物类型过滤器，
-        # 否则「Randomized Controlled Trial」这类标签会被当成标题/摘要词而 0 命中。
+        # PASS 0: 分离研究类型（RCT / 系统评价 / meta 分析…），分两类处理：
+        #   0.1 有 [pt] 过滤器的研究类型 → 转为 PubMed 出版物类型过滤器，不作为
+        #       自由文本 AND（否则「Randomized Controlled Trial」这类标签会被当成
+        #       标题/摘要词而 0 命中）。
+        #   0.2 无 [pt] 过滤器的研究类型（真实世界证据类）→ 从自由文本 AND 剥离，
+        #       仅作结果侧标签披露（见 _split_study_type_no_filter）。
         study_type_filter, study_type_terms, concept_terms = (
             LiteratureSearchService._split_study_type(all_terms)
         )
+        study_type_labels, concept_terms = (
+            LiteratureSearchService._split_study_type_no_filter(concept_terms)
+        )
         for t in study_type_terms:
             removal_reasons[t] = self._STUDY_TYPE_FILTER_REASON
+        for t in study_type_labels:
+            removal_reasons[t] = self._STUDY_TYPE_LABEL_REASON
 
         # PASS 1: 停用词移除（仅对非研究类型术语；研究类型已转为 [pt] 过滤器）
         for t in concept_terms:
@@ -1851,21 +2011,17 @@ class LiteratureSearchService:
                 "removal_reasons": removal_reasons,
                 "study_type_filter": study_type_filter,
                 "study_type_terms": study_type_terms,
+                "study_type_labels": study_type_labels,
             }
 
         # 概念排序（决定渐进放宽时「从末尾丢弃」的先后）：
-        # 疾病/人群概念置前（最后丢弃），分期/治疗线数限定词置末（最先丢弃）。
+        # 疾病/人群概念置前（最后丢弃），非核心限定词置末（最先丢弃）。
         # 旧实现按翻译顺序 AND，会把「Carcinoma Non-Small-Cell Lung」放在末尾，
         # 导致放宽时最先丢弃最核心的人群概念，检索结果偏离主题。
         filtered_terms.sort(key=self._concept_rank)
 
-        # 构建检索式：概念间 AND；每个概念用 MeSH+tiab 联合块（避免 MeSH 全称 0 命中）。
-        parts: List[str] = []
-        for t in filtered_terms:
-            if self._concept_rank(t) == 2:
-                parts.append(self._qualifier_block(t))
-            else:
-                parts.append(self._concept_block(t))
+        # 构建检索式：概念间 AND；每个概念用统一检索块（单源 DRY，见 _build_concept_clause）。
+        parts: List[str] = [self._build_concept_clause(t) for t in filtered_terms]
         term = " AND ".join(parts)
         # 研究类型以 [pt] 过滤器并入检索式（而非自由文本 AND）
         if study_type_filter:
@@ -1880,6 +2036,7 @@ class LiteratureSearchService:
             "removal_reasons": removal_reasons,
             "study_type_filter": study_type_filter,
             "study_type_terms": study_type_terms,
+            "study_type_labels": study_type_labels,
             "method": method,
         }
 
@@ -1906,8 +2063,9 @@ class LiteratureSearchService:
         study_type_filter（研究类型 [pt] 过滤器）在放宽过程中始终保留：用户明确
         要求「已发表 RCT」时，放宽只应削减主题概念，不应悄悄丢弃研究类型限定。
 
-        放宽口径（本次修正）：只允许丢弃「分期/治疗线数」等限定词（_concept_rank==2），
-        人群/疾病（rank 0）与干预/结局（rank 1）概念一律保留。旧实现按末尾逐概念丢弃，
+        放宽口径（本次修正）：只允许丢弃「非核心限定词」（_is_relax_droppable）——
+        分期/治疗线数、高危人群限定、分子分型自由短语、以及无 [pt] 过滤器的研究类型
+        标签；人群/疾病（rank 0）与核心干预/结局概念一律保留。旧实现按末尾逐概念丢弃，
         会把 Pemetrexed、Platinum 等核心干预概念一并丢掉，导致放宽后纳入与 PICO 干预
         完全无关的文献（检索精度塌陷）。若没有任何可安全丢弃的限定词，则宁可返回严格
         结果（可能不足最小期望），也不牺牲干预精确性。
@@ -1931,8 +2089,10 @@ class LiteratureSearchService:
             # （即使 < _min，也比空强）
             return res
 
-        # 仅「分期/治疗线数」限定词可被丢弃（从最末尾、最不核心者开始）
-        droppable = [t for t in terms if self._concept_rank(t) == 2]
+        # 仅「非核心限定词」可被丢弃（从最末尾、最不核心者开始）：
+        # 分期/治疗线数、高危人群限定、分子分型自由短语、无 [pt] 过滤器的研究类型标签。
+        # 人群/疾病（rank 0）与核心干预/结局概念一律保留。
+        droppable = [t for t in terms if self._is_relax_droppable(t)]
         if not droppable:
             # 无任何可安全丢弃的限定词：保留全部核心概念，宁可结果偏少
             return res
@@ -1945,11 +2105,7 @@ class LiteratureSearchService:
         for drop_n in range(1, len(droppable) + 1):
             dropped = droppable[-drop_n:]           # 末尾（最不核心）优先丢弃
             sub = [t for t in terms if t not in dropped]
-            parts = [
-                (self._qualifier_block(t) if self._concept_rank(t) == 2
-                 else self._concept_block(t))
-                for t in sub
-            ]
+            parts = [self._build_concept_clause(t) for t in sub]
             relaxed_term = " AND ".join(parts)
             if study_type_filter:
                 relaxed_term = f"{relaxed_term} AND {study_type_filter}"
@@ -1978,7 +2134,8 @@ class LiteratureSearchService:
                 best["relax_note"] = (
                     f"放宽前严格检索式（{_strict_desc}）命中 {_orig_hits} 条"
                     f"（返回 {_orig_papers} 篇，不足最小期望 {_min} 篇）；"
-                    f"已移除分期/治疗线数限定词【{', '.join(dropped)}】，"
+                    f"已移除非核心限定词（分期/治疗线数/高危分型/研究类型标签）"
+                    f"【{', '.join(dropped)}】，"
                     f"放宽后实际检索式含 {len(sub)} 个概念：{', '.join(sub)}"
                     f"（命中 {res2.get('total_hits', 0)} 条，返回 {n_p} 篇）。"
                 )
@@ -2619,17 +2776,23 @@ class LiteratureSearchService:
     # 去重: 基于标题相似度
     # ------------------------------------------------------------------
     def _dedup(self, papers: List[Dict[str, Any]],
-               threshold: float = 0.85) -> List[Dict[str, Any]]:
+               threshold: float = _AP.dedup_threshold) -> List[Dict[str, Any]]:
         unique: List[Dict[str, Any]] = []
         for paper in papers:
             title = (paper.get("title") or "").strip().lower()
             is_dup = False
-            for kept in unique:
-                kept_title = (kept.get("title") or "").strip().lower()
-                sim = SequenceMatcher(None, title, kept_title).ratio()
-                if sim >= threshold:
-                    is_dup = True
-                    break
+            # 空/缺失标题：任意两篇空标题相似度 = 1.0 ≥ threshold，会把所有
+            # 「无标题」文献误合并为一篇，造成真实文献丢失。故标题为空时不参与
+            # 相似度去重，原样保留。
+            if title:
+                for kept in unique:
+                    kept_title = (kept.get("title") or "").strip().lower()
+                    if not kept_title:
+                        continue
+                    sim = SequenceMatcher(None, title, kept_title).ratio()
+                    if sim >= threshold:
+                        is_dup = True
+                        break
             if not is_dup:
                 unique.append(paper)
         return unique

@@ -33,7 +33,8 @@ const MarkdownRenderer = (function () {
           throwOnError: false,
           errorColor: "#ff6b6b",
           strict: false,
-          trust: true,
+          // 不开启 trust：KaTeX 默认 trust=false 会阻止 \href{javascript:...} 等
+          // 危险命令，避免渲染出可点击的恶意链接（P0-3）。
         });
       } catch (e) {
         // 渲染失败，回退
@@ -127,8 +128,14 @@ const MarkdownRenderer = (function () {
    */
   function authorizeUrl(url, rawAmp) {
     if (!url || typeof url !== "string") return url;
-    // 仅对本站交付物下载端点生效，避免把令牌泄漏给外链
-    if (url.indexOf("/api/v1/deliverables/") !== 0) return url;
+    // 仅对本站交付物下载端点生效，避免把令牌泄漏给外链。
+    // 需覆盖两类同源端点：
+    //   项目级 /api/v1/deliverables/{project_id}/...
+    //   任务节点级 /api/v1/tasks/{task_id}/deliverable（任务流节点卡片走此入口）
+    const isDeliverableUrl =
+      url.indexOf("/api/v1/deliverables/") === 0 ||
+      /^\/api\/v1\/tasks\/\d+\/deliverable(\?|$)/.test(url);
+    if (!isDeliverableUrl) return url;
     if (/[?&](amp;)?token=/.test(url)) return url;
 
     let token = "";
@@ -146,6 +153,48 @@ const MarkdownRenderer = (function () {
     const amp = rawAmp ? "&" : "&amp;";
     const sep = url.indexOf("?") >= 0 ? amp : "?";
     return url + sep + "token=" + encodeURIComponent(token);
+  }
+
+  /**
+   * 转义写入 HTML 属性值的字符串。
+   * 与 escapeHtml 的区别：当 `&` 已构成 HTML 实体时不再二次转义，
+   * 否则会把 authorizeUrl 追加的 `&amp;token=` 变成 `&amp;amp;token=` 而破坏下载 URL。
+   */
+  function escapeAttr(value) {
+    if (value === null || value === undefined) return "";
+    return String(value)
+      .replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#\d+|#x[0-9a-fA-F]+);)/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  /**
+   * URL 协议白名单：中和 javascript:/data: 等可执行脚本的危险协议（P0-2）。
+   * - kind="link"  放行 http/https/mailto/tel 与相对路径、#锚点、?查询；
+   * - kind="image" 仅放行 http/https/相对路径与受控 data:image；
+   * - 危险协议返回空串，由调用方渲染为空属性（不产生可执行链接）。
+   */
+  function sanitizeUrl(url, kind) {
+    if (!url || typeof url !== "string") return "";
+    // 去掉控制字符，防 "java\tscript:" 之类绕过协议检测
+    var u = url.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+    if (!u) return "";
+    var lower = u.toLowerCase();
+    if (/^(?:javascript|vbscript|data|blob|file):/i.test(lower)) {
+      if (kind === "image" && /^data:image\/(?:png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(lower)) {
+        return u;
+      }
+      return "";
+    }
+    if (/^[a-z][a-z0-9+.\-]*:/i.test(lower)) {
+      if (/^https?:/i.test(lower)) return u;
+      if (kind !== "image" && /^(?:mailto|tel):/i.test(lower)) return u;
+      return "";
+    }
+    // 无协议：相对路径 / 绝对路径 / #锚点 / ?查询 一律放行
+    return u;
   }
 
   /**
@@ -173,9 +222,11 @@ const MarkdownRenderer = (function () {
       /!\[([^\]]*)\]\(([^)]+)\)/g,
       function (m, alt, url) {
         const idx = imgStore.length;
+        // 协议白名单（仅 image）+ 属性转义：防 javascript:/data: 与属性注入（P0-1/P0-2）
+        const safeSrc = escapeAttr(authorizeUrl(sanitizeUrl(url.trim(), "image")));
         imgStore.push(
-          '<img class="md-image" src="' + authorizeUrl(url.trim()) +
-            '" alt="' + alt + '" loading="lazy">'
+          '<img class="md-image" src="' + safeSrc +
+            '" alt="' + escapeAttr(alt) + '" loading="lazy">'
         );
         return "\x00IMG" + idx + "\x00";
       }
@@ -188,11 +239,20 @@ const MarkdownRenderer = (function () {
        抽成占位符，只把标签文字留在原位继续参与后续规则。 */
     const linkStore = [];
     result = result.replace(
-      /\[([^\]]+)\]\(([^)]+)\)/g,
+      /* 链接目标允许一级成对括号，保证含括号的 DOI
+         （如 10.1016/s1470-2045(17)30074-8）不被首个 ")" 提前截断。
+         链接文字同样允许一层成对括号（部分文献标题本身带 []，
+         如中文/译名标题 "[Diabetes mellitus...]."），否则 [[标题]](url)
+         这种写法无法被识别为链接；同时禁止跨行，避免游离的 "[" 与
+         远处 "]" 误配。 */
+      /\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/g,
       function (m, label, url) {
         const idx = linkStore.length;
+        // 与图片同口径：URL 协议白名单（link）+ 属性转义，中和 javascript:/data:
+        // 等危险协议与属性注入（D-2）。
+        const safeHref = escapeAttr(authorizeUrl(sanitizeUrl(url.trim(), "link")));
         linkStore.push(
-          '<a href="' + authorizeUrl(url.trim()) +
+          '<a href="' + safeHref +
             '" target="_blank" rel="noopener">'
         );
         return "\x00LNK" + idx + "\x00" + label + "</a>";
@@ -208,8 +268,13 @@ const MarkdownRenderer = (function () {
     // 斜体 *text* (避免和粗体冲突)
     result = result.replace(/(?<!\*)\*([^\*]+)\*(?!\*)/g, '<em>$1</em>');
 
-    // 斜体 _text_
-    result = result.replace(/(?<!_)_([^_]+)_(?!_)/g, '<em>$1</em>');
+    // 斜体 _text_（前后必须是词边界：下划线若与字母数字相邻，
+    // 说明它是标识符的一部分，如 f_effect、num_groups、文件名 a_b_c，
+    // 不能当作斜体标记，否则会把整段吞成 <em> 并破坏参数名。）
+    result = result.replace(
+      /(?<![A-Za-z0-9_])_([^_]+)_(?![A-Za-z0-9_])/g,
+      '<em>$1</em>'
+    );
 
     // 删除线 ~~text~~
     result = result.replace(/~~([^~]+)~~/g, '<del>$1</del>');

@@ -20,6 +20,76 @@ from app.db.models import HealthPlan, Patient, Task  # noqa: E402
 from app.services.scale_seed import ensure_seed_scales  # noqa: E402
 
 
+class MemoryLogWriter:
+    """测试用同步日志收集器，接口与 MongoLogWriter 的查询入口保持一致。"""
+
+    def __init__(self):
+        self.events = []
+        self.run_plans = {}
+
+    def enqueue(self, collection, document):
+        doc = dict(document)
+        if doc.get("plan_id") is None and doc.get("run_id") in self.run_plans:
+            doc["plan_id"] = self.run_plans[doc["run_id"]]
+        self.events.append((collection, doc))
+        return doc.get("event_id")
+
+    def link_run_to_plan(self, run_id, plan_id):
+        self.run_plans[run_id] = plan_id
+        for _collection, doc in self.events:
+            if doc.get("run_id") == run_id and doc.get("plan_id") is None:
+                doc["plan_id"] = plan_id
+
+    def documents(self, collection):
+        return [doc for name, doc in self.events if name == collection]
+
+    def find_documents(self, collection, query=None, *, sort=None, limit=0):
+        query = query or {}
+        rows = [
+            doc for name, doc in self.events
+            if name == collection and self._matches(doc, query)
+        ]
+        for key, direction in reversed(sort or []):
+            rows.sort(key=lambda row: row.get(key) or 0, reverse=direction < 0)
+        if limit:
+            rows = rows[:limit]
+        return rows
+
+    @staticmethod
+    def _matches(doc, query):
+        for key, expected in query.items():
+            actual = doc.get(key)
+            if isinstance(expected, dict):
+                for operator, value in expected.items():
+                    if operator == "$gte" and not actual >= value:
+                        return False
+                    if operator == "$lt" and not actual < value:
+                        return False
+                    if operator == "$lte" and not actual <= value:
+                        return False
+                    if operator == "$gt" and not actual > value:
+                        return False
+                    if operator == "$in" and actual not in value:
+                        return False
+                    if operator == "$ne" and actual == value:
+                        return False
+            elif actual != expected:
+                return False
+        return True
+
+
+@pytest.fixture(autouse=True)
+def mongo_logs():
+    from app.services import mongo_log_service
+
+    writer = MemoryLogWriter()
+    mongo_log_service.set_writer(writer)
+    try:
+        yield writer
+    finally:
+        mongo_log_service.set_writer(None)
+
+
 @pytest.fixture()
 def db():
     """事务隔离的数据库会话，用例结束自动回滚。"""

@@ -53,6 +53,7 @@ def write_audit(
     duration_ms: float,
     request: Optional[Any],
     response: Optional[Any],
+    request_scope: Optional[Dict[str, Any]] = None,
 ) -> None:
     """写入一条接口调用审计记录；任何异常仅吞掉并告警，不向上抛出。"""
     try:
@@ -68,6 +69,8 @@ def write_audit(
             "request": request,
             "response": response,
         }
+        if request_scope is not None:
+            request_scope["wcdm_openapi_audit"] = record
         line = json.dumps(record, ensure_ascii=False, default=str)
         with _lock:
             _audit_logger.info(line)

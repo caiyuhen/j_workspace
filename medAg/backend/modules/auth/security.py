@@ -24,6 +24,7 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
 from typing import Any, Dict, Optional
 
@@ -106,11 +107,12 @@ def create_access_token(
     return f"{payload_b64}.{_sign(payload_b64)}"
 
 
-def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+def _verify_and_parse(token: str) -> Optional[Dict[str, Any]]:
     """
-    校验并解出令牌载荷。
-    任何异常（格式错误、签名不符、已过期）统一返回 None，
-    由调用方决定抛 401 还是匿名放行。
+    校验签名并解析令牌载荷，但**不检查 exp**。
+
+    供吊销流程使用：即便令牌已过期也要能取到它的 jti，
+    否则过期令牌的登出会变成静默失败。校验失败统一返回 None。
     """
     if not token or not isinstance(token, str) or "." not in token:
         return None
@@ -118,8 +120,87 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         payload_b64, sig = token.rsplit(".", 1)
         if not hmac.compare_digest(_sign(payload_b64), sig):
             return None
-        payload = json.loads(_b64d(payload_b64).decode("utf-8"))
+        return json.loads(_b64d(payload_b64).decode("utf-8"))
+    except Exception:
+        return None
+
+
+# ============================================================
+# 令牌吊销注册表（登出即失效）
+#
+# 令牌是无状态 HMAC 签名令牌，服务端没有会话表，登出天然无法让令牌失效。
+# 这里维护一个 jti -> exp 的内存吊销表，decode 时命中即拒绝：
+#   - 键为令牌的 jti，值为其 exp（用于过期后剪枝）；
+#   - 用 threading.Lock 保护，保证多线程/多 worker 下的读写安全；
+#   - 单进程内存实现，多实例部署需替换为 Redis 等共享存储。
+# ============================================================
+_REVOKED_TOKENS: Dict[str, int] = {}
+_REVOKE_LOCK = threading.Lock()
+_REVOKE_MAX_SIZE = 10000
+
+
+def _prune_revoked_locked(now: int) -> None:
+    """剪掉已过期条目，避免吊销表随运行时间无界增长。
+
+    调用方必须已持有 _REVOKE_LOCK。
+    """
+    expired = [jti for jti, exp in _REVOKED_TOKENS.items() if int(exp) < now]
+    for jti in expired:
+        _REVOKED_TOKENS.pop(jti, None)
+
+
+def _is_revoked(jti: Optional[str]) -> bool:
+    """判断 jti 是否在吊销表中（空 jti 视为未吊销）。"""
+    if not jti:
+        return False
+    with _REVOKE_LOCK:
+        return jti in _REVOKED_TOKENS
+
+
+def revoke_access_token(token: str) -> bool:
+    """
+    吊销令牌：把 jti -> exp 记入内存吊销表。
+
+    成功后该令牌（即便尚未过期）在 decode_access_token 中一律被判为非法。
+    令牌格式非法或缺少 jti 时返回 False。
+    """
+    payload = _verify_and_parse(token)
+    if not payload:
+        return False
+    jti = payload.get("jti")
+    if not jti:
+        return False
+    try:
+        exp = int(payload.get("exp", 0))
+    except (TypeError, ValueError):
+        exp = 0
+    now = int(time.time())
+    with _REVOKE_LOCK:
+        _prune_revoked_locked(now)
+        _REVOKED_TOKENS[str(jti)] = exp
+        # 超过上限时按 exp 升序淘汰最旧的一批，保证内存有界
+        if len(_REVOKED_TOKENS) > _REVOKE_MAX_SIZE:
+            overflow = len(_REVOKED_TOKENS) - _REVOKE_MAX_SIZE
+            for old_jti, _ in sorted(_REVOKED_TOKENS.items(),
+                                     key=lambda kv: kv[1])[:overflow]:
+                _REVOKED_TOKENS.pop(old_jti, None)
+    return True
+
+
+def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+    """
+    校验并解出令牌载荷。
+    任何异常（格式错误、签名不符、已过期、已吊销）统一返回 None，
+    由调用方决定抛 401 还是匿名放行。
+    """
+    payload = _verify_and_parse(token)
+    if not payload:
+        return None
+    try:
         if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        # 已登出（jti 在吊销表中）的令牌一律拒绝
+        if _is_revoked(payload.get("jti")):
             return None
         return payload
     except Exception:

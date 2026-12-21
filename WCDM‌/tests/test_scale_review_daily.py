@@ -88,7 +88,7 @@ def _binding(db, patient, plan, task, definition, period_key):
 
 
 def test_pending_llm_scale_is_not_selected_or_scored_until_explicit_review(
-    db, patient, plan
+    db, patient, plan, mongo_logs
 ):
     definition = _definition(db)
     task = _task(db, patient, plan, category="心理作息", title="情绪睡眠评估")
@@ -105,13 +105,13 @@ def test_pending_llm_scale_is_not_selected_or_scored_until_explicit_review(
     submission = scale_service.submit(db, binding.id, patient.id, {"q1": 0})
     assert submission.status == "SUBMITTED"
 
-    from app.db.models import ScaleReviewAudit
-
-    audit = db.query(ScaleReviewAudit).filter_by(scale_id=definition.id).one()
-    assert audit.reviewer == "doctor-1"
-    assert audit.action == "APPROVE"
-    assert audit.schema_hash == definition.schema_hash
-    assert audit.schema_version == definition.version
+    audits = mongo_logs.find_documents("scale_review_audit", {"scale_id": definition.id})
+    assert len(audits) == 1
+    audit = audits[0]
+    assert audit["reviewer"] == "doctor-1"
+    assert audit["action"] == "APPROVE"
+    assert audit["schema_hash"] == definition.schema_hash
+    assert audit["schema_version"] == definition.version
 
 
 def test_changed_schema_after_approval_blocks_scoring_until_review(db, patient, plan):

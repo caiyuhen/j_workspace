@@ -32,13 +32,16 @@ const API_LONG_TIMEOUT_MS = API_LLM_TIMEOUT_MS;
    3) 普通对话的「用户可见等待上限」：CHAT_USER_WAIT_LIMIT_MS（下方常量）。
       这是前端唯一一处会主动 abort 的等待闸门（app.js 发消息流程），
       目的是避免后端/模型彻底挂起时界面无限转圈。
-   为什么需要 3)：聊天是非流式，前端要等整段返回；后端一次完整回答的最坏耗时
-   ≈ 单次推理(≤ ~150s，推理模型把 reasoning 计入 max_tokens 时更长)
-     + 断链/空内容重试退避(最长 ~324s) + 截断续写(数轮)。
-   取值必须 >= 后端实际耗时，否则前端会在后端已生成完整答案前误杀
-   （历史故障：原值 120s，模型需 ~150s，用户看到「等待超过 120 秒」错误气泡）。
+      该闸门在 app.js 中按「连续无新输出」计时：收到思考/正文/进度事件即续期，
+      因此长任务只要在推进就不会被误杀。
+   为什么需要 3)：后端一次完整回答的最坏耗时随任务类型差异极大——
+   普通问答约 ~150s；而「对话内重交付物完整生成」（研究方案/SAP/CSR 等逐章
+   生成）可达数十分钟。取值必须 >= 后端实际耗时，否则前端会在后端已生成
+   完整内容前误杀（历史故障：原值 120s，模型需 ~150s，用户看到「等待超过
+   120 秒」错误气泡；后为 600s，又对逐章长生成偏紧）。
+   现与后端 CHAT_TASK_TIMEOUT 默认值（6000s）对齐，避免前端先于后端掐断。
    ============================================================ */
-const CHAT_USER_WAIT_LIMIT_MS = 600000;
+const CHAT_USER_WAIT_LIMIT_MS = 6000000;
 
 /* 令牌在 localStorage 的键名。
    为什么用 localStorage 而不是内存变量：刷新页面后仍需保持登录态。
@@ -60,6 +63,33 @@ const ApiClient = (function () {
   function _full_jitter(base, attempt) {
     const exp = Math.pow(base, attempt);
     return Math.random() * exp * 1000;
+  }
+
+  /**
+   * 可被外部 abort 打断的退避等待（D-6）。
+   * request() 在重试退避前会先解绑外部 abort 监听以避免监听泄漏，导致等待期间
+   * 不再响应取消。此处在等待期间自行挂一个一次性 abort 监听：
+   * @returns {Promise<boolean>} resolve(true) 表示等待途中被外部取消，
+   *                             resolve(false) 表示正常睡满退避时长。
+   */
+  function _abortableSleep(delay, outer) {
+    return new Promise(function (resolve) {
+      if (outer && outer.aborted) { resolve(true); return; }
+      let settled = false;
+      const timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        if (outer) outer.removeEventListener("abort", onAbort);
+        resolve(false);
+      }, delay);
+      function onAbort() {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      }
+      if (outer) outer.addEventListener("abort", onAbort);
+    });
   }
 
   /**
@@ -333,8 +363,16 @@ const ApiClient = (function () {
                 retry_type: 'http-status',
               }
             });
-            await new Promise(r => setTimeout(r, delay));
+            // 退避等待可被外部 abort 打断（D-6），不再是无条件 sleep
+            var _httpBackoffCanceled = await _abortableSleep(delay, outer);
             _wtStop(_httpRetryTimer, { status: 'ok', reason: 'retry-sleep-done' });
+            if (_httpBackoffCanceled) {
+              const cancelErr = new Error("请求已取消");
+              cancelErr.status = 0;
+              cancelErr.canceled = true;
+              _finalStatus = 'cancel';
+              throw cancelErr;
+            }
             continue;
           }
 
@@ -390,8 +428,16 @@ const ApiClient = (function () {
                 retry_type: 'network-typeerror',
               }
             });
-            await new Promise(r => setTimeout(r, delay));
+            // 退避等待可被外部 abort 打断（D-6）
+            var _netBackoffCanceled = await _abortableSleep(delay, outer);
             _wtStop(_netRetryTimer, { status: 'ok', reason: 'retry-sleep-done' });
+            if (_netBackoffCanceled) {
+              const cancelErr2 = new Error("请求已取消");
+              cancelErr2.status = 0;
+              cancelErr2.canceled = true;
+              _finalStatus = 'cancel';
+              throw cancelErr2;
+            }
             continue;
           }
           _finalStatus = 'network-error';
@@ -477,6 +523,282 @@ const ApiClient = (function () {
     });
   }
 
+  // 「显示思考」开关的请求级镜像：由 app.js 初始化与切换时调用 setShowReasoning 同步。
+  // 默认 true（与改造前一致：后端有推理内容就下发）。
+  var _showReasoning = true;
+
+  /** 设置是否请求后端的思考过程（reasoning）事件。 */
+  function setShowReasoning(enabled) {
+    _showReasoning = !!enabled;
+  }
+
+  /**
+   * AI 对话（SSE 流式版）：边接收模型思考过程、边等待最终结果。
+   * POST /api/v1/chat  （stream=true, show_reasoning=true）
+   *
+   * 事件协议（后端 _chat_event_stream）：
+   *   event: start      data: {}
+   *   event: reasoning  data: {"text": "..."}   增量思考内容，可能多次
+   *   event: content    data: {"text": "..."}   增量正文内容，可能多次
+   *   event: progress   data: {"elapsed_seconds": 10}
+   *   event: result     data: {...与非流式返回完全一致的 JSON...}
+   *   event: error      data: {"error": "..."}
+   *   event: done       data: [DONE]
+   *
+   * @param {Object} handlers - { onStart, onReasoning(text), onContent(text), onProgress(obj), onDone }
+   * @param {Object} options - { signal }
+   * @returns {Promise<Object>} result 事件里的完整 JSON（供复用非流式渲染逻辑）
+   */
+  async function chatStream(message, module, context, modelId, conversationId,
+                            attachments, handlers, options) {
+    handlers = handlers || {};
+    options = options || {};
+    var body = {
+      message: message,
+      module: module || "general",
+      context: context || null,
+      stream: true,
+      show_reasoning: _showReasoning,
+    };
+    if (modelId) { body.model_id = modelId; }
+    if (conversationId) { body.conversation_id = conversationId; }
+    if (attachments && attachments.length) { body.attachments = attachments; }
+
+    var headers = { "Content-Type": "application/json" };
+    var tk = getToken();
+    if (tk) { headers["Authorization"] = "Bearer " + tk; }
+
+    var response;
+    try {
+      response = await fetch(API_BASE + "/api/v1/chat", {
+        method: "POST",
+        headers: headers,
+        body: JSON.stringify(body),
+        signal: options.signal || null,
+      });
+    } catch (netErr) {
+      // 与 request() 口径一致：外部 abort（停止按钮 / 软熔断）统一转成 canceled 错误，
+      // 供 app.js 的 catch 分支区分「用户主动停止」与「等待超时中止」。
+      if (netErr && netErr.name === "AbortError") {
+        var ce = new Error("请求已取消");
+        ce.status = 0;
+        ce.canceled = true;
+        throw ce;
+      }
+      var ne = new Error("网络请求失败");
+      ne.cause = netErr;
+      throw ne;
+    }
+
+    if (!response.ok) {
+      var detail = "";
+      try {
+        var j = await response.json();
+        detail = (j && (j.detail || j.message || j.error)) || "";
+      } catch (_) { /* 非 JSON 错误体：用状态码兜底 */ }
+      if (response.status === 401) {
+        clearToken();
+        if (typeof _onAuthRequired === "function") {
+          try { _onAuthRequired(detail || "登录已过期"); } catch (_) {}
+        }
+      }
+      var err = new Error(detail || ("请求失败 (" + response.status + ")"));
+      err.status = response.status;
+      throw err;
+    }
+
+    return await _readSSEBody(response, handlers);
+  }
+
+  /**
+   * 断线重连：挂回指定会话仍在后台运行的生成（SSE，GET）。
+   *
+   * 对标 TRAE「任务与连接解耦」：页面刷新 / 切换会话再回来 / 网络抖动后，前端调用
+   * 本方法重新订阅后台仍在跑的生成。后端首帧发 ``event: resume``（全量快照），
+   * 随后继续增量下发 reasoning/content/progress，最后 ``result`` + ``done``。
+   * 若该会话没有正在跑的生成，后端只回一帧 ``done``（onDone 会被回调，result 为 null）。
+   *
+   * @param {number} conversationId - 会话 ID
+   * @param {Object} handlers - { onResume(snapshot), onStart, onReasoning, onContent, onProgress, onDone }
+   * @param {Object} options - { signal }
+   * @returns {Promise<Object|null>} result 事件 JSON；无进行中的生成时为 null
+   */
+  async function resumeChatStream(conversationId, handlers, options) {
+    handlers = handlers || {};
+    options = options || {};
+    if (!conversationId) { return null; }
+
+    var headers = {};
+    var tk = getToken();
+    if (tk) { headers["Authorization"] = "Bearer " + tk; }
+
+    var response;
+    try {
+      response = await fetch(
+        API_BASE + "/api/v1/chat/stream?conversation_id=" + encodeURIComponent(conversationId),
+        { method: "GET", headers: headers, signal: options.signal || null }
+      );
+    } catch (netErr) {
+      if (netErr && netErr.name === "AbortError") {
+        var ce = new Error("请求已取消");
+        ce.status = 0;
+        ce.canceled = true;
+        throw ce;
+      }
+      var ne = new Error("网络请求失败");
+      ne.cause = netErr;
+      throw ne;
+    }
+    if (!response.ok) {
+      var err = new Error("重连失败 (" + response.status + ")");
+      err.status = response.status;
+      throw err;
+    }
+    // 无进行中的生成：后端只回 done，result 保持 null。
+    var res = await _readSSEBody(response, handlers, { allowEmptyResult: true });
+    return res;
+  }
+
+  /**
+   * 读取 SSE 响应体并逐帧分发给 handlers。
+   * @param {Response} response
+   * @param {Object} handlers
+   * @param {Object} [opts] - { allowEmptyResult }：true 时「只有 done 无 result」不报错，返回 null
+   * @returns {Promise<Object|null>} result 事件 JSON
+   */
+  async function _readSSEBody(response, handlers, opts) {
+    opts = opts || {};
+    // 极老浏览器无 ReadableStream：退化为「整段读完后一次解析」，功能不缺失
+    if (!response.body || typeof response.body.getReader !== "function") {
+      return _parseSSEText(await response.text(), handlers, opts);
+    }
+
+    var reader = response.body.getReader();
+    var decoder = new TextDecoder("utf-8");
+    var buffer = "";
+    var result = null;
+    var streamError = null;
+    while (true) {
+      var part;
+      try {
+        part = await reader.read();
+      } catch (readErr) {
+        // 读取过程中被 abort（同一 signal）同样归一为 canceled，避免上层漏判。
+        if (readErr && readErr.name === "AbortError") {
+          var ce2 = new Error("请求已取消");
+          ce2.status = 0;
+          ce2.canceled = true;
+          throw ce2;
+        }
+        throw readErr;
+      }
+      if (part.done) { break; }
+      buffer += decoder.decode(part.value, { stream: true });
+      var parsed = _consumeSSEBuffer(buffer, handlers);
+      buffer = parsed.rest;
+      if (parsed.result !== null) { result = parsed.result; }
+      if (parsed.error) { streamError = parsed.error; }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      var tail = _consumeSSEBuffer(buffer + "\n\n", handlers);
+      if (tail.result !== null) { result = tail.result; }
+      if (tail.error) { streamError = tail.error; }
+    }
+    if (streamError) {
+      var se = new Error(streamError);
+      se.streamError = true;
+      throw se;
+    }
+    if (result === null && !opts.allowEmptyResult) {
+      throw new Error("流式响应缺少结果");
+    }
+    return result;
+  }
+
+  /** 切出缓冲区里「已完整」的 SSE 帧并分发；返回剩余未成帧内容与结果。 */
+  function _consumeSSEBuffer(buffer, handlers) {
+    // 兼容 CRLF 分隔（D-7）：仅把成对的 \r\n 归一为 \n，使 \r\n\r\n 亦能被
+    // indexOf("\n\n") 识别为帧边界；保留跨分片的孤立 \r（它可能是下一分片 \n 的前半）
+    // 以免误把 "\r" + "\n" 拼成帧分隔而错切。
+    var out = {
+      rest: String(buffer).replace(/\r\n/g, "\n"),
+      result: null,
+      error: null,
+    };
+    var idx;
+    while ((idx = out.rest.indexOf("\n\n")) !== -1) {
+      var frame = out.rest.slice(0, idx);
+      out.rest = out.rest.slice(idx + 2);
+      _dispatchSSEFrame(frame, handlers, out);
+    }
+    return out;
+  }
+
+  /** 解析单个 SSE 帧（event: / data: 行）并回调。 */
+  function _dispatchSSEFrame(frame, handlers, out) {
+    if (!frame) { return; }
+    var evt = "message";
+    var dataLines = [];
+    var lines = String(frame).split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (!line || line.charAt(0) === ":") { continue; }  // 注释/心跳
+      if (line.indexOf("event:") === 0) {
+        evt = line.slice(6).trim();
+      } else if (line.indexOf("data:") === 0) {
+        dataLines.push(line.slice(5).replace(/^ /, ""));
+      }
+    }
+    var raw = dataLines.join("\n");
+    var payload = null;
+    if (raw && raw !== "[DONE]") {
+      try { payload = JSON.parse(raw); } catch (_) { payload = null; }
+    }
+    if (evt === "reasoning") {
+      if (payload && typeof payload.text === "string" && payload.text &&
+          typeof handlers.onReasoning === "function") {
+        handlers.onReasoning(payload.text);
+      }
+    } else if (evt === "content") {
+      // 正文增量：气泡正文随生成逐段出现，不再等 result 一次性渲染。
+      if (payload && typeof payload.text === "string" && payload.text &&
+          typeof handlers.onContent === "function") {
+        handlers.onContent(payload.text);
+      }
+    } else if (evt === "progress") {
+      if (typeof handlers.onProgress === "function") { handlers.onProgress(payload || {}); }
+    } else if (evt === "resume") {
+      // 断线重连：后端下发的是「已积累的全量快照」（正文/思考/章节进度），
+      // 前端据此覆盖重建，而不是当作增量追加。
+      if (typeof handlers.onResume === "function") { handlers.onResume(payload || {}); }
+    } else if (evt === "start") {
+      if (typeof handlers.onStart === "function") { handlers.onStart(); }
+    } else if (evt === "result") {
+      out.result = payload;
+    } else if (evt === "error") {
+      out.error = (payload && payload.error) || "服务端处理异常";
+    } else if (evt === "done") {
+      if (typeof handlers.onDone === "function") { handlers.onDone(); }
+    }
+  }
+
+  /** 无 ReadableStream 时的退化解析：整段文本一次切帧。 */
+  function _parseSSEText(text, handlers, opts) {
+    opts = opts || {};
+    var out = { rest: "", result: null, error: null };
+    var normalized = String(text || "").replace(/\r\n/g, "\n");
+    var frames = normalized.split("\n\n");
+    for (var i = 0; i < frames.length; i++) {
+      _dispatchSSEFrame(frames[i], handlers, out);
+    }
+    if (out.error) { throw new Error(out.error); }
+    if (out.result === null && !opts.allowEmptyResult) {
+      throw new Error("流式响应缺少结果");
+    }
+    return out.result;
+  }
+
   /**
    * 停止指定会话正在运行的生成任务（前端「停止」按钮调用）。
    * 注意：这只是「取消后端任务」。前端同时还需 abort 本次 /chat 等待，二者缺一不可。
@@ -488,6 +810,52 @@ const ApiClient = (function () {
       method: "POST",
       body: JSON.stringify({ conversation_id: conversationId }),
       // 取消端点本身是轻量操作，用普通短超时即可，避免卡住「停止」按钮。
+      timeout: API_DEFAULT_TIMEOUT_MS,
+    });
+  }
+
+  /**
+   * 根据用户输入的提示词，动态生成分步向导配置。
+   * 由 LLM 分析提示词意图，返回 { title, steps: [...] }。
+   * @param {string} prompt - 用户输入的提示词
+   * @param {string} [attachmentContext] - 本轮附带资料的正文摘要（可选）。
+   *   传入后向导选项才能贴合附件内容，否则 LLM 会臆造与附件无关的研究主题。
+   * @param {number} [conversationId] - 当前会话 ID（可选）。本轮未带附件正文时，
+   *   后端据此回溯该会话最近一次带附件的消息，用其正文为向导接地（历史附件复用）。
+   * @returns {Promise<Object>} 向导配置
+   */
+  async function generateChatWizard(prompt, attachmentContext, conversationId) {
+    return request("/api/v1/chat/generate-wizard", {
+      method: "POST",
+      body: JSON.stringify({
+        prompt: prompt || "",
+        attachment_context: attachmentContext || "",
+        conversation_id: (conversationId != null && conversationId !== "") ? conversationId : null,
+      }),
+      // 向导生成是轻量 LLM 调用，用较短超时避免长时间等待
+      timeout: API_DEFAULT_TIMEOUT_MS,
+    });
+  }
+
+  /**
+   * 「优化您的输入」：把用户原始输入交给后端改写为更清晰的提示词。
+   * 后端在 LLM 不可用/失败时降级为原样返回（res.fallback=true）。
+   * @param {string} message - 用户原始输入
+   * @param {string} [module] - 当前模块，供后端做领域化改写
+   * @param {number} [conversationId] - 当前会话 ID（可选）
+   * @param {Object} [context] - 附加上下文（可选）
+   * @returns {Promise<Object>} { optimized, changes: string[], fallback: boolean }
+   */
+  async function optimizePrompt(message, module, conversationId, context) {
+    return request("/api/v1/chat/optimize-prompt", {
+      method: "POST",
+      body: JSON.stringify({
+        message: message || "",
+        module: module || "general",
+        conversation_id: conversationId || null,
+        context: context || null,
+      }),
+      // 轻量 LLM 调用，短超时避免用户长时间等待
       timeout: API_DEFAULT_TIMEOUT_MS,
     });
   }
@@ -506,6 +874,13 @@ const ApiClient = (function () {
 
   async function getConversationMessages(convId) {
     return request("/api/v1/conversations/" + encodeURIComponent(convId) + "/messages");
+  }
+
+  // 清空某会话的全部消息（保留会话本身）
+  async function clearConversationMessages(convId) {
+    return request("/api/v1/conversations/" + encodeURIComponent(convId) + "/messages", {
+      method: "DELETE",
+    });
   }
 
   async function regenerateConversationMessage(convId, msgId, modelId, context) {
@@ -721,6 +1096,13 @@ const ApiClient = (function () {
     return request("/api/v1/projects/active");
   }
 
+  /** 退出当前活跃项目（不删除项目，仅清空活跃标记） */
+  async function deactivateProject() {
+    return request("/api/v1/projects/active", {
+      method: "DELETE",
+    });
+  }
+
   // ============================================================
   // 多模型管理
   // ============================================================
@@ -920,14 +1302,28 @@ const ApiClient = (function () {
   /**
    * 标书撰写
    * POST /api/v1/proposal/write
+   * @param {object} protocol - 研究方案（结构化或 {content} 文本）
+   * @param {string} template - 标书模板
+   * @param {object} [protocolDocument] - 上传的研究方案文档（attachment 对象，含 content）
    */
-  async function proposalWrite(protocol, template) {
+  async function proposalWrite(protocol, template, protocolDocument) {
+    const body = {
+      protocol: protocol,
+      template: template || "national_fund",
+    };
+    // 后端 ProposalWriteRequest.protocol_document 读取 content 字段；
+    // 未上传时省略该键，以保留后端默认值 None。
+    if (protocolDocument) {
+      body.protocol_document = {
+        title: protocolDocument.title || null,
+        source: protocolDocument.source || null,
+        content: protocolDocument.content || "",
+        char_count: protocolDocument.char_count || 0,
+      };
+    }
     return request("/api/v1/proposal/write", {
       method: "POST",
-      body: JSON.stringify({
-        protocol: protocol,
-        template: template || "national_fund",
-      }),
+      body: JSON.stringify(body),
     });
   }
 
@@ -1822,6 +2218,15 @@ const ApiClient = (function () {
     return request("/api/v1/task-flows/" + flowId, { method: "DELETE" });
   }
 
+  /** 自动执行整条任务流：按依赖顺序推进（无模块节点标记完成，有模块节点依次真实执行）。
+      属长任务，用 API_LLM_TIMEOUT_MS 不设超时，避免整条流跑到一半被前端掐断。 */
+  async function autoExecuteTaskFlow(flowId) {
+    return request("/api/v1/task-flows/" + flowId + "/auto-execute", {
+      method: "POST",
+      timeout: API_LLM_TIMEOUT_MS,
+    });
+  }
+
   async function addTaskNode(flowId, payload) {
     return request("/api/v1/task-flows/" + flowId + "/tasks", {
       method: "POST",
@@ -1860,15 +2265,34 @@ const ApiClient = (function () {
     });
   }
 
+  /* 统一确认事项：读取 / 提交节点的待确认与请确认事项 */
+  async function getTaskConfirmations(taskId) {
+    return request("/api/v1/tasks/" + taskId + "/confirmations", { timeout: 15000 });
+  }
+
+  async function submitTaskConfirmations(taskId, decisions) {
+    return request("/api/v1/tasks/" + taskId + "/confirmations", {
+      method: "POST",
+      body: JSON.stringify({ decisions: decisions || [] }),
+      timeout: 30000,
+    });
+  }
+
   return {
     checkHealth: checkHealth,
     getModules: getModules,
     chat: chat,
+    chatStream: chatStream,
+    resumeChatStream: resumeChatStream,
+    setShowReasoning: setShowReasoning,
     cancelChat: cancelChat,
+    generateChatWizard: generateChatWizard,
+    optimizePrompt: optimizePrompt,
     // 会话管理
     listConversations: listConversations,
     createConversation: createConversation,
     getConversationMessages: getConversationMessages,
+    clearConversationMessages: clearConversationMessages,
     regenerateConversationMessage: regenerateConversationMessage,
     renameConversation: renameConversation,
     deleteConversation: deleteConversation,
@@ -1901,6 +2325,7 @@ const ApiClient = (function () {
     deleteProject: deleteProject,
     activateProject: activateProject,
     getActiveProject: getActiveProject,
+    deactivateProject: deactivateProject,
     literatureSearch: literatureSearch,
     literatureResolve: literatureResolve,
     paperRead: paperRead,
@@ -2047,12 +2472,15 @@ const ApiClient = (function () {
     getTaskFlow: getTaskFlow,
     updateTaskFlow: updateTaskFlow,
     deleteTaskFlow: deleteTaskFlow,
+    autoExecuteTaskFlow: autoExecuteTaskFlow,
     addTaskNode: addTaskNode,
     updateTaskNode: updateTaskNode,
     deleteTaskNode: deleteTaskNode,
     reorderTaskNodes: reorderTaskNodes,
     getTaskContext: getTaskContext,
     executeTaskNode: executeTaskNode,
+    getTaskConfirmations: getTaskConfirmations,
+    submitTaskConfirmations: submitTaskConfirmations,
   };
 })();
 

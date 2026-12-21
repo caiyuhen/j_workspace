@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from sqlalchemy import inspect
@@ -31,6 +32,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.db.connection import SessionLocal
 from app.db import models as m
+from app.services import mongo_log_service as mongo_logs
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_OUT = "data/export/wcdm_full_snapshot.json"
 
@@ -64,6 +68,53 @@ def group_by(rows: list, fk: str) -> dict[Any, list]:
     for r in rows:
         out.setdefault(getattr(r, fk), []).append(r)
     return out
+
+
+_AUDIT_COLUMNS = tuple(c.name for c in m.AuditLog.__table__.columns)
+
+
+def _audit_sort_key(row: dict[str, Any]) -> tuple[datetime, Any]:
+    created_at = row.get("created_at")
+    if created_at is None:
+        created_at = datetime.max.replace(tzinfo=timezone.utc)
+    elif created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    else:
+        created_at = created_at.astimezone(timezone.utc)
+    return created_at, row.get("id") or 0
+
+
+def load_merged_audit_logs(db: Any) -> list[dict[str, Any]]:
+    """一次读取 Mongo 全量审计，与 PG 历史按 id/event_id 去重并按时间排序。"""
+    pg_rows = db.query(m.AuditLog).order_by(m.AuditLog.id.asc()).all()
+    merged = [row_dict(row) for row in pg_rows]
+    seen_ids = {row["id"] for row in merged if row.get("id") is not None}
+    seen_event_ids = {
+        f"pg:audit_log:{row['id']}" for row in merged if row.get("id") is not None
+    }
+
+    try:
+        mongo_rows = mongo_logs.find_documents("audit_log")
+    except Exception:
+        logger.warning(
+            "MongoDB 审计日志读取失败，仅保留 PostgreSQL 历史", exc_info=True
+        )
+        return sorted(merged, key=_audit_sort_key)
+
+    for doc in mongo_rows:
+        row_id = doc.get("id")
+        event_id = doc.get("event_id")
+        if row_id is not None and row_id in seen_ids:
+            continue
+        if event_id is not None and event_id in seen_event_ids:
+            continue
+        if row_id is not None:
+            seen_ids.add(row_id)
+        if event_id is not None:
+            seen_event_ids.add(event_id)
+        # 保持快照原表字段契约；event_id/_id/context 等迁移元数据不进入 JSON。
+        merged.append({name: doc.get(name) for name in _AUDIT_COLUMNS})
+    return sorted(merged, key=_audit_sort_key)
 
 
 # task.target 归一化后的固定键顺序。原始 JSONB 存在 7 种异构形态（指标型缺键、
@@ -383,7 +434,7 @@ def build_snapshot(db) -> dict[str, Any]:
     messages = db.query(m.Message).order_by(m.Message.id.asc()).all()
     assessments = db.query(m.Assessment).order_by(m.Assessment.id.asc()).all()
     attachments = db.query(m.Attachment).order_by(m.Attachment.id.asc()).all()
-    audit_logs = db.query(m.AuditLog).order_by(m.AuditLog.id.asc()).all()
+    audit_logs = load_merged_audit_logs(db)
     completions = db.query(m.TaskCompletion).order_by(m.TaskCompletion.id.asc()).all()
     scale_defs = db.query(m.ScaleDefinition).order_by(m.ScaleDefinition.id.asc()).all()
     bindings = db.query(m.ScaleBinding).order_by(m.ScaleBinding.id.asc()).all()
@@ -411,7 +462,10 @@ def build_snapshot(db) -> dict[str, Any]:
     msgs_by_conv = group_by(messages, "conversation_id")
     assessments_by_patient = group_by(assessments, "patient_id")
     attachments_by_patient = group_by(attachments, "patient_id")
-    audits_by_patient = group_by(audit_logs, "patient_id")
+    audits_by_patient: dict[Any, list[dict[str, Any]]] = {}
+    for audit in audit_logs:
+        if audit.get("patient_id") is not None:
+            audits_by_patient.setdefault(audit["patient_id"], []).append(audit)
 
     plan_version = {p.id: p.version for p in plans}
 
@@ -461,12 +515,12 @@ def build_snapshot(db) -> dict[str, Any]:
             pd["conversations"].append(cd)
         pd["attachments"] = [row_dict(x) for x in attachments_by_patient.get(p.id, [])]
         pd["assessments"] = [row_dict(x) for x in assessments_by_patient.get(p.id, [])]
-        pd["audit_logs"] = [row_dict(x) for x in audits_by_patient.get(p.id, [])]
+        pd["audit_logs"] = audits_by_patient.get(p.id, [])
         pd["health_plans"] = [plan_to_dict(pl) for pl in plans_by_patient.get(p.id, [])]
         patients_out.append(pd)
 
     # 审计日志存在 patient_id 为空的全局记录，单独归集，避免丢数据
-    global_audits = [row_dict(x) for x in audit_logs if x.patient_id is None]
+    global_audits = [x for x in audit_logs if x.get("patient_id") is None]
 
     counts = {
         "patient": len(patients),

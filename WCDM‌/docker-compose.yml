@@ -12,6 +12,10 @@ services:
       WCDM_DSN: ${WCDM_DSN:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       OOH_PRIVATE_KEY: ${OOH_PRIVATE_KEY:-}
+      WCDM_MONGO_URI: ${WCDM_MONGO_URI:-}
+      WCDM_MONGO_DB: ${WCDM_MONGO_DB:-wcdm_logs}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       # 结构化产出、导出、附件持久化到宿主机
       - ./data:/app/data

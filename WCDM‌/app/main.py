@@ -18,7 +18,9 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.db.connection import SessionLocal, init_db
+from app.services.mongo_log_service import get_writer, shutdown_writer
 from app.services.ooh_outbox_service import retry_pending_outbox
+from app.web.middleware.audit import AuditMiddleware
 from app.web.routes.api import router as api_router
 from app.web.routes.openapi import router as openapi_router
 from app.web.routes.pages import router as page_router
@@ -37,10 +39,13 @@ app = FastAPI(title="全病程管理 AI Agent", version="1.0.0")
 
 # 会话中间件：需求 1 的 p_id 存储载体（签名 cookie，防篡改）
 app.add_middleware(SessionMiddleware, secret_key="wcdm-session-secret-2026", same_site="lax")
+# 最后添加 = 最外层执行，可在 Session 读取后记录身份，并捕获未处理异常。
+app.add_middleware(AuditMiddleware)
 
 
 @app.on_event("startup")
 def _startup() -> None:
+    get_writer().start()
     init_db()  # 补缺建表，不动既有表
     # 幂等内置标准量表库（HADS/PSQI/症状自评），供量表任务模块使用
     from app.db.connection import SessionLocal
@@ -112,6 +117,7 @@ def _shutdown() -> None:
     if _scheduler is not None:
         _scheduler.shutdown(wait=False)
         _scheduler = None
+    shutdown_writer()
 
 
 app.mount(

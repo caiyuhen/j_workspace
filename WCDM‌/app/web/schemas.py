@@ -18,6 +18,9 @@ class OpenApiManageRequest(BaseModel):
     status: Literal["new", "ACTIVE"] = Field(
         ..., description="操作模式：new=触发 Hook+Loop 全流程生成；ACTIVE=读取库中最新一版计划/任务（不按库表 status 过滤）"
     )
+    task_id: Optional[str] = Field(
+        None, max_length=64, description="OOH 生成任务 ID，仅 status=new 时与本次新生成计划关联；省略或 ACTIVE 模式不改变计划关联"
+    )
 
 
 class OpenApiDraftPlanRequest(BaseModel):
@@ -46,6 +49,7 @@ class OpenApiPlanPayload(BaseModel):
     version: Optional[str] = Field("", description="计划版本标识")
     source: Optional[str] = Field("", description="来源标识")
     oohPlanId: Optional[int] = Field(None, description="回推 OOH 后获得的方案 ID，未回推为 null")
+    taskId: Optional[str] = Field(None, max_length=64, description="OOH 生成任务 ID，仅作只读回显；修改接口忽略该字段")
     validFrom: Optional[str] = Field("", description="生效时间，ISO 8601 字符串；空串表示不修改")
     validTo: Optional[str] = Field("", description="失效时间，ISO 8601 字符串；空串表示不修改")
     generatedAt: Optional[str] = Field("", description="生成时间，仅回显，服务端不写该字段")

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
 
 import pytest
 
 from app.db.models import AuditLog, Doctor, PlanDoctor, PlanExercise, PlanNutritionRule, PlanRevision
 from app.services import doctor_plan_service as svc
+from app.services import mongo_log_service as logs
 from app.services import plan_service
 
 
@@ -121,11 +123,16 @@ def test_draft_accumulates_and_merges(db, content_plan, doctors):
     assert rev2.changes == {"exercise_type": "游泳", "exercise_frequency": "每周3次"}
 
 
-def test_draft_writes_audit_log(db, content_plan, doctors):
+def test_draft_writes_audit_log(db, content_plan, doctors, mongo_logs):
     svc.ensure_owner_if_unassigned(db, content_plan, doctors[0])
     svc.save_draft(db, content_plan, doctors[0], {"exercise_type": "游泳"}, None)
-    logs = db.query(AuditLog).filter(AuditLog.hook == "DOCTOR_PLAN_EDIT").all()
-    assert any(l.action == "SAVE_DRAFT" and l.payload["doctor_name"] == "李医生" for l in logs)
+    rows = mongo_logs.find_documents("audit_log", {"hook": "DOCTOR_PLAN_EDIT"})
+    assert any(
+        row["action"] == "SAVE_DRAFT"
+        and row["payload"]["doctor_name"] == "李医生"
+        and row["plan_id"] == content_plan.id
+        for row in rows
+    )
 
 
 # ------------------------------------------------------------ 发布
@@ -269,11 +276,93 @@ def test_audit_logs_listed(db, content_plan, doctors):
     svc.ensure_owner_if_unassigned(db, content_plan, doctors[0])
     svc.save_draft(db, content_plan, doctors[0], {"exercise_type": "游泳"}, None)
     svc.publish(db, content_plan, doctors[0], {"exercise_type": "游泳"}, None)
-    logs = svc.list_audit_logs(db, content_plan)
-    actions = [l["action"] for l in logs]
+    rows = svc.list_audit_logs(db, content_plan)
+    actions = [l["action"] for l in rows]
     assert "SAVE_DRAFT" in actions and "PUBLISH" in actions
     # 倒序：发布在前
     assert actions[0] == "PUBLISH"
+
+
+def test_audit_logs_merge_pg_and_mongo_skipping_backfilled_pg_rows(
+    db, content_plan, mongo_logs
+):
+    pg_old = AuditLog(
+        patient_id=content_plan.patient_id,
+        hook="DOCTOR_PLAN_EDIT",
+        action="PG_OLD",
+        payload={"source": "pg-old"},
+        detail="old",
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    pg_backfilled = AuditLog(
+        patient_id=content_plan.patient_id,
+        hook="DOCTOR_PLAN_EDIT",
+        action="PG_BACKFILLED",
+        payload={"source": "pg-backfilled"},
+        created_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    db.add_all([pg_old, pg_backfilled])
+    db.flush()
+
+    def _mongo(action, created_at, **kwargs):
+        mongo_logs.enqueue("audit_log", logs.make_audit_document(
+            patient_id=content_plan.patient_id,
+            plan_id=content_plan.id,
+            hook="DOCTOR_PLAN_EDIT",
+            action=action,
+            payload={"source": action},
+            created_at=created_at,
+            **kwargs,
+        ))
+
+    _mongo("MONGO_NEW", datetime(2026, 1, 3, tzinfo=timezone.utc))
+    _mongo(
+        "PG_BACKFILLED",
+        pg_backfilled.created_at,
+        id=pg_backfilled.id,
+        event_id=f"pg:audit_log:{pg_backfilled.id}",
+    )
+
+    rows = svc.list_audit_logs(db, content_plan)
+
+    assert [row["action"] for row in rows] == [
+        "MONGO_NEW", "PG_BACKFILLED", "PG_OLD",
+    ]
+    assert all(set(row) == {"id", "action", "detail", "payload", "created_at"} for row in rows)
+    assert rows[-1] == {
+        "id": pg_old.id,
+        "action": "PG_OLD",
+        "detail": "old",
+        "payload": {"source": "pg-old"},
+        "created_at": pg_old.created_at.isoformat(),
+    }
+
+
+def test_audit_logs_mongo_failure_keeps_pg_history(
+    db, content_plan, monkeypatch, caplog
+):
+    pg_row = AuditLog(
+        patient_id=content_plan.patient_id,
+        hook="DOCTOR_PLAN_EDIT",
+        action="PG_HISTORY",
+        payload={"source": "pg"},
+    )
+    db.add(pg_row)
+    db.flush()
+
+    def _fail(*_args, **_kwargs):
+        raise RuntimeError("mongo unavailable")
+
+    monkeypatch.setattr(logs, "find_documents", _fail)
+    caplog.set_level("WARNING")
+
+    rows = svc.list_audit_logs(db, content_plan)
+
+    assert [row["action"] for row in rows] == ["PG_HISTORY"]
+    assert any(
+        record.levelname == "WARNING" and "mongo" in record.message.lower()
+        for record in caplog.records
+    )
 
 
 def test_edit_form_shape(db, content_plan, doctors):

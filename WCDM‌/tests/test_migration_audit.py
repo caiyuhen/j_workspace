@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from sqlalchemy import Float, Integer
+from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location(
@@ -182,6 +183,27 @@ def test_audit_detects_integer_blood_pressure_columns(monkeypatch):
         "plan_baseline_metric.systolic",
     ]
     assert result["schema_ok"] is False
+
+
+def test_audit_accepts_postgresql_double_precision_blood_pressure_columns(monkeypatch):
+    tables, columns, indexes, constraints, named = _complete_schema()
+    double_types = {
+        name: DOUBLE_PRECISION()
+        for name in migration._DECIMAL_COLUMNS["plan_baseline_metric"]
+    }
+    inspector = _FakeInspector(
+        tables,
+        columns,
+        indexes,
+        constraints,
+        column_types={"plan_baseline_metric": double_types},
+    )
+    conn = _install_fake_schema(monkeypatch, inspector, named)
+
+    result = migration.audit(conn)
+
+    assert result["type_mismatches"] == []
+    assert result["schema_ok"] is True
 
 
 def test_audit_does_not_treat_plain_unique_columns_as_partial_index_equivalent(monkeypatch):

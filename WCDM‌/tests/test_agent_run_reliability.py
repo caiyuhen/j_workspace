@@ -28,6 +28,16 @@ class _FakeOOH:
         return 910000 + len(self.calls)
 
 
+def _ignore_unrelated_outbox(db, plan_id):
+    """共享开发库可能有已提交的待投递事件；仅在当前测试事务内排除。"""
+    from app.db.models import OohOutboxEvent
+
+    db.query(OohOutboxEvent).filter(
+        OohOutboxEvent.status == "PENDING",
+        OohOutboxEvent.plan_id != plan_id,
+    ).update({"status": "DEAD"}, synchronize_session=False)
+
+
 def _engine_result(trace_id: str = "trace-run-test"):
     return SimpleNamespace(
         trace_id=trace_id,
@@ -82,6 +92,7 @@ def test_ooh_failure_leaves_backoff_outbox_and_retry_succeeds(db, patient):
     assert event.status == "PENDING"
     assert event.attempts == 1
     assert event.next_attempt_at is not None
+    _ignore_unrelated_outbox(db, plan.id)
 
     ooh.fail = False
     summary = retry_pending_outbox(db, ooh=ooh, force=True)
@@ -124,6 +135,7 @@ def test_outbox_retry_backfills_goal_codes_for_legacy_payload(db, plan):
     )
     db.add(event)
     db.flush()
+    _ignore_unrelated_outbox(db, plan.id)
 
     ooh = _FakeOOH()
 
@@ -134,6 +146,84 @@ def test_outbox_retry_backfills_goal_codes_for_legacy_payload(db, plan):
     sent_content = ooh.calls[0][1]
     goal = sent_content["goalSettingSMART"]["shortTerm"]["goals"][0]
     assert goal["goalCode"] == "G1"
+
+
+def test_pipeline_persists_task_id_with_plan(db, monkeypatch):
+    from app.db.models import HealthPlan
+
+    fake = _FakeEngine([_engine_result("trace-task-id-pipeline")])
+    monkeypatch.setattr(agent_service, "AgentEngine", lambda **kwargs: fake)
+    monkeypatch.setattr(
+        agent_service.scale_service, "bind_scales_for_plan", lambda *a, **k: []
+    )
+
+    real_save_plan = plan_service.save_plan
+    save_kwargs = {}
+
+    def _capture_save(*args, **kwargs):
+        save_kwargs.update(kwargs)
+        return real_save_plan(*args, **kwargs)
+
+    monkeypatch.setattr(agent_service.plan_service, "save_plan", _capture_save)
+
+    result = agent_service.run_full_pipeline(
+        db,
+        991800011,
+        ooh=_FakeOOH(),
+        llm=object(),
+        idempotency_key="generate-task-id-pipeline",
+        task_id="task-pipeline-10001",
+    )
+
+    assert save_kwargs["task_id"] == "task-pipeline-10001"
+    db.expire_all()
+    plan = db.get(HealthPlan, result["plan_id"])
+    assert plan.task_id == "task-pipeline-10001"
+
+
+def test_pipeline_passes_live_audit_and_does_not_replay_loop_log(
+    db, monkeypatch, mongo_logs
+):
+    result = _engine_result("trace-live-audit")
+    result.loop_log = [
+        {"stage": "plan_validation", "status": "fail", "detail": "historical replay"}
+    ]
+    fake = _FakeEngine([result])
+    captured = {}
+
+    def _factory(**kwargs):
+        captured.update(kwargs)
+        fake.audit = kwargs.get("audit_hook")
+        return fake
+
+    original_run = fake.run
+
+    def _run(*args, **kwargs):
+        fake.audit.record("ingest:done", detail="live", hook="ingest")
+        return original_run(*args, **kwargs)
+
+    fake.run = _run
+    monkeypatch.setattr(agent_service, "AgentEngine", _factory)
+    monkeypatch.setattr(
+        agent_service.scale_service, "bind_scales_for_plan", lambda *a, **k: []
+    )
+
+    response = agent_service.run_full_pipeline(
+        db, 991800012, ooh=_FakeOOH(), llm=object(),
+        idempotency_key="generate-live-audit",
+    )
+
+    assert captured["audit_hook"].run_id == response["run_id"]
+    actions = [doc["action"] for doc in mongo_logs.documents("audit_log")]
+    assert "ingest:done" in actions
+    assert "plan_validation:fail" not in actions
+    for collection in ("audit_log", "agent_run_event"):
+        docs = [
+            doc for doc in mongo_logs.documents(collection)
+            if doc.get("run_id") == response["run_id"]
+        ]
+        assert docs
+        assert all(doc.get("plan_id") == response["plan_id"] for doc in docs)
 
 
 def test_pipeline_reuses_engine_result_after_business_stage_failure(db, monkeypatch):
@@ -234,8 +324,10 @@ def test_pipeline_same_idempotency_key_replays_success_without_duplicates(
     assert run.plan_id == first["plan_id"]
 
 
-def test_pipeline_failure_is_recorded_and_same_key_can_retry(db, monkeypatch):
-    from app.db.models import AgentRun, AgentRunEvent
+def test_pipeline_failure_is_recorded_and_same_key_can_retry(
+    db, monkeypatch, mongo_logs
+):
+    from app.db.models import AgentRun
 
     fake = _FakeEngine([RuntimeError("llm unavailable"), _engine_result("trace-retry-key")])
     monkeypatch.setattr(agent_service, "AgentEngine", lambda **kwargs: fake)
@@ -252,11 +344,13 @@ def test_pipeline_failure_is_recorded_and_same_key_can_retry(db, monkeypatch):
     run = db.query(AgentRun).filter(AgentRun.idempotency_key == "generate-key-2").one()
     assert run.status == "FAILED"
     assert run.stage == "engine"
-    assert db.query(AgentRunEvent).filter(
-        AgentRunEvent.run_id == run.id,
-        AgentRunEvent.stage == "engine",
-        AgentRunEvent.status == "FAILED",
-    ).count() == 1
+    failed_events = [
+        doc for doc in mongo_logs.documents("agent_run_event")
+        if doc["run_id"] == run.id
+        and doc["stage"] == "engine"
+        and doc["status"] == "FAILED"
+    ]
+    assert len(failed_events) == 1
 
     result = agent_service.run_full_pipeline(
         db, 991800002, ooh=_FakeOOH(), llm=object(),
@@ -276,7 +370,7 @@ def test_concurrent_same_idempotency_key_creates_one_run_and_one_active_worker()
     from threading import Barrier
 
     from app.db.connection import SessionLocal
-    from app.db.models import AgentRun, AgentRunEvent
+    from app.db.models import AgentRun
     from app.services.agent_run_service import AgentRunAlreadyRunning, begin_run
 
     ooh_patient_id = 991800000 + (uuid.uuid4().int % 100000)
@@ -316,8 +410,5 @@ def test_concurrent_same_idempotency_key_creates_one_run_and_one_active_worker()
                 AgentRun.idempotency_key == key,
             ).all()
             for run in runs:
-                session.query(AgentRunEvent).filter(
-                    AgentRunEvent.run_id == run.id
-                ).delete(synchronize_session=False)
                 session.delete(run)
             session.commit()

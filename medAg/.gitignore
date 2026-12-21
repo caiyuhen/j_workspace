@@ -72,6 +72,12 @@ desktop.ini
 data/medag_server.err
 regen_result.json
 
+# ── 2026-12-16 补充：打包版运行时数据根（data/data 实测含 medag.db 40MB、
+#    settings.json 明文密钥、uploads 208MB、outputs 36MB，均为运行时生成物）──
+data/data/
+# ── 2026-12-16 补充：构建产物下载目录（实测 downloads/MedAg-windows-x64.exe 121MB）──
+downloads/
+
 # ── 测试与打包缓存 ──
 .pytest_cache/
 .mypy_cache/

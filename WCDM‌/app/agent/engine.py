@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -185,17 +186,27 @@ class AgentEngine:
         loop_log: List[Dict[str, Any]] = []
         rag_meta: List[Dict[str, Any]] = []
 
-        def emit(stage: str, status: str, detail: str = ""):
-            loop_log.append(self._log(trace_id, stage, status, detail))
+        def emit(stage: str, status: str, detail: str = "", **context: Any):
+            loop_log.append(self._log(
+                trace_id, stage, status, detail,
+                payload=context or None,
+            ))
             if progress:
                 progress(stage, status, detail)
 
         # ===== 入口适配：拉取患者快照 =====
+        ingest_started = time.perf_counter()
         emit("ingest", "start", f"拉取患者 {patient_id} OOH 数据")
         snapshot = self.ooh.fetch_patient_snapshot(patient_id)
         emit("ingest", "done",
              f"设备{len(snapshot.get('deviceData', []))}/量表{len(snapshot.get('surveyResults', {}))}/"
-             f"任务方案{len(snapshot.get('taskCompletion', []))}/诊次{len(snapshot.get('diagnosisData', []))}")
+             f"任务方案{len(snapshot.get('taskCompletion', []))}/诊次{len(snapshot.get('diagnosisData', []))}",
+             device_count=len(snapshot.get("deviceData", [])),
+             survey_count=len(snapshot.get("surveyResults", {})),
+             task_completion_count=len(snapshot.get("taskCompletion", [])),
+             diagnosis_count=len(snapshot.get("diagnosisData", [])),
+             fetch_status=dict(snapshot.get("fetchStatus") or {}),
+             duration_ms=round((time.perf_counter() - ingest_started) * 1000, 3))
 
         if snapshot.get("fetchStatus", {}).get("diagnosisData") == "error":
             emit("identity_guard", "fail", "诊次身份数据拉取失败，无法完成核验")
@@ -209,31 +220,45 @@ class AgentEngine:
         }
         id_result = self.identity_hook.run(snapshot, identity_context)
         if not id_result.passed:
-            emit("identity_guard", "fail", "; ".join(id_result.issues))
+            emit("identity_guard", "fail", "; ".join(id_result.issues),
+                 issues=id_result.issues, allow_unverified=identity_context["allow_unverified"])
             raise RuntimeError(f"身份守卫拦截：{id_result.feedback}")
         identity = id_result.data["identity"]
-        emit("identity_guard", "pass", f"本人={identity.get('NAME')} 病种={identity.get('DISTYPE')}")
+        emit("identity_guard", "pass", f"本人={identity.get('NAME')} 病种={identity.get('DISTYPE')}",
+             issues=[], allow_unverified=identity_context["allow_unverified"])
         from app.agent.hooks.fact_registry import build_fact_registry
 
         measured_facts = build_fact_registry(snapshot)
 
         # ===== Loop ①：LLM(RAG) 结构化 + 最小结构校验重试 =====
         emit("structure", "start", "LLM+RAG 结构化患者画像")
+        structure_started = time.perf_counter()
         structured: Dict[str, Any] = {}
         structure_feedback = ""
         for structure_attempt in range(1, self.plan_retries + 2):
+            attempt_started = time.perf_counter()
             if structure_attempt == 1:
                 structure_prompt = prompts.build_structured_prompt(snapshot, identity)
             else:
                 structure_prompt = prompts.build_structured_retry_prompt(
                     structured, structure_feedback
                 )
-            structured_resp = self.llm.chat_json(
-                structure_prompt,
-                session_id=(
-                    f"wcdm-{patient_id}-struct-{trace_id[:8]}-{structure_attempt}"
-                ),
-            )
+            try:
+                structured_resp = self.llm.chat_json(
+                    structure_prompt,
+                    session_id=(
+                        f"wcdm-{patient_id}-struct-{trace_id[:8]}-{structure_attempt}"
+                    ),
+                )
+            except Exception as exc:
+                emit(
+                    "structure", "fail", f"第 {structure_attempt} 轮结构化生成异常：{exc}",
+                    attempt=structure_attempt,
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                    duration_ms=round((time.perf_counter() - attempt_started) * 1000, 3),
+                )
+                raise
             structured = structured_resp["data"]
             if structure_attempt == 1:
                 rag_meta.append({"stage": "structure", **(structured_resp["raw"].get("rag_meta") or {})})
@@ -253,26 +278,47 @@ class AgentEngine:
                         structure_issues.append(
                             f"{key} 缺失或类型错误，应为 {expected_type.__name__}"
                         )
+            validation_duration_ms = round(
+                (time.perf_counter() - attempt_started) * 1000, 3
+            )
             if not structure_issues:
+                emit(
+                    "structure_validation", "pass",
+                    f"第 {structure_attempt} 轮结构化画像校验通过",
+                    attempt=structure_attempt,
+                    issues=[],
+                    duration_ms=validation_duration_ms,
+                )
                 break
             structure_feedback = "；".join(structure_issues)
             emit(
                 "structure_validation",
                 "fail",
                 f"第 {structure_attempt} 轮：{structure_feedback}",
+                attempt=structure_attempt,
+                issues=structure_issues,
+                duration_ms=validation_duration_ms,
             )
             if structure_attempt > self.plan_retries:
                 raise RuntimeError(
                     f"结构化结果经 {structure_attempt} 轮仍未通过校验：{structure_issues}"
                 )
-        emit("structure_validation", "pass", "结构化画像必需字段与类型校验通过")
         structured_file = self._dump_json(patient_id, trace_id, "structured", structured)
         # 网关 /upload_material 不接受 .json：JSON 本地留存，另渲染 Markdown 作为 RAG 附件
         attachment_file = self._dump_markdown(
             patient_id, trace_id, "structured_profile", structured,
             title=f"患者 {patient_id} 结构化健康画像",
         )
-        emit("structure", "done", f"画像落盘 {structured_file.name}，附件 {attachment_file.name}")
+        emit(
+            "structure", "done",
+            f"画像落盘 {structured_file.name}，附件 {attachment_file.name}",
+            attempts=structure_attempt,
+            field_counts={
+                key: len(structured.get(key) or [])
+                for key in ("diagnoses", "baselineMetrics", "dataGaps")
+            },
+            duration_ms=round((time.perf_counter() - structure_started) * 1000, 3),
+        )
 
         # 结构化附件上传 RAG，再以 file_paths 回传（需求 2 明确要求）
         file_paths: List[str] = []
@@ -297,9 +343,17 @@ class AgentEngine:
         feedback = ""
         # 需求 7：读取本系统历史已提交量表结果，作为新周期计划/任务调整依据
         prior_scale_results = self._load_prior_scales(patient_id)
+        plan_loop_started = time.perf_counter()
         while cycles < self.max_cycles:
             cycles += 1
-            emit("plan_generation", "start", f"第 {cycles} 轮生成计划")
+            attempt_started = time.perf_counter()
+            emit(
+                "plan_generation", "start", f"第 {cycles} 轮生成计划",
+                attempt=cycles,
+                max_attempts=self.max_cycles,
+                has_feedback=bool(feedback),
+                prior_scale_count=len(prior_scale_results),
+            )
             if cycles == 1:
                 prompt = prompts.build_plan_prompt(
                     structured, attachment_note, prior_scale_results=prior_scale_results
@@ -312,16 +366,34 @@ class AgentEngine:
                     prior_scale_results=prior_scale_results,
                     measured_facts=measured_facts,
                 )
-            plan_resp = self.llm.chat_json(
-                prompt,
-                schema_hint=None,
-                session_id=f"wcdm-{patient_id}-plan-{trace_id[:8]}",
-                file_paths=file_paths or None,
-            )
+            try:
+                plan_resp = self.llm.chat_json(
+                    prompt,
+                    schema_hint=None,
+                    session_id=f"wcdm-{patient_id}-plan-{trace_id[:8]}",
+                    file_paths=file_paths or None,
+                )
+            except Exception as exc:
+                emit(
+                    "plan_generation", "fail", f"第 {cycles} 轮计划生成异常：{exc}",
+                    attempt=cycles,
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                    duration_ms=round((time.perf_counter() - attempt_started) * 1000, 3),
+                )
+                raise
             plan = plan_resp["data"]
             if cycles == 1:
                 rag_meta.append({"stage": "plan", **(plan_resp["raw"].get("rag_meta") or {})})
+            emit(
+                "plan_generation", "received", f"第 {cycles} 轮计划模型已返回",
+                attempt=cycles,
+                is_object=isinstance(plan, dict),
+                top_level_keys=sorted(plan.keys()) if isinstance(plan, dict) else [],
+                duration_ms=round((time.perf_counter() - attempt_started) * 1000, 3),
+            )
 
+            validation_started = time.perf_counter()
             validation = self.plan_hook.run(
                 {"planContent": plan},
                 {
@@ -331,12 +403,31 @@ class AgentEngine:
                     "facts": measured_facts,
                 },
             )
+            validation_duration_ms = round(
+                (time.perf_counter() - validation_started) * 1000, 3
+            )
             if validation.passed:
-                emit("plan_validation", "pass", f"第 {cycles} 轮计划校验通过")
+                emit(
+                    "plan_validation", "pass", f"第 {cycles} 轮计划校验通过",
+                    attempt=cycles,
+                    issues=[],
+                    duration_ms=validation_duration_ms,
+                )
                 # 补发计划生成完成事件，前端阶段才能从“运行中”翻为“完成”
-                emit("plan_generation", "done", f"第 {cycles} 轮计划生成并校验通过")
+                emit(
+                    "plan_generation", "done", f"第 {cycles} 轮计划生成并校验通过",
+                    attempt=cycles,
+                    duration_ms=round((time.perf_counter() - plan_loop_started) * 1000, 3),
+                )
                 break
-            emit("plan_validation", "fail", f"第 {cycles} 轮问题: {'; '.join(validation.issues)}")
+            emit(
+                "plan_validation", "fail",
+                f"第 {cycles} 轮问题: {'; '.join(validation.issues)}",
+                attempt=cycles,
+                issues=validation.issues,
+                feedback=validation.feedback,
+                duration_ms=validation_duration_ms,
+            )
             feedback = validation.feedback
             if cycles > self.plan_retries:
                 raise RuntimeError(f"计划经 {cycles} 轮仍未通过校验：{validation.issues}")
@@ -367,7 +458,17 @@ class AgentEngine:
                 plan, structured, days, dim_label, category, goal_hint, is_must
             )
             dim_tasks: List[Dict[str, Any]] = []
+            dim_started = time.perf_counter()
             for dim_attempt in (1, 2):
+                attempt_started = time.perf_counter()
+                emit(
+                    "task_generation", "start",
+                    f"{dim_label} 维度第 {dim_attempt} 轮生成每日任务",
+                    scope="DAILY",
+                    dimension=dim_label,
+                    attempt=dim_attempt,
+                    day_count=days,
+                )
                 try:
                     resp = self.llm.chat_json(
                         dim_prompt,
@@ -382,15 +483,36 @@ class AgentEngine:
                         break
                     raise RuntimeError(f"{dim_label} 维度任务为空或结构非法")
                 except Exception as e:
+                    emit(
+                        "task_generation", "warn" if dim_attempt < 2 else "fail",
+                        f"{dim_label} 维度生成异常（{str(e)[:50]}）"
+                        + ("，重试一次" if dim_attempt < 2 else ""),
+                        scope="DAILY",
+                        dimension=dim_label,
+                        attempt=dim_attempt,
+                        error_type=type(e).__name__,
+                        error=str(e),
+                        duration_ms=round((time.perf_counter() - attempt_started) * 1000, 3),
+                    )
                     if dim_attempt >= 2:
                         raise
-                    emit("task_generation", "warn",
-                         f"{dim_label} 维度生成异常（{str(e)[:50]}），重试一次")
-            emit("task_generation", "done",
-                 f"{dim_label} 维度生成 {len(dim_tasks)} 条每日任务")
+            emit(
+                "task_generation", "done",
+                f"{dim_label} 维度生成 {len(dim_tasks)} 条每日任务",
+                scope="DAILY",
+                dimension=dim_label,
+                attempt=dim_attempt,
+                task_count=len(dim_tasks),
+                duration_ms=round((time.perf_counter() - dim_started) * 1000, 3),
+            )
             tasks.extend(dim_tasks)
 
         # 3.2 单独生成复诊/复查 EVENT（无随访目标时返回空数组）
+        event_started = time.perf_counter()
+        emit(
+            "task_generation", "start", "生成复诊/复查 EVENT 任务",
+            scope="EVENT", attempt=1,
+        )
         try:
             event_resp = self.llm.chat_json(
                 prompts.build_event_task_prompt(plan, days),
@@ -402,24 +524,66 @@ class AgentEngine:
             event_cand = event_data.get("tasks", []) if isinstance(event_data, dict) else event_data
             if isinstance(event_cand, list) and event_cand:
                 tasks.extend(event_cand)
-                emit("task_generation", "done", f"生成 {len(event_cand)} 条复诊/复查 EVENT 任务")
+                event_count = len(event_cand)
+            else:
+                event_count = 0
+            emit(
+                "task_generation", "done",
+                f"生成 {event_count} 条复诊/复查 EVENT 任务",
+                scope="EVENT",
+                attempt=1,
+                task_count=event_count,
+                duration_ms=round((time.perf_counter() - event_started) * 1000, 3),
+            )
         except Exception as e:
             # EVENT 属增强项，失败不阻断每日任务主流程
-            emit("task_generation", "warn", f"EVENT 任务生成失败，已跳过：{str(e)[:60]}")
+            emit(
+                "task_generation", "warn",
+                f"EVENT 任务生成失败，已跳过：{str(e)[:60]}",
+                scope="EVENT",
+                attempt=1,
+                skipped=True,
+                error_type=type(e).__name__,
+                error=str(e),
+                duration_ms=round((time.perf_counter() - event_started) * 1000, 3),
+            )
 
         # 3.3 合并后校验结构、日期与每日维度；失败时带反馈重试，耗尽则不返回任务。
         validation = None
+        task_loop_started = time.perf_counter()
         for task_attempt in range(1, self.plan_retries + 2):
+            validation_started = time.perf_counter()
             validation = self.task_hook.run(
                 {"tasks": tasks},
                 {"plan": plan, "days": days},
             )
+            validation_duration_ms = round(
+                (time.perf_counter() - validation_started) * 1000, 3
+            )
             if validation.passed:
+                applicable_dimensions = (validation.data or {}).get(
+                    "applicable_dimensions", []
+                )
+                emit(
+                    "task_validation", "pass",
+                    "任务结构、日期与每日维度校验通过"
+                    f"（{'、'.join(applicable_dimensions)}）",
+                    attempt=task_attempt,
+                    issues=[],
+                    task_count=len(tasks),
+                    applicable_dimensions=applicable_dimensions,
+                    duration_ms=validation_duration_ms,
+                )
                 break
             emit(
                 "task_validation",
                 "fail",
                 f"第 {task_attempt} 轮问题: {'; '.join(validation.issues)}",
+                attempt=task_attempt,
+                issues=validation.issues,
+                feedback=validation.feedback,
+                task_count=len(tasks),
+                duration_ms=validation_duration_ms,
             )
             if task_attempt > self.plan_retries:
                 raise RuntimeError(
@@ -444,10 +608,17 @@ class AgentEngine:
             tasks = candidate
 
         dims = (validation.data or {}).get("applicable_dimensions", [])
-        emit("task_validation", "pass", f"任务结构、日期与每日维度校验通过（{'、'.join(dims)}）")
 
         task_file = self._dump_json(patient_id, trace_id, "tasks", {"tasks": tasks})
-        emit("task_generation", "done", f"生成 {len(tasks)} 条任务，落盘 {task_file.name}")
+        emit(
+            "task_generation", "done",
+            f"生成 {len(tasks)} 条任务，落盘 {task_file.name}",
+            scope="ALL",
+            attempts=task_attempt,
+            task_count=len(tasks),
+            applicable_dimensions=dims,
+            duration_ms=round((time.perf_counter() - task_loop_started) * 1000, 3),
+        )
 
         return AgentRunResult(
             trace_id=trace_id,

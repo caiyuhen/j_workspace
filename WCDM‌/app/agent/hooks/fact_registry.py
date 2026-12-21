@@ -16,7 +16,15 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 _CODE_KEYS = ("code", "dataType", "metricCode", "indexCode", "itemCode")
 _VALUE_KEYS = ("value", "numericValue", "dataValue", "resultValue", "measureValue", "result")
 _UNIT_KEYS = ("unit", "units", "measureUnit")
+_NAME_KEYS = ("name", "label", "fieldName", "itemName")
 _TIME_KEYS = ("measuredAt", "measureTime", "collectTime", "testTime", "recordTime", "createTime", "date")
+
+# 部分 OOH 字段没有独立 unit，只在 name 中携带单位，例如 “BMI ((Kg/m*2)”。
+_NAME_UNIT_PATTERNS = (
+    ("kg/m2", re.compile(r"kg\s*/\s*m\s*(?:\^|\*)?\s*2", re.IGNORECASE)),
+    ("cm", re.compile(r"厘米|(?<![a-z])cm(?![a-z])", re.IGNORECASE)),
+    ("kg", re.compile(r"公斤|千克|(?<![a-z])kg(?![a-z])", re.IGNORECASE)),
+)
 
 _CODE_ALIASES = {
     "HBAC1C": {"HBAC1C", "HBA1C", "GHBA1C", "糖化血红蛋白"},
@@ -31,7 +39,18 @@ def _norm_code(value: Any) -> str:
 
 
 def _norm_unit(value: Any) -> str:
-    return re.sub(r"\s+", "", str(value or "")).replace("／", "/").lower()
+    normalized = re.sub(r"\s+", "", str(value or "")).replace("／", "/").lower()
+    normalized = normalized.replace("²", "2")
+    normalized = re.sub(r"[\^*]", "", normalized)
+    return normalized.replace("公斤", "kg").replace("千克", "kg").replace("厘米", "cm")
+
+
+def _unit_from_name(name: Any) -> Optional[str]:
+    text = str(name or "")
+    for unit, pattern in _NAME_UNIT_PATTERNS:
+        if pattern.search(text):
+            return unit
+    return None
 
 
 def _decimal(value: Any) -> Optional[Decimal]:
@@ -74,7 +93,7 @@ def build_fact_registry(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
         code = _first(node, _CODE_KEYS) or fallback_code
         value = _first(node, _VALUE_KEYS)
         if code and value is not None:
-            unit = _first(node, _UNIT_KEYS)
+            unit = _first(node, _UNIT_KEYS) or _unit_from_name(_first(node, _NAME_KEYS))
             measured_at = _first(node, _TIME_KEYS)
             raw_code = str(code)
             raw_value = str(value)

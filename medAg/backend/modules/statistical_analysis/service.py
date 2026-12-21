@@ -660,16 +660,95 @@ def detect_endpoint_column(
 # ============================================================
 # 统计量计算
 # ============================================================
+# 双侧 95% 的标准正态临界值 z = Φ^{-1}(0.975)，取足精度以便与
+# statsmodels 的 Newcombe/Wilson 区间逐值对齐（1.96 会带来 ~3e-6 偏差）。
+_Z95 = 1.959963984540054
+
+
+def _wilson_ci(x: int, n: int, z: float = _Z95) -> Tuple[float, float]:
+    """单组率的 Wilson 得分区间（score interval）。
+
+    相对 Wald 区间，Wilson 在 p 接近 0/1 或样本量小时仍保持较好的覆盖率，
+    且区间天然落在 [0,1] 内。n=0 时退化为 (0.0, 1.0)。
+    """
+    if n <= 0:
+        return 0.0, 1.0
+    p = x / n
+    denom = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / denom
+    half = (z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n))
+            / denom)
+    return max(0.0, center - half), min(1.0, center + half)
+
+
 def _ci_proportion_diff(x1: int, n1: int, x2: int, n2: int
                         ) -> Tuple[float, float, float]:
-    """两组率差及其 95%CI（Wald 法，带连续性保护）"""
+    """两组率差及其 95%CI（Newcombe 法，基于两组 Wilson 得分区间的组合）。
+
+    相比原 Wald 法（率差 ±1.96·SE），Newcombe(1998) method 10 由两组
+    Wilson 区间反推率差区间，在 p 接近 0/1 或小样本时覆盖率更接近名义
+    95%，且不会越出 [-1,1]。与 statsmodels
+    ``confint_proportions_2indep(method="newcomb")`` 对照一致。
+    """
     p1 = x1 / n1 if n1 else 0.0
     p2 = x2 / n2 if n2 else 0.0
     diff = p1 - p2
-    se = math.sqrt(
-        max(p1 * (1 - p1) / n1, 1e-12) + max(p2 * (1 - p2) / n2, 1e-12)
-    ) if (n1 and n2) else 0.0
-    return diff, diff - 1.96 * se, diff + 1.96 * se
+    l1, u1 = _wilson_ci(x1, n1)
+    l2, u2 = _wilson_ci(x2, n2)
+    lo = diff - math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2)
+    hi = diff + math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2)
+    return diff, lo, hi
+
+
+def _t_crit_95(df: float) -> float:
+    """双侧 95% 置信区间的 t 分位数 t_{0.975, df}。
+
+    小样本均差 CI 应使用 t 分位数（而非正态 1.96）以保证区间覆盖；
+    scipy 不可用时回退 1.96（大样本下两者趋于一致）。
+    """
+    try:
+        from scipy import stats as _st
+
+        if df is not None and df > 0:
+            return float(_st.t.ppf(0.975, df))
+    except Exception:
+        pass
+    return 1.96
+
+
+def _km_median(times, events) -> Optional[float]:
+    """Kaplan-Meier 中位生存时间（乘积极限估计，校正删失）。
+
+    逐事件时点按风险集更新生存函数 S(t)，返回 S(t) 首次 ≤0.5 的时点；
+    若随访不足、生存函数始终 >0.5（未达中位），返回 None。
+    观测时间的中位数并不等于 KM 中位，故不能用 ``median()`` 代替。
+    """
+    import numpy as np
+
+    t = np.asarray(times, dtype=float)
+    e = np.asarray(events, dtype=float)
+    if t.size == 0:
+        return None
+    order = np.argsort(t, kind="mergesort")
+    t, e = t[order], e[order]
+    at_risk = int(t.size)
+    surv = 1.0
+    i, n = 0, int(t.size)
+    while i < n:
+        time_i = t[i]
+        d = 0
+        j = i
+        while j < n and t[j] == time_i:
+            if e[j] > 0:
+                d += 1
+            j += 1
+        if d > 0 and at_risk > 0:
+            surv *= (1.0 - d / at_risk)
+            if surv <= 0.5:
+                return float(time_i)
+        at_risk -= (j - i)
+        i = j
+    return None
 
 
 def _rr_or(x1: int, n1: int, x2: int, n2: int) -> Dict[str, Any]:
@@ -828,6 +907,20 @@ def analyze_continuous(df, group_col: str, ep_col: str,
     diff = m1 - m2
     # 合并标准差用于 Cohen's d
     sp = math.sqrt(((n1 - 1) * s1 ** 2 + (n2 - 1) * s2 ** 2) / (n1 + n2 - 2))
+    # 均差 95%CI 用对应 t 分位数而非正态 1.96：
+    #   等方差分支 df = n1+n2-2、标准误用合并方差；
+    #   方差不齐（Welch）分支用 Satterthwaite 自由度，避免小样本下区间偏窄。
+    if equal_var:
+        dfree = float(n1 + n2 - 2)
+        se_ci = sp * math.sqrt(1.0 / n1 + 1.0 / n2)
+    else:
+        v1, v2 = s1 ** 2 / n1, s2 ** 2 / n2
+        dfree = (((v1 + v2) ** 2 /
+                  (v1 ** 2 / (n1 - 1) + v2 ** 2 / (n2 - 1)))
+                 if (v1 + v2) > 0 else 0.0)
+        se_ci = se
+    tcrit = _t_crit_95(dfree)
+    ci_lo, ci_hi = diff - tcrit * se_ci, diff + tcrit * se_ci
 
     return {
         "endpoint_type": "continuous",
@@ -837,7 +930,7 @@ def analyze_continuous(df, group_col: str, ep_col: str,
         "statistic": stat_val,
         "p_value": float(p),
         "mean_diff": diff,
-        "mean_diff_ci": (diff - 1.96 * se, diff + 1.96 * se),
+        "mean_diff_ci": (ci_lo, ci_hi),
         "cohens_d": (diff / sp) if sp else None,
         "normality_ok": norm_ok,
         "levene_p": lev_p,
@@ -887,8 +980,13 @@ def analyze_survival(df, group_col: str, time_col: str, event_col: str,
         rows.append({
             "group": g, "n": int(len(seg)),
             "events": int(seg[event_col].sum()),
-            "median_time": (float(seg[time_col].median())
-                            if len(seg) else None),
+            # 中位生存时间：Kaplan-Meier 乘积极限估计（校正删失），
+            # 随访不足未达中位时为 None。
+            "median_time": _km_median(seg[time_col].to_numpy(dtype=float),
+                                      seg[event_col].to_numpy(dtype=float)),
+            # 观测时间的中位数（未校正删失，仅描述性，与 KM 中位不同名同义）
+            "median_observed_time": (float(seg[time_col].median())
+                                     if len(seg) else None),
         })
 
     p_val = None
@@ -958,6 +1056,9 @@ def analyze_survival(df, group_col: str, time_col: str, event_col: str,
         "hr_ci_low": hr_lo,
         "hr_ci_high": hr_hi,
         "effect_measure": "HR",
+        # 口径标注：中位生存时间为 KM 校正删失估计；未达中位时为空，
+        # 各组的 median_observed_time 为未校正删失的观测中位数（描述性）。
+        "median_time_method": "Kaplan-Meier 乘积极限估计（校正删失）",
     }
 
 

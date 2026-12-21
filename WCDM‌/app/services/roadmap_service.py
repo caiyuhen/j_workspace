@@ -105,10 +105,15 @@ def validate_combination(manage_plan: str, manage_task: str, status: str) -> Non
         raise OpenApiError(ERR_PARAM, "manage_plan 与 manage_task 不能同时为 N", 400)
 
 
-def trigger_generation(ooh_patient_id: int) -> None:
+def trigger_generation(ooh_patient_id: int, task_id: Optional[str] = None) -> None:
     """同步执行 Hook+Loop 全流程（与页面按钮同一入口），失败归一化为业务错误码。"""
     try:
-        outcome = auto_refresh_service.ensure_refresh(ooh_patient_id)
+        if task_id is None:
+            outcome = auto_refresh_service.ensure_refresh(ooh_patient_id)
+        else:
+            outcome = auto_refresh_service.ensure_refresh(
+                ooh_patient_id, task_id=task_id
+            )
     except OpenApiError:
         raise
     except OOHError as exc:
@@ -213,6 +218,7 @@ def build_plan_payload(plan: HealthPlan) -> Dict[str, Any]:
         "version": plan.version,
         "source": plan.source,
         "oohPlanId": plan.ooh_plan_id,
+        "taskId": plan.task_id,
         "validFrom": plan.valid_from.isoformat() if plan.valid_from else "",
         "validTo": plan.valid_to.isoformat() if plan.valid_to else "",
         "generatedAt": plan.created_at.isoformat() if plan.created_at else "",

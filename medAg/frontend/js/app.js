@@ -17,6 +17,10 @@
     // /api/v1/chat/cancel 显式取消——abort 只断开连接，不会取消后端任务。
     chatAbortController: null,
     chatUserStopped: false,
+    // 断线重连：挂回「后台仍在跑」的生成时的订阅控制器与目标会话 ID。
+    // 与 chatAbortController 分开：前者只在 sendMessage 内有效，后者跨会话切换存活。
+    chatResumeController: null,
+    chatResumeConvId: null,
     modulesData: null,
     healthStatus: "unknown",
     availableModels: [],      // 后端返回的模型配置列表
@@ -156,6 +160,8 @@
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
     starFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
     folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>',
+    external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>',
+    sparkle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"></path><path d="M18 14l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"></path></svg>',
   };
 
   /* ============================================================
@@ -313,6 +319,86 @@
     return String(text).replace(/[&<>"']/g, function (m) {
       return map[m];
     });
+  }
+
+  /**
+   * 归一化出论文条目的「原文访问链接」。
+   *
+   * 取值口径（四个论文模块统一走这里，保证每条论文条目都有且仅有一个原文入口）：
+   *   1) DOI 优先 → https://doi.org/{doi}（doi.org 会 302 跳转到出版商官方页面）
+   *   2) 无 DOI 时回退 PMID → https://pubmed.ncbi.nlm.nih.gov/{pmid}/
+   *   3) 都没有时回退后端直接透出的 url/URL 字段（如 Crossref/PubMed 原始链接）
+   * 无法解析出任何链接时返回 ""，调用方据此决定是否隐藏入口。
+   */
+  function paperSourceUrl(r) {
+    if (!r) return "";
+    // 兼容 doi 字段里可能已带 https://doi.org/ 前缀的情况；同时处理历史数据
+    // 把纯数字 PMID 误存进 doi 字段的情形（我的文献库去重键取 doi||pmid，
+    // 只带 PMID 的论文其 doi 列会等于 PMID）。纯数字一律按 PMID 处理，
+    // 否则会拼出 https://doi.org/12345678 这种永远 404 的错链。
+    var doi = "";
+    var pmid = String(r.pmid || "").trim();
+    var rawDoi = String(r.doi || "").trim();
+    if (rawDoi) {
+      var norm = rawDoi.replace(/^(https?:\/\/)?(dx\.)?doi\.org\//i, "").trim();
+      if (/^\d+$/.test(norm)) {
+        if (!pmid) pmid = norm;
+      } else if (norm) {
+        doi = norm;
+      }
+    }
+    if (doi) return "https://doi.org/" + doi;
+    if (pmid && /^\d+$/.test(pmid)) return "https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/";
+    var url = String(r.url || r.URL || "").trim();
+    if (/^https?:\/\//i.test(url)) return url;
+    return "";
+  }
+
+  /**
+   * 生成「查看原文」链接入口的 HTML（<a target="_blank">）。
+   * 无可用链接时返回空串，调用方可安全地直接拼接。
+   * @param {Object} r 论文记录（含 doi/pmid/url）
+   * @param {Object} [opts] { label, className, icon:false }
+   */
+  function paperSourceLinkHtml(r, opts) {
+    opts = opts || {};
+    var url = opts.url || paperSourceUrl(r);
+    if (!url) return "";
+    var href = encodeURI(url);
+    var label = opts.label || "查看原文";
+    var cls = opts.className || "paper-source-link";
+    var icon = opts.icon === false ? "" : Icons.external;
+    return '<a class="' + cls + '" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer"' +
+      ' title="在新窗口打开原文：' + escapeHtml(url) + '">' + icon + "<span>" + escapeHtml(label) + "</span></a>";
+  }
+
+  /**
+   * 生成「查看原文」按钮样式的 <a>（用于各类卡片/表格的操作行）。
+   * 用 <a> 而非 <button>+window.open：保证中键/右键新窗口打开可用，
+   * 也不受弹窗拦截影响。无链接时返回空串。
+   */
+  function paperSourceButtonHtml(r, label) {
+    var url = paperSourceUrl(r);
+    if (!url) return "";
+    return '<a class="btn btn--sm btn--ghost paper-source-btn" href="' + escapeHtml(encodeURI(url)) +
+      '" target="_blank" rel="noopener noreferrer" title="在新窗口打开原文：' + escapeHtml(url) + '">' +
+      Icons.external + "<span>" + escapeHtml(label || "查看原文") + "</span></a>";
+  }
+
+  /**
+   * 生成论文 meta 行的「标识符」HTML：能解析出原文链接时渲染成可点击的链接
+   * （保留原有纯文本外观，仅追加外链图标），否则退回普通 <span>。
+   * 用于 result-card / preview-dialog 的 meta 行。
+   */
+  function paperSourceMetaHtml(r, text) {
+    if (text === undefined || text === null || text === "") text = String((r && (r.doi || r.pmid)) || "");
+    text = String(text);
+    if (!text) return "";
+    var url = paperSourceUrl(r);
+    if (!url) return "<span>" + Icons.info + escapeHtml(text) + "</span>";
+    return '<a class="paper-source-link paper-source-link--meta" href="' + escapeHtml(encodeURI(url)) + '"' +
+      ' target="_blank" rel="noopener noreferrer" title="在新窗口打开原文：' + escapeHtml(url) + '">' +
+      Icons.info + "<span>" + escapeHtml(text) + "</span>" + Icons.external + "</a>";
   }
 
   /**
@@ -3034,6 +3120,7 @@
     persistCurrentConversationId();
     State.chatMessages = [];
     State.conversations = [];
+    resetBubbleConfirmState();
   }
 
   async function loadConversations() {
@@ -3192,10 +3279,13 @@
     if (convId === State.currentConversationId) return;
     // 切换会话时停止自动完成进度轮询
     stopAutoCompletePolling();
+    // 断开旧会话的「重连订阅」（仅订阅，后端任务照常跑）
+    detachRunningChatIfAny();
     // 切换前先把当前会话的消息落盘，避免丢失
     saveChatHistory();
     State.currentConversationId = convId;
     persistCurrentConversationId();
+    resetBubbleConfirmState();
     // 先用本地缓存快速呈现，随后由服务端数据覆盖
     loadChatHistory();
     renderConversationList();
@@ -3221,6 +3311,8 @@
         var chatNav = navMenu.querySelector('[data-module="chat"]');
         if (chatNav) chatNav.click();
         else renderChatView();
+        // 该会话若仍有后台在跑的生成，重新挂回订阅（对标 TRAE 断线重连）
+        attachRunningChatIfAny();
       }
     } catch (err) {
       showToast("error", "加载会话失败", err.message);
@@ -3363,6 +3455,11 @@
         '<div class="proj-item__meta">' + (p.specialty || "") + (p.study_type ? " · " + p.study_type : "") + " " + statusBadge + "</div>" +
         "</div>" +
         '<div class="proj-item__actions">' +
+        (isActive
+          ? '<button class="conv-action-btn" data-action="exit-proj" data-id="' + p.id + '" title="退出项目">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>' +
+            "</button>"
+          : "") +
         '<button class="conv-action-btn" data-action="rename-proj" data-id="' + p.id + '" title="重命名">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>' +
         "</button>" +
@@ -3391,6 +3488,7 @@
         var id = parseInt(this.getAttribute("data-id"));
         if (action === "rename-proj") doRenameProject(id);
         else if (action === "delete-proj") doDeleteProject(id);
+        else if (action === "exit-proj") exitCurrentProject();
       });
     });
   }
@@ -3418,6 +3516,19 @@
       }
     } else if (existing) {
       existing.remove();
+    }
+  }
+
+  /** 退出当前活跃项目：清空活跃项目，回到「无项目」状态（不删除项目本身） */
+  async function exitCurrentProject() {
+    try {
+      await ApiClient.deactivateProject();
+      State.currentProjectId = null;
+      renderProjectList();
+      updateTopbarProject();
+      showToast("info", "已退出当前项目", "已回到无项目状态");
+    } catch (err) {
+      showToast("error", "退出失败", err.message);
     }
   }
 
@@ -3670,16 +3781,102 @@
   }
 
   function removeChatHistory(convId) {
+    var id = convId === undefined ? State.currentConversationId : convId;
     var key = chatHistoryKey(convId);
-    if (!key) return;
-    try { localStorage.removeItem(key); } catch (e) {}
+    if (key) {
+      try { localStorage.removeItem(key); } catch (e) {}
+    }
+    // 会话删除后一并清理其向导展示状态，避免映射无限增长
+    forgetChatWizardShown(id);
   }
 
-  function clearChatHistory() {
+  async function clearChatHistory() {
+    // 只清空消息、保留会话：先清服务端（消息的权威来源），再清本地缓存并重绘。
+    // 若只清本地，刷新后 switchConversation 会用服务端消息把历史覆盖回来。
+    var convId = State.currentConversationId;
+    if (convId) {
+      try {
+        await ApiClient.clearConversationMessages(convId);
+      } catch (e) {
+        showToast("error", "清空失败", (e && e.message) || "请稍后重试");
+        return;
+      }
+    }
     State.chatMessages = [];
     removeChatHistory();
+    resetBubbleConfirmState();
     // 重新渲染聊天视图
     renderChatView();
+  }
+
+  /* ============================================================
+     「分步向导」展示状态持久化（按会话 + 轮次维度）
+     ------------------------------------------------------------
+     记录「某个会话的哪一轮对话已自动展示过分步向导」：跨页面刷新保持一致，
+     用于保证「每一轮 AI 回复落地后自动弹出一次，同一轮不重复弹出」。
+     ============================================================ */
+  var CHAT_WIZARD_SHOWN_KEY = "medag_chat_wizard_shown";
+  // shown map 的键数上限：仅需有界即可避免 localStorage 长期累积导致配额膨胀。
+  // 写入时保留最近使用的会话（近似 LRU），超出上限时淘汰最早的键。
+  var CHAT_WIZARD_SHOWN_MAX = 50;
+
+  function loadWizardShownMap() {
+    try {
+      var raw = localStorage.getItem(CHAT_WIZARD_SHOWN_KEY);
+      if (!raw) return {};
+      var map = JSON.parse(raw);
+      return map && typeof map === "object" ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  /** 该会话已自动展示过的轮次签名；空串表示该会话从未自动展示过 */
+  function getWizardShownTurn(convId) {
+    if (convId === null || convId === undefined || convId === "") return "";
+    var sig = loadWizardShownMap()[String(convId)];
+    return typeof sig === "string" ? sig : "";
+  }
+
+  function isChatWizardShownForTurn(convId, turnSig) {
+    var shown = getWizardShownTurn(convId);
+    return shown !== "" && shown === turnSig;
+  }
+
+  function markChatWizardShown(convId, turnSig) {
+    if (convId === null || convId === undefined || convId === "") return;
+    var map = loadWizardShownMap();
+    var key = String(convId);
+    // 先删后写：让该键移动到对象末尾（字符串键保留插入顺序），
+    // 使最新使用的会话排在后面，被淘汰的是最久未更新的键。
+    if (Object.prototype.hasOwnProperty.call(map, key)) delete map[key];
+    map[key] = String(turnSig);
+    pruneWizardShownMap(map);
+    try {
+      localStorage.setItem(CHAT_WIZARD_SHOWN_KEY, JSON.stringify(map));
+    } catch (e) {
+      // localStorage 满或不可用时静默忽略
+    }
+  }
+
+  /** 将 shown map 裁剪到最多 CHAT_WIZARD_SHOWN_MAX 个会话（从最旧的键开始淘汰） */
+  function pruneWizardShownMap(map) {
+    var keys = Object.keys(map);
+    var overflow = keys.length - CHAT_WIZARD_SHOWN_MAX;
+    for (var i = 0; i < overflow; i++) {
+      delete map[keys[i]];
+    }
+  }
+
+  function forgetChatWizardShown(convId) {
+    if (convId === null || convId === undefined || convId === "") return;
+    var map = loadWizardShownMap();
+    var key = String(convId);
+    if (map[key] === undefined) return;
+    delete map[key];
+    try {
+      localStorage.setItem(CHAT_WIZARD_SHOWN_KEY, JSON.stringify(map));
+    } catch (e) {}
   }
 
   /* ============================================================
@@ -3700,6 +3897,9 @@
     const messagesEl = document.createElement("div");
     messagesEl.className = "chat-messages";
     messagesEl.id = "chatMessages";
+    // 气泡内联确认卡片：事件委托（兼容后续动态追加的消息），就地选择后回发对话
+    messagesEl.addEventListener("click", onBubbleConfirmClick);
+    messagesEl.addEventListener("input", onBubbleConfirmInput);
 
     // 如果没有消息，显示欢迎界面
     if (State.chatMessages.length === 0) {
@@ -3769,12 +3969,8 @@
       '<option value="">默认模型</option>' +
       "</select>" +
       '<button class="btn-clear-chat" id="btnClearChat" title="清空对话历史">' + Icons.refresh + "</button>" +
-      '<button class="btn-clear-chat" id="btnExportChat" title="导出全部对话（Markdown）">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>' +
-      "</button>" +
-      '<button class="btn-clear-chat" id="btnExportChatDocx" title="导出全部对话（Word）">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>' +
-      "</button>" +
+      '<button class="btn-toggle-thinking is-on" id="btnToggleThinking" type="button" aria-pressed="true" title="显示/隐藏思考过程">思考</button>' +
+      '<button class="btn-optimize" id="btnOptimizePrompt" type="button" title="优化您的输入">' + Icons.sparkle + "<span>优化输入</span></button>" +
       "</div>" +
       '<div class="attach-chips hidden" id="attachChips"></div>' +
       '<div class="chat-input-row">' +
@@ -3785,6 +3981,12 @@
       "</div>" +
       '<input type="file" id="attachFileInput" class="hidden-file-input" multiple>' +
       "</div>";
+
+    // 内联分步向导卡挂载在消息流内（#chatMessages）。视图重建会替换整棵消息
+    // 子树，若向导此刻处于打开态，需把它的卡片重新挂回新的消息流容器，避免丢失。
+    if (window.ChatWizard && typeof ChatWizard.reattach === "function") {
+      ChatWizard.reattach(messagesEl);
+    }
 
     view.appendChild(messagesEl);
     view.appendChild(suggestionsEl);
@@ -3828,14 +4030,25 @@
       });
     }
 
-    // 导出全部对话按钮
-    var btnExportChat = document.getElementById("btnExportChat");
-    if (btnExportChat) {
-      btnExportChat.addEventListener("click", exportAllChatHistory);
+    // 「显示思考」开关：初始化应用持久化状态，点击切换
+    applyShowReasoning(getShowReasoning());
+    var btnToggleThinking = document.getElementById("btnToggleThinking");
+    if (btnToggleThinking) {
+      btnToggleThinking.addEventListener("click", function () {
+        applyShowReasoning(!getShowReasoning());
+      });
     }
-    var btnExportChatDocx = document.getElementById("btnExportChatDocx");
-    if (btnExportChatDocx) {
-      btnExportChatDocx.addEventListener("click", exportAllChatHistoryDocx);
+
+    // 「优化您的输入」按钮：空输入或生成中时禁用；点击后调后端改写并弹对比面板。
+    // 只回填、不自动发送——让用户复核后再决定是否发出。
+    var btnOptimizePrompt = document.getElementById("btnOptimizePrompt");
+    if (btnOptimizePrompt) {
+      var syncOptimizeBtn = function () {
+        btnOptimizePrompt.disabled = State.isAiTyping || !(chatInput.value || "").trim();
+      };
+      chatInput.addEventListener("input", syncOptimizeBtn);
+      btnOptimizePrompt.addEventListener("click", optimizeChatInput);
+      syncOptimizeBtn();
     }
 
     // 附件与引用菜单
@@ -3868,6 +4081,323 @@
 
     // 滚动到底部
     scrollChatToBottom();
+
+    // 对话界面触发：进入/切换会话时自动弹出「分步向导式」。
+    // 取当前会话中「最近执行」且存在可确认内容的节点，直接打开其分步向导——
+    // 尚未确认则进入逐项向导，已全部提交则展示结果视图供复核。
+    // 静默容错：无任务流 / 未登录 / 无可确认内容时不产生任何副作用。
+    autoOpenLatestConversationConfirmations();
+  }
+
+  /**
+   * 渲染 AI 回复气泡正文。
+   * - 结构化确认块（medag-confirm 围栏块）：后端对话路径已剥离并把事项随 data 下发，
+   *   这里对历史消息残留的原始块做兜底剥离，并渲染只读的「待确认事项」内联卡片；
+   * - 「附：待确认事项 / 请确认事项」纯文本小节不应与确认弹窗重复展示：剥离后折叠为
+   *   气泡内的「查看待确认事项原文」折叠块，正文只保留结论与交付物本体
+   *   （拆分规则由 ConfirmCore 与后端解析器保持一致）。
+   */
+  function renderAiBubbleContent(content, data, messageId) {
+    var text = content == null ? "" : content;
+    var C = window.ConfirmCore;
+    if (!C || typeof C.splitSections !== "function") {
+      return MarkdownRenderer.render(text);
+    }
+    // 1) 兜底剥离 medag-confirm 结构化块：后端对话路径已剥离（事项随 data 下发），
+    //    这里处理历史消息中残留的原始块，避免直接展示 JSON。
+    var block = (typeof C.extractConfirmBlock === "function")
+      ? C.extractConfirmBlock(text)
+      : { body: text, items: [] };
+    // 2) 再剥离纯文本「附：待确认事项 / 请确认事项」小节，折叠为气泡内可展开原文。
+    var split = C.splitSections(block.body);
+    var html = MarkdownRenderer.render(split.body);
+    if (split.hasSection) {
+      var inner = split.sections
+        .map(function (s) { return MarkdownRenderer.render(s); })
+        .join("");
+      html +=
+        '<details class="message__confirm-raw">' +
+        "<summary>查看待确认事项原文（" + split.sections.length + " 节）</summary>" +
+        '<div class="message__confirm-raw-body">' + inner + "</div>" +
+        "</details>";
+    }
+    // 3) 气泡内联确认卡片（可就地交互）：优先用后端下发的事项，其次用正文中解析出的事项。
+    var items = (data && data.confirm_items && typeof C.normalizeItems === "function")
+      ? C.normalizeItems(data.confirm_items)
+      : [];
+    if (!items.length) items = block.items;
+    if (items.length) html += renderBubbleConfirmCard(items, bubbleConfirmCardId(content, items, messageId));
+    return html;
+  }
+
+  /**
+   * 气泡内联「待确认事项」卡片（可就地交互）。
+   * 事项来源与「确认事项」弹窗一致（模型结构化块解析而来），但按 TRAE 式对话内
+   * 确认设计：用户直接在气泡卡片上逐项选择「同意 / 拒绝 / 补充说明」，提交后把结果
+   * 作为一条用户消息回发到对话，驱动助手继续推进，无需跳转独立弹窗。
+   * 卡片状态（选择 / 已发送）以内容指纹为键，跨渲染与刷新保持稳定。
+   */
+  function renderBubbleConfirmCard(items, cardId) {
+    var C = window.ConfirmCore;
+    var sent = isBubbleConfirmSent(cardId);
+    bubbleConfirmItems[cardId] = items;
+    var decs = bubbleConfirmDecisions[cardId] || {};
+    var decisions = (C && C.DECISIONS) || ["agree", "reject", "supplement"];
+    var rows = items
+      .map(function (it, idx) {
+        var risk = it.risk === "high" || it.risk === "low" ? it.risk : "medium";
+        var riskText = (C && typeof C.riskLabel === "function") ? C.riskLabel(risk) : risk;
+        var title = it.title
+          ? '<div class="message__confirm-title">' + escapeHtml(it.title) + "</div>"
+          : "";
+        var head =
+          '<div class="message__confirm-head">' + title +
+          '<span class="message__confirm-risk message__confirm-risk--' + risk + '">' +
+          escapeHtml(riskText) + "</span></div>" +
+          '<div class="message__confirm-detail">' + escapeHtml(it.detail) + "</div>";
+        // 已发送：退化为只读展示，避免重复操作
+        if (sent) {
+          return '<li class="message__confirm-item" data-cf-item="' + idx + '">' + head + "</li>";
+        }
+        var cur = decs[idx] || {};
+        var chosen = (C && typeof C.normDecision === "function")
+          ? C.normDecision(cur.decision)
+          : (cur.decision || "pending");
+        var picks = "";
+        for (var i = 0; i < decisions.length; i++) {
+          var d = decisions[i];
+          var lb = (C && typeof C.label === "function") ? C.label(d) : d;
+          picks +=
+            '<button type="button" class="cm-pick cm-pick--' + d +
+            (chosen === d ? " is-active" : "") +
+            '" data-cf-pick="' + d + '" data-cf-key="' + idx + '"' +
+            ' aria-pressed="' + (chosen === d ? "true" : "false") + '">' +
+            escapeHtml(lb) + "</button>";
+        }
+        var noteWrapHidden = chosen === "supplement" ? "" : " hidden";
+        return (
+          '<li class="message__confirm-item" data-cf-item="' + idx + '">' + head +
+          '<div class="message__confirm-picks">' + picks + "</div>" +
+          '<div class="message__confirm-note-wrap"' + noteWrapHidden + ">" +
+          '<textarea class="cm-note__input" data-cf-note="' + idx + '" rows="2" maxlength="1000"' +
+          ' aria-label="事项 ' + (idx + 1) + ' 的补充说明"' +
+          ' placeholder="补充说明（选择「补充说明」时必填）">' +
+          escapeHtml(cur.note || "") + "</textarea></div>" +
+          "</li>"
+        );
+      })
+      .join("");
+    var foot = sent
+      ? ""
+      : '<div class="message__confirm-foot">' +
+        '<button type="button" class="btn btn--primary btn--sm" data-cf-submit disabled>发送选择</button>' +
+        "</div>";
+    return (
+      '<div class="message__confirm-card" data-cf-card="' + escapeHtml(cardId) +
+      '" role="group" aria-label="待确认事项">' +
+      '<div class="message__confirm-card-head">' +
+      '<span class="message__confirm-card-title">待确认事项（' + items.length + "）</span>" +
+      '<span class="message__confirm-card-hint" data-cf-status aria-live="polite">' +
+      (sent ? "已发送" : "请逐项选择后提交") + "</span>" +
+      "</div>" +
+      '<ul class="message__confirm-list">' + rows + "</ul>" +
+      foot +
+      "</div>"
+    );
+  }
+
+  // ------------------------------------------------------------
+  // 气泡内联确认卡片：内容指纹 / 已发送持久化 / 交互处理
+  // ------------------------------------------------------------
+
+  /**
+   * 卡片内容指纹：以「消息 id（或会话 id）+ 正文 + 事项」哈希。
+   * 用消息 id 锚定，保证 live 与历史渲染一致（刷新后仍能识别「已发送」）；
+   * 同时把正文纳入哈希，使「重新生成」后的同 id 消息得到新指纹，不会误继承旧状态。
+   */
+  function bubbleConfirmCardId(content, items, messageId) {
+    var anchor = (messageId != null && messageId !== "")
+      ? "m" + String(messageId)
+      : "c" + String(State.currentConversationId || "");
+    var src = anchor + "|" + String(content == null ? "" : content) + "|" + JSON.stringify(items || []);
+    var h = 5381;
+    for (var i = 0; i < src.length; i++) {
+      h = ((h << 5) + h + src.charCodeAt(i)) & 0xffffffff;
+    }
+    return "cf" + (h >>> 0).toString(36) + "_" + ((items || []).length);
+  }
+
+  /** 会话作用域变更（切换 / 清空 / 登出）时释放内联确认卡片的运行期状态，避免无界增长 */
+  function resetBubbleConfirmState() {
+    bubbleConfirmItems = {};
+    bubbleConfirmDecisions = {};
+  }
+
+  function loadBubbleConfirmSentMap() {
+    try {
+      var raw = localStorage.getItem(BUBBLE_CONFIRM_SENT_KEY);
+      if (!raw) return {};
+      var map = JSON.parse(raw);
+      return map && typeof map === "object" ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function isBubbleConfirmSent(cardId) {
+    return !!(cardId && loadBubbleConfirmSentMap()[cardId] === true);
+  }
+
+  function markBubbleConfirmSent(cardId) {
+    if (!cardId) return;
+    var map = loadBubbleConfirmSentMap();
+    map[cardId] = true;
+    var keys = Object.keys(map);
+    if (keys.length > 200) {
+      var trimmed = {};
+      for (var i = keys.length - 100; i < keys.length; i++) trimmed[keys[i]] = true;
+      map = trimmed;
+    }
+    try { localStorage.setItem(BUBBLE_CONFIRM_SENT_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
+  /** 事件委托：气泡卡片内的选择 / 发送 */
+  function onBubbleConfirmClick(e) {
+    var t = e.target;
+    if (!t || typeof t.closest !== "function") return;
+    var pick = t.closest("[data-cf-pick]");
+    if (pick) { onBubbleConfirmPick(pick); return; }
+    var send = t.closest("[data-cf-submit]");
+    if (send) { onBubbleConfirmSubmit(send); return; }
+  }
+
+  /** 事件委托：记录「补充说明」文本，避免整卡重绘打断输入 */
+  function onBubbleConfirmInput(e) {
+    var t = e.target;
+    if (!t || typeof t.closest !== "function") return;
+    var ta = t.closest("[data-cf-note]");
+    if (!ta) return;
+    var card = ta.closest("[data-cf-card]");
+    if (!card) return;
+    var cardId = card.getAttribute("data-cf-card");
+    var idx = ta.getAttribute("data-cf-note");
+    var decs = bubbleConfirmDecisions[cardId] || (bubbleConfirmDecisions[cardId] = {});
+    var cur = decs[idx] || {};
+    decs[idx] = { decision: cur.decision || "pending", note: ta.value };
+    updateBubbleConfirmStatus(card);
+  }
+
+  function onBubbleConfirmPick(btn) {
+    var card = btn.closest("[data-cf-card]");
+    if (!card) return;
+    var cardId = card.getAttribute("data-cf-card");
+    if (isBubbleConfirmSent(cardId)) return;
+    var idx = btn.getAttribute("data-cf-key");
+    var decision = btn.getAttribute("data-cf-pick");
+    var decs = bubbleConfirmDecisions[cardId] || (bubbleConfirmDecisions[cardId] = {});
+    var cur = decs[idx] || {};
+    decs[idx] = { decision: decision, note: typeof cur.note === "string" ? cur.note : "" };
+    var item = btn.closest("[data-cf-item]");
+    if (item) {
+      var picks = item.querySelectorAll("[data-cf-pick]");
+      for (var i = 0; i < picks.length; i++) {
+        var on = picks[i] === btn;
+        picks[i].classList.toggle("is-active", on);
+        picks[i].setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      var wrap = item.querySelector(".message__confirm-note-wrap");
+      if (wrap) {
+        if (decision === "supplement") wrap.removeAttribute("hidden");
+        else wrap.setAttribute("hidden", "hidden");
+      }
+    }
+    updateBubbleConfirmStatus(card);
+  }
+
+  /**
+   * 刷新卡片状态文案与「发送」可用性。
+   * 与提交校验严格对齐：仅当「全部已选」且「补充说明均非空」时才启用发送按钮，
+   * 避免出现「按钮可点但点了被拒」的交互/校验不一致。
+   */
+  function updateBubbleConfirmStatus(card) {
+    var cardId = card.getAttribute("data-cf-card");
+    var nodes = card.querySelectorAll("[data-cf-item]");
+    var total = nodes.length;
+    var decs = bubbleConfirmDecisions[cardId] || {};
+    var status = card.querySelector("[data-cf-status]");
+    var send = card.querySelector("[data-cf-submit]");
+    if (isBubbleConfirmSent(cardId)) {
+      if (status) status.textContent = "已发送";
+      if (send) send.disabled = true;
+      return;
+    }
+    var decided = 0;
+    var blankSupplement = 0;
+    for (var i = 0; i < total; i++) {
+      var cur = decs[i] || {};
+      var d = cur.decision;
+      if (d && d !== "pending") decided++;
+      if (d === "supplement" && !String(cur.note || "").trim()) blankSupplement++;
+    }
+    var complete = total > 0 && decided === total && blankSupplement === 0;
+    if (status) {
+      if (decided === 0) status.textContent = "请逐项选择后提交";
+      else if (decided < total) status.textContent = "已选 " + decided + "/" + total;
+      else if (blankSupplement > 0) status.textContent = "请填写补充说明";
+      else status.textContent = "已齐全，可提交";
+    }
+    if (send) send.disabled = !complete;
+  }
+
+  /** 提交：校验 → 组装为用户消息 → 回发到对话 → 锁定卡片 */
+  function onBubbleConfirmSubmit(btn) {
+    if (State.isAiTyping) {
+      showToast("warning", "请稍候", "正在生成回复，请稍后再提交确认");
+      return;
+    }
+    var card = btn.closest("[data-cf-card]");
+    if (!card) return;
+    var cardId = card.getAttribute("data-cf-card");
+    if (isBubbleConfirmSent(cardId)) return;
+    var itemsData = bubbleConfirmItems[cardId] || [];
+    var decs = bubbleConfirmDecisions[cardId] || {};
+    if (!itemsData.length) {
+      showToast("warning", "无法发送确认", "确认事项已失效，请刷新后重试");
+      return;
+    }
+    for (var i = 0; i < itemsData.length; i++) {
+      var d = (decs[i] || {}).decision;
+      if (!d || d === "pending") {
+        showToast("warning", "请先完成全部确认", "还有事项未选择");
+        return;
+      }
+      if (d === "supplement" && !String((decs[i] || {}).note || "").trim()) {
+        showToast("warning", "补充说明不能为空", "请在标记为「补充说明」的事项中填写内容");
+        return;
+      }
+    }
+    var C = window.ConfirmCore;
+    var lines = ["【确认事项处理】"];
+    for (var j = 0; j < itemsData.length; j++) {
+      var it = itemsData[j] || {};
+      var dj = decs[j] || {};
+      var lb = (C && typeof C.label === "function") ? C.label(dj.decision) : dj.decision;
+      var head = it.title || it.detail || ("事项 " + (j + 1));
+      var line = (j + 1) + ". " + head + " —— " + lb;
+      var note = String(dj.note || "").trim();
+      if (note) line += "：" + note;
+      lines.push(line);
+    }
+    lines.push("");
+    lines.push("请据此继续。");
+    markBubbleConfirmSent(cardId);
+    // 就地整卡重绘为「已发送」只读态，视觉上立即锁定（避免按钮仍可点的错觉）
+    var wrap = document.createElement("div");
+    wrap.innerHTML = renderBubbleConfirmCard(itemsData, cardId);
+    var freshCard = wrap.firstChild;
+    if (freshCard && card.parentNode) card.parentNode.replaceChild(freshCard, card);
+    sendMessage(lines.join("\n"));
+    showToast("success", "已发送确认", "已根据您的选择继续");
   }
 
   /**
@@ -3889,7 +4419,7 @@
 
     const bubbleContent =
       msg.role === "ai"
-        ? MarkdownRenderer.render(msg.content)
+        ? renderAiBubbleContent(msg.content, msg.data, msg.id)
         : escapeHtml(msg.content).replace(/\n/g, "<br>");
 
     // 仪表盘可视化卡片
@@ -3942,6 +4472,35 @@
         var _dspKey = msg.data.supplement_loop.task_key;
         dashboardHtml.setAttribute("data-dsp-key", _dspKey);
         startDeliverableSupplementPolling(dashboardHtml, _dspKey);
+      }
+      // 产出「可查看/下载」入口：对话内生成的完整交付物已落盘为文件（对话气泡本身
+      // 只展示摘要，避免长正文淹没会话）。这里在质检卡下方补一组下载链接，让用户
+      // 在对话窗口内即可取到完整 MD / Word，无需跳转模块。
+      // 有活跃项目 → 走项目级下载端点；无项目（落到「独立对话」）→ 走按用户隔离的
+      // 对话级下载端点，保证这类交付物同样有下载入口。
+      if (dashboardHtml && dashboardHtml.nodeType && msg.data.file_path) {
+        try {
+          var _fpName = String(msg.data.file_path).split(/[\\/]/).pop();
+          if (_fpName && /\.md$/i.test(_fpName)) {
+            var _dlBase = State.currentProjectId
+              ? "/api/v1/deliverables/" + encodeURIComponent(State.currentProjectId) + "/download/"
+              : "/api/v1/deliverables/chat/download/";
+            var _docxName = _fpName.replace(/\.md$/i, ".docx");
+            var _dlWrap = document.createElement("div");
+            _dlWrap.className = "lc-card__downloads";
+            _dlWrap.style.cssText = "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;";
+            _dlWrap.innerHTML =
+              '<a class="btn btn--secondary btn--sm" href="' +
+                MarkdownRenderer.authorizeUrl(_dlBase + encodeURIComponent(_fpName)) +
+                '" download="' + escapeHtml(_fpName) + '">' + Icons.download +
+                '<span>下载 MD</span></a>' +
+              '<a class="btn btn--secondary btn--sm" href="' +
+                MarkdownRenderer.authorizeUrl(_dlBase + encodeURIComponent(_docxName)) +
+                '" download="' + escapeHtml(_docxName) + '">' + Icons.download +
+                '<span>下载 Word</span></a>';
+            dashboardHtml.appendChild(_dlWrap);
+          }
+        } catch (_) { /* 下载入口构造失败不影响质检卡主功能 */ }
       }
     }
 
@@ -4151,59 +4710,6 @@
     } finally {
       if (btn) btn.disabled = false;
       if (span) span.textContent = originalLabel || "重生成";
-    }
-  }
-
-  /**
-   * 把全部对话拼成 Markdown 文本（MD / Word 导出共用）
-   */
-  function buildChatHistoryMarkdown() {
-    var lines = ["# 科研AI助手 对话记录", ""];
-    lines.push("> 导出时间: " + formatTime(new Date()));
-    lines.push("> 消息数量: " + State.chatMessages.length + " 条");
-    lines.push("\n---\n");
-    State.chatMessages.forEach(function (msg) {
-      var speaker = msg.role === "ai" ? "AI 助手" : "我";
-      lines.push("## " + speaker + " (" + (msg.time || "") + ")");
-      lines.push("");
-      lines.push(msg.content);
-      lines.push("\n---\n");
-    });
-    return lines.join("\n");
-  }
-
-  /**
-   * 导出全部对话为 Markdown 文件
-   */
-  function exportAllChatHistory() {
-    if (State.chatMessages.length === 0) {
-      showToast("warning", "无对话内容", "请先进行对话再导出");
-      return;
-    }
-    var content = buildChatHistoryMarkdown();
-    var timestamp = formatTime(new Date()).replace(/[:\s\/]/g, "-");
-    var filename = "对话记录_" + timestamp + ".md";
-    downloadFile(filename, content, "text/markdown");
-    showToast("success", "导出成功", "文件已下载: " + filename);
-  }
-
-  /**
-   * 导出全部对话为 Word 文档（Markdown 交服务端渲染成 DOCX）
-   */
-  async function exportAllChatHistoryDocx() {
-    if (State.chatMessages.length === 0) {
-      showToast("warning", "无对话内容", "请先进行对话再导出");
-      return;
-    }
-    var content = buildChatHistoryMarkdown();
-    var timestamp = formatTime(new Date()).replace(/[:\s\/]/g, "-");
-    var filename = "对话记录_" + timestamp;
-    try {
-      var blob = await ApiClient.exportDocx(content, filename, "", State.currentProjectId);
-      downloadBlob(blob, filename + ".docx");
-      showToast("success", "导出成功", "Word 文件已下载: " + filename + ".docx");
-    } catch (err) {
-      showToast("error", "导出失败", err && err.message ? err.message : "请稍后重试");
     }
   }
 
@@ -5969,12 +6475,405 @@
   })();
 
   /**
-   * 发送消息
+   * 「优化您的输入」：读取输入框内容 → 调后端改写 → 弹对比面板 → 采用后回填。
+   *
+   * 与 quick-card 不同，这里**只回填、不自动发送**，让用户复核后再决定。
+   * 可靠性：LLM 不可用/失败时后端返回 fallback，或请求异常，一律 toast 降级、
+   * 保留原文，绝不打断输入。支持「再优化一次」对上一次优化稿继续改写。
    */
-  async function sendMessage() {
+  function optimizeChatInput() {
+    var chatInput = document.getElementById("chatInput");
+    if (!chatInput) return;
+    var text = (chatInput.value || "").trim();
+    if (!text) {
+      showToast("warning", "输入为空", "请先输入内容，再进行优化。");
+      return;
+    }
+    if (State.isAiTyping) return;
+
+    var btn = document.getElementById("btnOptimizePrompt");
+    if (btn) {
+      btn.classList.add("loading");
+      btn.disabled = true;
+    }
+    var ctx = State.currentProjectId ? { project_id: State.currentProjectId } : null;
+    var finish = function () {
+      if (btn) {
+        btn.classList.remove("loading");
+        btn.disabled = State.isAiTyping || !(chatInput.value || "").trim();
+      }
+    };
+    var applyOptimized = function (val) {
+      chatInput.value = val;
+      chatInput.focus();
+      chatInput.style.height = "auto";
+      chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + "px";
+      showToast("success", "已优化", "已填入优化后的提示词，可编辑后发送。");
+    };
+    var step = function (source) {
+      ApiClient.optimizePrompt(source, State.currentModule, State.currentConversationId, ctx)
+        .then(function (res) {
+          if (!res || !res.optimized || res.fallback) {
+            showToast("info", "优化不可用", "已保留原文，您可直接发送。");
+            finish();
+            return;
+          }
+          var optimized = res.optimized.trim();
+          if (optimized === source.trim()) {
+            showToast("info", "已是较优表达", "未发现可改进之处，已保留原文。");
+            finish();
+            return;
+          }
+          showOptimizePreview({
+            original: source,
+            optimized: optimized,
+            changes: res.changes || [],
+          }).then(function (action) {
+            if (action === "accept") {
+              applyOptimized(optimized);
+              finish();
+            } else if (action === "retry") {
+              step(optimized);
+            } else {
+              finish();
+            }
+          });
+        })
+        .catch(function () {
+          showToast("warning", "优化失败", "服务暂时不可用，已保留原文，您可直接发送。");
+          finish();
+        });
+    };
+    step(text);
+  }
+
+  /**
+   * 优化对比面板：左侧原文、右侧优化稿，下方列「改写要点」。
+   * @returns {Promise<string>} 用户动作："accept" 采用 / "retry" 再优化 / "cancel" 取消
+   */
+  function showOptimizePreview(data) {
+    return new Promise(function (resolve) {
+      var existing = document.getElementById("optimizePreviewModal");
+      if (existing) existing.remove();
+
+      var changesHtml = "";
+      if (data.changes && data.changes.length) {
+        changesHtml =
+          '<div class="optimize-preview__changes">' +
+          '<div class="optimize-preview__changes-title">改写要点</div>' +
+          "<ul>" +
+          data.changes.map(function (c) {
+            return "<li>" + escapeHtml(c) + "</li>";
+          }).join("") +
+          "</ul></div>";
+      }
+
+      var overlay = document.createElement("div");
+      overlay.className = "confirm-overlay";
+      overlay.id = "optimizePreviewModal";
+      overlay.innerHTML =
+        '<div class="confirm-dialog optimize-preview">' +
+        '<div class="optimize-preview__title">优化您的输入</div>' +
+        '<div class="optimize-preview__cols">' +
+        '<div class="optimize-preview__col">' +
+        '<div class="optimize-preview__col-label">原始输入</div>' +
+        '<div class="optimize-preview__text">' + escapeHtml(data.original) + "</div>" +
+        "</div>" +
+        '<div class="optimize-preview__col optimize-preview__col--new">' +
+        '<div class="optimize-preview__col-label">优化后</div>' +
+        '<div class="optimize-preview__text">' + escapeHtml(data.optimized) + "</div>" +
+        "</div>" +
+        "</div>" +
+        changesHtml +
+        '<div class="confirm-dialog__actions">' +
+        '<button class="btn btn--ghost btn--sm" id="optCancel">取消</button>' +
+        '<button class="btn btn--ghost btn--sm" id="optRetry">再优化一次</button>' +
+        '<button class="btn btn--primary btn--sm" id="optAccept">采用</button>' +
+        "</div></div>";
+      document.body.appendChild(overlay);
+
+      var settled = false;
+      var escHandler = function (e) {
+        if (e.key === "Escape") closeFn("cancel");
+      };
+      var closeFn = function (action) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", escHandler);
+        overlay.classList.add("confirm-overlay--fadeout");
+        setTimeout(function () {
+          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        }, 200);
+        resolve(action);
+      };
+      document.getElementById("optAccept").addEventListener("click", function () { closeFn("accept"); });
+      document.getElementById("optRetry").addEventListener("click", function () { closeFn("retry"); });
+      document.getElementById("optCancel").addEventListener("click", function () { closeFn("cancel"); });
+      overlay.addEventListener("click", function (e) {
+        if (e.target === overlay) closeFn("cancel");
+      });
+      document.addEventListener("keydown", escHandler);
+    });
+  }
+
+  /**
+   * 统一的「生成 → 渲染」入口。
+   *
+   * 可靠性要求：只有后端（LLM）返回结构完整的向导数据后才渲染弹窗；
+   * 生成失败或数据非法时给出友好的降级提示，绝不渲染空白 / 异常界面。
+   * @returns {Promise<boolean>} 是否成功打开了向导
+   */
+  function openChatWizardForPrompt(promptText, opts) {
+    opts = opts || {};
+    if (!window.ChatWizard || !window.ApiClient) return Promise.resolve(false);
+    if (ChatWizard.isOpen()) return Promise.resolve(false);
+    var prompt = (promptText || "").trim();
+    if (!prompt) return Promise.resolve(false);
+    return ApiClient.generateChatWizard(prompt, opts.attachmentContext, opts.conversationId).then(function (wizard) {
+      // 仅当拿到「含步骤」的完整向导数据时才渲染
+      if (!wizard || !wizard.steps || !wizard.steps.length) {
+        showToast("warning", "向导不可用", "未能生成补充信息向导，您可以直接继续对话。");
+        return false;
+      }
+      if (ChatWizard.isOpen()) return false;
+      return ChatWizard.open({
+        wizard: wizard,
+        onSubmit: opts.onSubmit,
+        onCancel: opts.onCancel,
+      });
+    }).catch(function () {
+      // LLM 调用出错 → 静默降级为友好提示，不阻塞、不出现空白界面
+      showToast("warning", "向导生成失败", "补充信息向导生成失败，您可以直接继续对话。");
+      return false;
+    });
+  }
+
+  /**
+   * 每一轮对话「AI 回复完整落地」后，动态生成并弹出向导收集补充信息。
+   *
+   * - 时序约束：必须在 AI 回复完整落地之后调用，禁止在对话执行过程中提前触发；
+   * - 触发范围：每一轮用户提问都自动弹出一次（不再限于首轮），按「轮次签名」去重，
+   *   保证同一轮只弹一次且跨刷新不重复；
+   * - 跳过向导自身发起的轮次：向导提交会把补充信息拼进提示词后再发送，若对这一轮
+   *   再次弹出会形成「弹窗 → 提交 → 再弹窗」的死循环；
+   * - 让位不消耗机会：确认事项弹窗或向导已在展示时跳过，且此时**不写展示标记**，
+   *   下一轮仍会正常弹出；
+   * - 生成可靠性：复用 openChatWizardForPrompt，失败时友好降级。
+   * @param {string} promptText - 本轮用户提示词（作为向导生成依据）
+   * @param {Array} [atts] - 本轮附带资料的附件对象（含 title/content），
+   *   用于让向导选项贴合附件内容，避免 LLM 臆造与附件无关的研究主题。
+   */
+  function maybeAutoShowChatWizard(promptText, atts) {
+    if (!window.ChatWizard || !window.ApiClient) return;
+    var convId = State.currentConversationId;
+    if (!convId) return;
+    var prompt = (promptText || "").trim();
+    if (!prompt) return;
+    if (isWizardAugmentedPrompt(prompt)) return;             // 向导自身发起的轮次不再弹
+    var turnSig = wizardTurnSignature(prompt);
+    if (isChatWizardShownForTurn(convId, turnSig)) return;   // 本轮已自动展示过
+    if (ChatWizard.isOpen()) return;
+    // 确认事项弹窗正在展示时让位，避免两个弹窗叠加
+    if (window.ConfirmModal && typeof ConfirmModal.isOpen === "function" && ConfirmModal.isOpen()) return;
+    openChatWizardForPrompt(prompt, {
+      attachmentContext: buildWizardAttachmentContext(atts),
+      // 会话 ID：本轮未带附件正文时，后端据此回溯该会话最近一次带附件的消息，
+      // 用其正文为向导接地（历史附件复用），避免向导臆造与附件无关的主题。
+      conversationId: convId,
+      onSubmit: function (collected) {
+        sendMessage(buildAugmentedPrompt(prompt, collected));
+      },
+    }).then(function (opened) {
+      // 仅在向导真正生成并展示成功后才落盘「本轮已展示」：
+      // 生成失败/数据非法时 opened=false，不应消耗本轮自动弹出机会（D-5）。
+      if (opened) markChatWizardShown(convId, turnSig);
+    });
+  }
+
+  /**
+   * 把本轮附带的附件正文压成一段给向导使用的上下文（标题 + 截断正文）。
+   * 附件正文可能很大，这里限制单条与总量，避免请求体过大。
+   */
+  function buildWizardAttachmentContext(atts) {
+    if (!atts || !atts.length) return "";
+    var parts = [];
+    var total = 0;
+    for (var i = 0; i < atts.length && total < 6000; i++) {
+      var a = atts[i] || {};
+      var body = String(a.content || "").replace(/\s+/g, " ").trim();
+      if (body.length > 2000) body = body.slice(0, 2000) + "…";
+      var line = "- " + (a.title || a.source || ("附件" + (i + 1))) +
+        (body ? "：" + body : "");
+      if (total + line.length > 6000) line = line.slice(0, 6000 - total);
+      parts.push(line);
+      total += line.length;
+    }
+    return parts.join("\n");
+  }
+
+  /**
+   * 本轮对话的轮次签名：以「已发出的用户消息条数 + 提示词」标识唯一一轮。
+   * 同一轮内重复调用（重试/重绘）签名一致 → 不会重复弹出。
+   */
+  function wizardTurnSignature(prompt) {
+    return countUserRounds() + "#" + prompt;
+  }
+
+  /** 当前会话中已发出的用户消息条数 */
+  function countUserRounds() {
+    var n = 0;
+    for (var i = 0; i < State.chatMessages.length; i++) {
+      if (State.chatMessages[i] && State.chatMessages[i].role === "user") n++;
+    }
+    return n;
+  }
+
+  /* 向导提交时把补充信息拼进提示词，该标记用于识别「本轮由向导自身发起」，
+     避免对其再次弹出向导形成死循环。 */
+  var WIZARD_AUGMENT_MARKER = "\n\n--- 补充信息 ---\n";
+
+  function isWizardAugmentedPrompt(prompt) {
+    return (prompt || "").indexOf(WIZARD_AUGMENT_MARKER) !== -1;
+  }
+
+  /** 把向导收集到的补充信息拼接到原提示词，形成最终发送文本 */
+  function buildAugmentedPrompt(baseText, collected) {
+    var augmented = baseText || "";
+    if (collected && collected.length) {
+      augmented += WIZARD_AUGMENT_MARKER;
+      for (var i = 0; i < collected.length; i++) {
+        var item = collected[i];
+        if (item.type === "choice" && item.value) {
+          augmented += "- " + item.title + "：" + (item.label || item.value) + "\n";
+        } else if (item.type === "text" && item.value) {
+          augmented += "- " + item.title + "：" + item.value + "\n";
+        }
+      }
+    }
+    return augmented;
+  }
+
+  /* 「显示思考」开关：localStorage 持久化，默认开启。Js2Py 沙箱无 localStorage，
+     全部访问 try/catch 兜底，缺失时按默认值处理。 */
+  var SHOW_REASONING_KEY = "medag_show_reasoning";
+
+  function getShowReasoning() {
+    try {
+      var raw = localStorage.getItem(SHOW_REASONING_KEY);
+      if (raw === "0" || raw === "false") return false;
+      return true;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  /** 应用开关：同步 API 客户端与按钮状态。 */
+  function applyShowReasoning(enabled) {
+    var on = !!enabled;
+    try {
+      if (ApiClient && typeof ApiClient.setShowReasoning === "function") {
+        ApiClient.setShowReasoning(on);
+      }
+    } catch (e) { /* 客户端未就绪时忽略 */ }
+    try { localStorage.setItem(SHOW_REASONING_KEY, on ? "1" : "0"); } catch (e) {}
+    var btn = document.getElementById("btnToggleThinking");
+    if (btn) {
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      if (on) { btn.classList.add("is-on"); } else { btn.classList.remove("is-on"); }
+    }
+    return on;
+  }
+
+  /* ============================================================
+     思考过程面板：把模型推理链（reasoning_content）展示在气泡内
+     生成中展开、实时追加、自动滚动；完成后折叠为「已深度思考（用时 N 秒）」；
+     全程无 reasoning（非推理模型/未开启）时回退到原有三点动画。
+     ============================================================ */
+  /** 把思考文本按「一、二、…」小节切分并渲染为带小标题的块；无法解析则退化为纯文本。 */
+  function renderThinkSections(container, text) {
+    if (!container) return;
+    var raw = text || "";
+    var re = /(?:^|\n)([一二三四五六七八九十]+、[^\n]*)/g;
+    container.innerHTML = "";
+    var matches = [];
+    var m;
+    while ((m = re.exec(raw)) !== null) {
+      matches.push({ title: m[1], index: m.index + (m[0].length - m[1].length) });
+    }
+    if (!matches.length) {
+      // 无法解析出小节（如原生推理链）→ 纯文本展示
+      var plain = document.createElement("div");
+      plain.className = "think-panel__text";
+      plain.textContent = raw;
+      container.appendChild(plain);
+      return;
+    }
+    for (var i = 0; i < matches.length; i++) {
+      var start = matches[i].index;
+      var end = (i + 1 < matches.length) ? matches[i + 1].index : raw.length;
+      var body = raw.slice(start + matches[i].title.length, end).trim();
+      var sec = document.createElement("div");
+      sec.className = "think-panel__section";
+      var t = document.createElement("div");
+      t.className = "think-panel__section-title";
+      t.textContent = matches[i].title;
+      var b = document.createElement("div");
+      b.className = "think-panel__text";
+      b.textContent = body;
+      sec.appendChild(t);
+      sec.appendChild(b);
+      container.appendChild(sec);
+    }
+  }
+
+  function createThinkPanel() {
+    var panel = document.createElement("div");
+    panel.className = "think-panel";
+    panel.setAttribute("data-expanded", "true");
+    panel.setAttribute("aria-live", "polite");
+    panel.innerHTML =
+      '<button type="button" class="think-panel__header" aria-expanded="true">' +
+        '<span class="think-panel__caret" aria-hidden="true"></span>' +
+        '<span class="think-panel__title">思考中…</span>' +
+      "</button>" +
+      '<div class="think-panel__body"><div class="think-panel__text"></div></div>';
+    var header = panel.querySelector(".think-panel__header");
+    if (header) {
+      header.addEventListener("click", function () {
+        setThinkPanelExpanded(panel, panel.getAttribute("data-expanded") !== "true");
+      });
+    }
+    return panel;
+  }
+
+  /** 切换思考面板展开/折叠，同步 aria-expanded（无障碍与样式共用一个状态） */
+  function setThinkPanelExpanded(panel, expanded) {
+    if (!panel) return;
+    panel.setAttribute("data-expanded", expanded ? "true" : "false");
+    var header = panel.querySelector(".think-panel__header");
+    if (header) header.setAttribute("aria-expanded", expanded ? "true" : "false");
+  }
+
+  /** 生成完成：折叠面板并改写标题为「已深度思考（用时 N 秒）」 */
+  function finalizeThinkPanel(panel, startTs) {
+    if (!panel) return;
+    var seconds = Math.max(0, Math.round((Date.now() - (startTs || Date.now())) / 1000));
+    setThinkPanelExpanded(panel, false);
+    var title = panel.querySelector(".think-panel__title");
+    if (title) title.textContent = "已深度思考（用时 " + seconds + " 秒）";
+  }
+
+  /**
+   * 发送消息
+   * @param {string} [overrideText] - 可选，覆盖输入框内容（向导提交后拼接的文本）
+   * @param {Object} [opts] - 可选。opts.retry=true 表示「重发上一条失败请求」：
+   *   复用已有用户气泡，不再重复插入用户消息（消除重复交互）。
+   */
+  async function sendMessage(overrideText, opts) {
     const chatInput = document.getElementById("chatInput");
     if (!chatInput) return;
-    const text = chatInput.value.trim();
+    const isRetry = !!(opts && opts.retry);
+    const text = (typeof overrideText === "string" ? overrideText : chatInput.value).trim();
     var pendingAtts = AttachMenu.getAttachments();
     if ((!text && !pendingAtts.length) || State.isAiTyping) return;
 
@@ -5993,13 +6892,15 @@
       }).join("、");
     }
     const userMsg = { role: "user", content: displayText, time: formatTime(new Date()) };
-    State.chatMessages.push(userMsg);
-    saveChatHistory();
-
     const messagesEl = document.getElementById("chatMessages");
-    if (messagesEl) {
-      messagesEl.appendChild(createMessageElement(userMsg));
-      scrollChatToBottom();
+    if (!isRetry) {
+      // 重试时不重复插入用户消息：复用上一轮已渲染的用户气泡
+      State.chatMessages.push(userMsg);
+      saveChatHistory();
+      if (messagesEl) {
+        messagesEl.appendChild(createMessageElement(userMsg));
+        scrollChatToBottom();
+      }
     }
 
     // 清空输入框
@@ -6029,6 +6930,77 @@
       '<div class="message__body"><div class="message__bubble">' +
       '<div class="typing-indicator"><span></span><span></span><span></span></div>' +
       "</div></div>";
+    // 思考面板惰性创建：首次收到 reasoning 增量时用面板替换三点动画；
+    // 全程无 reasoning 则保留三点动画兜底（零回归）。
+    var thinkPanelEl = null;
+    var thinkTextEl = null;
+    var thinkStartTs = 0;
+    var thinkStarted = false;
+    var thinkHasContent = false;
+    function ensureThinkPanelStarted() {
+      if (thinkStarted) return;
+      thinkStarted = true;
+      thinkStartTs = Date.now();
+      thinkPanelEl = createThinkPanel();
+      thinkTextEl = thinkPanelEl.querySelector(".think-panel__text");
+      var bubble = typingEl.querySelector(".message__bubble");
+      if (bubble) {
+        var dots = bubble.querySelector(".typing-indicator");
+        if (dots) dots.remove(); // 让位给面板，直接移除（不用 display:none）
+        bubble.insertBefore(thinkPanelEl, bubble.firstChild);
+      }
+      scrollChatToBottom();
+    }
+    // 正文真流式：首个 content 增量到达时，在气泡里惰性创建正文容器；之后每个
+    // 增量都把「已累积全文」重新 Markdown 渲染进去，正文随生成逐段出现，而不是
+    // 等整段结束才随 result 一次到位。收尾时本容器随打字指示器一并移除，由最终
+    // AI 消息的完整渲染取代（无需额外清理）。
+    var liveContentEl = null;
+    var liveContentRaw = "";
+    function ensureLiveContentStarted() {
+      if (liveContentEl) return;
+      var bubble = typingEl.querySelector(".message__bubble");
+      if (!bubble) return;
+      var dots = bubble.querySelector(".typing-indicator");
+      if (dots) dots.remove(); // 有正文即结束思考等待，移除三点动画
+      liveContentEl = document.createElement("div");
+      liveContentEl.className = "message__content";
+      bubble.appendChild(liveContentEl);
+    }
+    function onContentChunk(chunk) {
+      if (!chunk) return;
+      ensureLiveContentStarted();
+      liveContentRaw += chunk;
+      if (liveContentEl) {
+        try {
+          liveContentEl.innerHTML =
+            (window.MarkdownRenderer && typeof MarkdownRenderer.render === "function")
+              ? MarkdownRenderer.render(liveContentRaw)
+              : escapeHtml(liveContentRaw).replace(/\n/g, "<br>");
+        } catch (_) {
+          liveContentEl.textContent = liveContentRaw;
+        }
+      }
+      scrollChatToBottom();
+    }
+    // 对话内「逐章完整生成」章节进度卡：收到 SSE progress 事件（deliverable 结构化
+    // 快照）时，在打字气泡里惰性创建并刷新章节清单，让长耗时的完整生成过程可见。
+    var chapterProgressEl = null;
+    function updateChapterProgress(snapshot) {
+      if (!snapshot) return;
+      if (!chapterProgressEl) {
+        var bubble = typingEl.querySelector(".message__bubble");
+        if (!bubble) return;
+        var dots = bubble.querySelector(".typing-indicator");
+        if (dots) dots.remove(); // 已进入逐章生成，移除三点动画让位给进度卡
+        chapterProgressEl = document.createElement("div");
+        chapterProgressEl.className = "chat-chapter-progress-wrap";
+        bubble.appendChild(chapterProgressEl);
+      }
+      chapterProgressEl.innerHTML = "";
+      chapterProgressEl.appendChild(renderChatChapterProgress(snapshot));
+      scrollChatToBottom();
+    }
     if (messagesEl) {
       messagesEl.appendChild(typingEl);
       scrollChatToBottom();
@@ -6039,16 +7011,42 @@
     State.chatAbortController = null;
     var chatBreakerTimer = null;
     var chatBreakerTripped = false;
+    // 软熔断由「固定一次性超时」改为「空闲超时」：只要后端仍在持续下发
+    // reasoning / content / progress，就不断把熔断时间点往后推。对话内的逐章完整
+    // 生成常常远超 CHAT_SOFT_BREAKER_MS（10 分钟），固定定时器会误杀仍在正常推进
+    // 的长任务，把后端已产出的内容白白丢掉。
+    var lastChatActivityTs = Date.now();
+    function scheduleChatBreaker() {
+      if (chatBreakerTimer) clearTimeout(chatBreakerTimer);
+      if (chatBreakerTripped) return;
+      var remain = Math.max(1000, CHAT_SOFT_BREAKER_MS - (Date.now() - lastChatActivityTs));
+      chatBreakerTimer = setTimeout(function () {
+        if (Date.now() - lastChatActivityTs < CHAT_SOFT_BREAKER_MS) {
+          scheduleChatBreaker(); // 期间有活动：重新计时，继续等待
+          return;
+        }
+        chatBreakerTripped = true;
+        try { if (State.chatAbortController) State.chatAbortController.abort(); } catch (_) {}
+      }, remain);
+    }
+    function markChatActivity() {
+      lastChatActivityTs = Date.now();
+      scheduleChatBreaker();
+    }
     if (typeof AbortController === "function") {
       State.chatAbortController = new AbortController();
-      chatBreakerTimer = setTimeout(function () {
-        chatBreakerTripped = true;
-        try { State.chatAbortController.abort(); } catch (_) {}
-      }, CHAT_SOFT_BREAKER_MS);
+      scheduleChatBreaker();
     }
+    // 软熔断中止后是否要尝试「重连后台任务」：置位后不再直接显示错误，而是先挂回
+    // 订阅；仅当确认后台没有在跑的任务时，才由 onIdle 兜底显示错误提示（对标 TRAE）。
+    var breakerReconnect = false;
 
     // 调用 API
     try {
+      // 长推理期即时可见：开启「显示思考」时发送后立刻建面板（显示「思考中…」）；
+      // 若最终无任何 reasoning 内容，完成时会移除空面板（见下方）。
+      if (getShowReasoning()) ensureThinkPanelStarted();
+
       // 如果没有当前会话，自动创建一个
       if (!State.currentConversationId) {
         try {
@@ -6066,19 +7064,52 @@
         }
       }
 
-      const response = await ApiClient.chat(
+      const response = await ApiClient.chatStream(
         text || "请基于以上资料进行分析",
         State.currentModule,
         State.currentProjectId ? { project_id: State.currentProjectId } : null,
         State.activeModelId,
         State.currentConversationId,
         pendingAtts,
+        {
+          onReasoning: function (chunk) {
+            markChatActivity();
+            if (!chunk) return;
+            ensureThinkPanelStarted();
+            thinkHasContent = true;
+            if (thinkTextEl) {
+              thinkTextEl.setAttribute("data-raw", (thinkTextEl.getAttribute("data-raw") || "") + chunk);
+              renderThinkSections(thinkTextEl, thinkTextEl.getAttribute("data-raw"));
+              var bodyEl = thinkTextEl.parentNode;
+              if (bodyEl) bodyEl.scrollTop = bodyEl.scrollHeight;
+            }
+            scrollChatToBottom();
+          },
+          onContent: function (chunk) {
+            markChatActivity();
+            onContentChunk(chunk);
+          },
+          onProgress: function (payload) {
+            markChatActivity();
+            if (payload && payload.deliverable) updateChapterProgress(payload.deliverable);
+          },
+        },
         { signal: State.chatAbortController ? State.chatAbortController.signal : null }
       );
 
-      // 移除打字指示器
+      // 移除打字指示器；若期间出现过思考内容，则折叠为「已深度思考（用时 N 秒）」，
+      // 并在下方渲染 AI 消息时把它挂回气泡顶部，供用户点开回看。
       const ti = document.getElementById("typingIndicator");
-      if (ti) ti.remove();
+      var thinkNode = null;
+      if (ti) {
+        thinkNode = ti.querySelector(".think-panel");
+        ti.remove();
+      }
+      if (thinkNode && thinkStarted && thinkHasContent) {
+        finalizeThinkPanel(thinkNode, thinkStartTs);
+      } else {
+        thinkNode = null;  // 无思考内容 → 不保留空面板
+      }
 
       // 添加 AI 消息
       const aiContent = response.reply || response.message || "（无回复）";
@@ -6096,7 +7127,12 @@
       saveChatHistory();
 
       if (messagesEl) {
-        messagesEl.appendChild(createMessageElement(aiMsg));
+        var aiEl = createMessageElement(aiMsg);
+        if (thinkNode) {
+          var aiBubble = aiEl.querySelector(".message__bubble");
+          if (aiBubble) aiBubble.insertBefore(thinkNode, aiBubble.firstChild);
+        }
+        messagesEl.appendChild(aiEl);
         scrollChatToBottom();
       }
 
@@ -6104,6 +7140,15 @@
       if (aiMsg.id) {
         setTimeout(function () { autoExtractForMessage(aiMsg); }, 600);
       }
+
+      // 对话触发：回复落地后若流程已推进到「待确认」节点，立即弹分步向导。
+      // 与 autoExtractForMessage 同样异步且静默，避免阻塞或干扰主回复渲染。
+      setTimeout(function () { maybeAutoOpenConfirmationsForConversation(); }, 800);
+
+      // 本轮 AI 回复完整落地后，动态生成并弹出分步向导；
+      // 延后一拍让确认事项弹窗先判定，避免两个弹窗叠加。
+      // 每一轮都会弹出一次，轮次展示状态持久化（跨刷新不重复）。
+      setTimeout(function () { maybeAutoShowChatWizard(text, pendingAtts); }, 1000);
 
       // 显示建议问题
       if (response.suggestions && response.suggestions.length > 0) {
@@ -6147,26 +7192,28 @@
           scrollChatToBottom();
         }
         showToast("info", "已停止", "已停止本次生成，您的提问已保留。");
+      } else if (chatBreakerTripped && err && err.canceled) {
+        // 软熔断只是「前端不再等待」：后端任务很可能仍在跑。这里不直接判失败，先尝试
+        // 重连挂回后台任务（TRAE 式「任务与连接解耦」）；仅当确认后台没有在跑的任务
+        // 时，才由 onIdle 兜底把「等待已中止」的错误提示补上。
+        breakerReconnect = true;
+        showToast("info", "正在重新连接", "已失去实时连接，正在尝试挂回后台任务……");
       } else {
         var errMessage = err && err.message ? err.message : "未知错误";
-        if (chatBreakerTripped && err && err.canceled) {
-          errMessage =
-            "本次对话等待超过 " + Math.round(CHAT_SOFT_BREAKER_MS / 1000) + " 秒，前端已停止继续等待，" +
-            "避免界面一直转圈。\n\n这通常表示后端 Agent / 模型请求没有正常返回。请稍后重试；" +
-            "如果反复出现，请检查服务端 trace 日志。";
-        }
         const aiMsg = {
           role: "ai",
-          content: "抱歉，处理您的请求时出错了：\n\n```\n" + errMessage + "\n```\n\n请检查服务是否正常运行，或稍后重试。",
+          content: "抱歉，处理您的请求时出错了：\n\n```\n" + errMessage + "\n```\n\n请检查服务是否正常运行，或点击下方「重试」。",
           time: formatTime(new Date()),
         };
         State.chatMessages.push(aiMsg);
         saveChatHistory();
         if (messagesEl) {
-          messagesEl.appendChild(createMessageElement(aiMsg));
+          var errEl = createMessageElement(aiMsg);
+          messagesEl.appendChild(errEl);
+          appendRetryAction(errEl, aiMsg, text, pendingAtts);
           scrollChatToBottom();
         }
-        showToast(chatBreakerTripped ? "warning" : "error", chatBreakerTripped ? "等待已中止" : "请求失败", errMessage);
+        showToast("error", "请求失败", errMessage);
       }
     } finally {
       if (chatBreakerTimer) clearTimeout(chatBreakerTimer);
@@ -6181,6 +7228,35 @@
       if (stopBtn) {
         stopBtn.classList.add("hidden");
         stopBtn.disabled = false;
+      }
+      // 软熔断：先尝试挂回后台任务；确认没有在跑的任务时再兜底显示错误提示。
+      // 延伸需求「重连后台任务」的具体落地——不把「前端不再等待」等同于「任务失败」。
+      if (breakerReconnect) {
+        setTimeout(function () {
+          attachRunningChatIfAny({
+            onIdle: function () {
+              var idleMsg =
+                "本次对话已连续 " + Math.round(CHAT_SOFT_BREAKER_MS / 1000) +
+                " 秒没有新的输出（思考 / 正文 / 进度），前端已停止等待，且后台任务也已结束或不可用。" +
+                "\n\n请点击下方「重试」；如果反复出现，请检查服务端 trace 日志。";
+              var bMsg = {
+                role: "ai",
+                content: "抱歉，处理您的请求时出错了：\n\n```\n" + idleMsg + "\n```\n\n请检查服务是否正常运行，或点击下方「重试」。",
+                time: formatTime(new Date()),
+              };
+              State.chatMessages.push(bMsg);
+              saveChatHistory();
+              var mel = document.getElementById("chatMessages");
+              if (mel) {
+                var bErrEl = createMessageElement(bMsg);
+                mel.appendChild(bErrEl);
+                appendRetryAction(bErrEl, bMsg, text, pendingAtts);
+                scrollChatToBottom();
+              }
+              showToast("warning", "等待已中止", idleMsg);
+            },
+          });
+        }, 800);
       }
     }
   }
@@ -6207,9 +7283,286 @@
     if (State.chatAbortController) {
       try { State.chatAbortController.abort(); } catch (_) {}
     }
+    // 若当前是「断线重连」挂回来的生成（无 chatAbortController，走 resume 订阅），
+    // 也要断开该订阅，让前端气泡立即收尾——后端任务已在上方一并取消。
+    detachRunningChatIfAny();
     // 立即禁用按钮，避免重复点击
     var btnStop = document.getElementById("btnStop");
     if (btnStop) btnStop.disabled = true;
+  }
+
+  /* ============================================================
+     断线重连：挂回后台仍在运行的生成（对标 TRAE「任务与连接解耦」）
+     ============================================================ */
+
+  /**
+   * 停止当前的「重连订阅」。仅断开前端订阅，**不取消**后端任务——
+   * 切换会话 / 刷新前后端任务照常跑完并落库（后端 _subscribe_run 的取消语义）。
+   */
+  function detachRunningChatIfAny() {
+    if (State.chatResumeController) {
+      try { State.chatResumeController.abort(); } catch (_) {}
+    }
+    State.chatResumeController = null;
+    State.chatResumeConvId = null;
+  }
+
+  /**
+   * 若当前会话有一个「后台仍在跑」的生成，则重新订阅并把它渲染回气泡。
+   *
+   * 触发时机：刷新页面后、切换会话后、软熔断中止后。通过 GET /api/v1/chat/stream
+   * 重新挂上去看：首帧 event: resume 携带已积累的全量快照（正文 / 思考 / 章节进度），
+   * 据此覆盖重建气泡，随后继续增量渲染，直到 result（完整 JSON）落地渲染为 AI 消息。
+   *
+   * 无进行中的生成时后端只回一帧 done，本函数静默返回、不做任何渲染（零副作用）。
+   *
+   * @param {Object} [opts] - { onIdle }：确认「无进行中的生成」时回调（供软熔断分支
+   *   兜底显示错误提示；正常重连路径不传）。
+   */
+  async function attachRunningChatIfAny(opts) {
+    opts = opts || {};
+    var convId = State.currentConversationId;
+    if (!convId) return;
+    if (State.isAiTyping) return; // 本标签页已有一轮在前端进行中，不重复挂接
+    if (State.chatResumeController && State.chatResumeConvId === convId) return; // 已挂接
+    if (State.chatResumeController) detachRunningChatIfAny(); // 换会话：先断旧订阅
+
+    var messagesEl = document.getElementById("chatMessages");
+    if (!messagesEl) return;
+
+    var controller = (typeof AbortController === "function") ? new AbortController() : null;
+    State.chatResumeController = controller;
+    State.chatResumeConvId = convId;
+
+    // 惰性创建：只有真正收到 resume（即确实有后台任务）时才建气泡。
+    var typingEl = null;
+    var thinkPanelEl = null;
+    var thinkTextEl = null;
+    var liveContentEl = null;
+    var liveContentRaw = "";
+    var chapterProgressEl = null;
+
+    function ensureBubble() {
+      if (typingEl) return;
+      typingEl = document.createElement("div");
+      typingEl.className = "message message--ai";
+      typingEl.id = "typingIndicator";
+      typingEl.innerHTML =
+        '<div class="message__avatar">' + Icons.ai + "</div>" +
+        '<div class="message__body"><div class="message__bubble">' +
+        '<div class="typing-indicator"><span></span><span></span><span></span></div>' +
+        "</div></div>";
+      messagesEl.appendChild(typingEl);
+      State.isAiTyping = true;
+      var btnSend = document.getElementById("btnSend");
+      if (btnSend) btnSend.classList.add("hidden");
+      var btnStop = document.getElementById("btnStop");
+      if (btnStop) { btnStop.classList.remove("hidden"); btnStop.disabled = false; }
+      scrollChatToBottom();
+    }
+    function paintReasoning(text) {
+      if (!text) return;
+      ensureBubble();
+      if (!thinkPanelEl) {
+        thinkPanelEl = createThinkPanel();
+        thinkTextEl = thinkPanelEl.querySelector(".think-panel__text");
+        var bubble = typingEl.querySelector(".message__bubble");
+        var dots = bubble ? bubble.querySelector(".typing-indicator") : null;
+        if (dots) dots.remove();
+        if (bubble) bubble.insertBefore(thinkPanelEl, bubble.firstChild);
+      }
+      if (thinkTextEl) {
+        thinkTextEl.setAttribute("data-raw", (thinkTextEl.getAttribute("data-raw") || "") + text);
+        renderThinkSections(thinkTextEl, thinkTextEl.getAttribute("data-raw"));
+        var bodyEl = thinkTextEl.parentNode;
+        if (bodyEl) bodyEl.scrollTop = bodyEl.scrollHeight;
+      }
+      scrollChatToBottom();
+    }
+    function paintContent(chunk) {
+      if (!chunk) return;
+      ensureBubble();
+      if (!liveContentEl) {
+        var bubble = typingEl.querySelector(".message__bubble");
+        var dots = bubble ? bubble.querySelector(".typing-indicator") : null;
+        if (dots) dots.remove();
+        liveContentEl = document.createElement("div");
+        liveContentEl.className = "message__content";
+        if (bubble) bubble.appendChild(liveContentEl);
+      }
+      liveContentRaw += chunk;
+      if (liveContentEl) {
+        try {
+          liveContentEl.innerHTML =
+            (window.MarkdownRenderer && typeof MarkdownRenderer.render === "function")
+              ? MarkdownRenderer.render(liveContentRaw)
+              : escapeHtml(liveContentRaw).replace(/\n/g, "<br>");
+        } catch (_) { liveContentEl.textContent = liveContentRaw; }
+      }
+      scrollChatToBottom();
+    }
+    function paintProgress(snapshot) {
+      if (!snapshot) return;
+      ensureBubble();
+      if (!chapterProgressEl) {
+        var bubble = typingEl.querySelector(".message__bubble");
+        var dots = bubble ? bubble.querySelector(".typing-indicator") : null;
+        if (dots) dots.remove();
+        chapterProgressEl = document.createElement("div");
+        chapterProgressEl.className = "chat-chapter-progress-wrap";
+        if (bubble) bubble.appendChild(chapterProgressEl);
+      }
+      chapterProgressEl.innerHTML = "";
+      chapterProgressEl.appendChild(renderChatChapterProgress(snapshot));
+      scrollChatToBottom();
+    }
+    function teardown() {
+      if (typingEl && typingEl.parentNode) typingEl.parentNode.removeChild(typingEl);
+      if (State.chatResumeController === controller) {
+        State.chatResumeController = null;
+        State.chatResumeConvId = null;
+      }
+      State.isAiTyping = false;
+      var btnSend = document.getElementById("btnSend");
+      if (btnSend) { btnSend.disabled = false; btnSend.classList.remove("hidden"); }
+      var btnStop = document.getElementById("btnStop");
+      if (btnStop) { btnStop.classList.add("hidden"); btnStop.disabled = false; }
+    }
+
+    var result = null;
+    try {
+      result = await ApiClient.resumeChatStream(convId, {
+        onResume: function (snapshot) {
+          if (!snapshot) return;
+          // 已被新一轮发送或其它挂接取代：放弃本次重连订阅，避免出现两个并行的气泡。
+          if (State.chatAbortController || State.chatResumeController !== controller) {
+            try { if (controller) controller.abort(); } catch (_e) {}
+            return;
+          }
+          ensureBubble();
+          var bubble = typingEl ? typingEl.querySelector(".message__bubble") : null;
+          var dots = bubble ? bubble.querySelector(".typing-indicator") : null;
+          if (dots) dots.remove();
+          // 快照是「全量覆盖」语义：气泡此刻为空，直接按快照重建即可。
+          if (typeof snapshot.reasoning === "string" && snapshot.reasoning) paintReasoning(snapshot.reasoning);
+          if (typeof snapshot.content === "string" && snapshot.content) paintContent(snapshot.content);
+          if (snapshot.deliverable) paintProgress(snapshot.deliverable);
+        },
+        onReasoning: paintReasoning,
+        onContent: paintContent,
+        onProgress: function (payload) {
+          if (payload && payload.deliverable) paintProgress(payload.deliverable);
+        },
+      }, { signal: controller ? controller.signal : null });
+    } catch (err) {
+      teardown();
+      if (err && (err.canceled || err.name === "AbortError")) {
+        // 主动取消（切换会话 / 停止 / 再次挂接）：静默收尾，不视作故障。
+        return;
+      }
+      // 其它错误（网络 / 服务不可用）：不弹窗打断，交给 onIdle 兜底（若有）。
+      if (typeof opts.onIdle === "function") { try { opts.onIdle(); } catch (_e) {} }
+      return;
+    }
+
+    // 无结果 = 该会话没有进行中的生成：静默收尾（通常未创建过气泡）。
+    if (!result) {
+      teardown();
+      if (typeof opts.onIdle === "function") { try { opts.onIdle(); } catch (_e) {} }
+      return;
+    }
+
+    // 生成完成：渲染最终 AI 消息（与 sendMessage 完成态一致的关键部分）。
+    var thinkNode = typingEl ? typingEl.querySelector(".think-panel") : null;
+    if (thinkNode) finalizeThinkPanel(thinkNode, Date.now());
+    var aiContent = result.reply || result.message || "（无回复）";
+    var aiMsg = {
+      id: result.data && result.data.conversation_message_id ? result.data.conversation_message_id : null,
+      role: "ai",
+      content: aiContent,
+      module: result.module || State.currentModule || "general",
+      suggestions: result.suggestions || [],
+      time: formatTime(new Date()),
+      data: result.data || null,
+      updatedAt: result.data && result.data.updated_at ? result.data.updated_at : new Date().toISOString(),
+    };
+    // 去重：服务端历史里若已有同 id 消息（重连时恰好已落库），不重复插入。
+    var dup = false;
+    if (aiMsg.id) {
+      for (var i = 0; i < State.chatMessages.length; i++) {
+        if (State.chatMessages[i] && State.chatMessages[i].id === aiMsg.id) { dup = true; break; }
+      }
+    }
+    var currentEl = document.getElementById("chatMessages");
+    if (!dup) {
+      State.chatMessages.push(aiMsg);
+      saveChatHistory();
+      if (currentEl) {
+        var aiEl = createMessageElement(aiMsg);
+        if (thinkNode) {
+          var aiBubble = aiEl.querySelector(".message__bubble");
+          if (aiBubble) aiBubble.insertBefore(thinkNode, aiBubble.firstChild);
+        }
+        currentEl.appendChild(aiEl);
+        scrollChatToBottom();
+      }
+    }
+    teardown();
+    // 本轮是否切换到别的会话了：切走则不再刷新/渲染当前视图
+    if (State.currentConversationId === convId) {
+      if (result.suggestions && result.suggestions.length > 0) showSuggestions(result.suggestions);
+      loadConversations();
+    }
+  }
+
+  /**
+   * 在出错的消息气泡下方挂一个「重试」按钮。
+   * 点击后：移除该错误气泡 → 恢复本次附件引用 → 复用原提问重发（不再插入新用户气泡）。
+   * 为纯增强项：任何异常都静默忽略，绝不影响错误提示本身的展示。
+   * @param {HTMLElement} messageEl - 错误消息的 DOM 元素
+   * @param {Object} errMsg - 错误消息对象（用于从 State.chatMessages 中移除）
+   * @param {string} text - 原始提问文本
+   * @param {Array} attachments - 本次附带的附件引用
+   */
+  function appendRetryAction(messageEl, errMsg, text, attachments) {
+    try {
+      var body = messageEl && messageEl.querySelector(".message__body");
+      if (!body) return;
+      // 复用 createMessageElement 已生成的操作区（避免出现两个 .message__actions）
+      var wrap = messageEl.querySelector(".message__actions");
+      if (!wrap) {
+        wrap = document.createElement("div");
+        wrap.className = "message__actions";
+        body.appendChild(wrap);
+      }
+      wrap.classList.add("message__actions--pinned"); // 出错时按钮常显，无需 hover
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "msg-action-btn msg-action-btn--retry";
+      btn.title = "重新发送上一条提问";
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.13-3.36L23 10"></path><path d="M20.49 15a9 9 0 0 1-14.13 3.36L1 14"></path></svg>' +
+        "<span>重试</span>";
+      btn.addEventListener("click", function () {
+        if (State.isAiTyping || btn.disabled) return;
+        btn.disabled = true;
+        // 移除错误气泡（DOM + 历史），避免重试成功后仍残留报错
+        try {
+          if (messageEl.parentNode) messageEl.parentNode.removeChild(messageEl);
+          var idx = State.chatMessages.indexOf(errMsg);
+          if (idx >= 0) State.chatMessages.splice(idx, 1);
+          saveChatHistory();
+        } catch (_) { /* 忽略 */ }
+        // 恢复附件引用后重发
+        if (attachments && attachments.length) {
+          attachments.forEach(function (a) { try { AttachMenu.add(a); } catch (_) {} });
+        }
+        sendMessage(text || undefined, { retry: true });
+      });
+      wrap.insertBefore(btn, wrap.firstChild);
+    } catch (e) {
+      // 重试按钮为增强项，失败不影响错误展示
+    }
   }
 
   /**
@@ -6777,7 +8130,7 @@
 
   // 已上传文档缓存。键与 data-doc-upload 属性值一致。
   // 值为附件接口返回的 attachment 对象（含 title / content / char_count）。
-  var uploadedDocs = { csr_sap: null, ecrf_protocol: null, sap_protocol: null };
+  var uploadedDocs = { csr_sap: null, ecrf_protocol: null, sap_protocol: null, proposal_protocol: null };
 
   /**
    * 生成文档上传控件的 HTML 片段（沿用 .acp-upload 系列既有样式）。
@@ -7180,6 +8533,57 @@
     return card;
   }
 
+  /* 对话内「逐章完整生成」的章节级进度卡片。
+     snapshot 由后端 SSE event: progress 的 deliverable 字段下发：
+       { phase, total, done, failed, chapters: [{id,title,status,source}] }
+     生成期间挂在「打字指示器」气泡内，随 result 到达连同气泡一并替换为最终卡片。 */
+  function renderChatChapterProgress(snapshot) {
+    snapshot = snapshot || {};
+    var total = snapshot.total || (snapshot.chapters ? snapshot.chapters.length : 0);
+    var done = snapshot.done || 0;
+    var failed = snapshot.failed || 0;
+    var phase = snapshot.phase || "generating";
+    var phaseText = phase === "supplement" ? "兜底补写中（补充未产出章节）"
+      : phase === "consistency" ? "跨章一致性校验中"
+        : "逐章生成中";
+
+    var card = document.createElement("div");
+    card.className = "chat-chapter-progress";
+    card.style.cssText =
+      "margin:6px 0;padding:10px 12px;border:1px solid #e3e6ea;border-radius:8px;" +
+      "background:#fafbfc;font-size:13px;line-height:1.5;";
+
+    var pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    var html = "";
+    html += '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">';
+    html += '<span style="font-weight:600;color:#1f2d3d;">交付物生成进度 · ' + escapeHtml(phaseText) + "</span>";
+    html += '<span style="color:#666;">' + done + "/" + total + (failed ? "（失败 " + failed + "）" : "") + "</span>";
+    html += "</div>";
+    html += '<div style="height:6px;border-radius:3px;background:#e9edf2;overflow:hidden;">';
+    html += '<div style="height:100%;width:' + pct + "%;background:" + (failed ? "#ff9800" : "#4caf50") +
+      ';transition:width .3s ease;"></div></div>';
+
+    var chapters = snapshot.chapters || [];
+    if (chapters.length) {
+      html += '<div style="margin-top:8px;max-height:200px;overflow-y:auto;">';
+      chapters.forEach(function (c) {
+        var st = c.status || "pending";
+        var icon = "○", color = "#9aa5b1";
+        if (st === "running") { icon = "◐"; color = "#1976d2"; }
+        else if (st === "done") { icon = "✓"; color = "#4caf50"; }
+        else if (st === "degraded") { icon = "△"; color = "#ff9800"; }
+        else if (st === "failed") { icon = "✕"; color = "#f44336"; }
+        html += '<div style="display:flex;gap:6px;color:' + color + ';">';
+        html += '<span style="flex:0 0 auto;">' + icon + "</span>";
+        html += '<span style="flex:1 1 auto;color:#3c4858;">' + escapeHtml(c.title || c.id || "") + "</span>";
+        html += "</div>";
+      });
+      html += "</div>";
+    }
+    card.innerHTML = html;
+    return card;
+  }
+
   function renderLoopCheckCard(data) {
     var card = document.createElement("div");
     card.className = "loop-check-card";
@@ -7275,11 +8679,12 @@
       note.textContent = footerText;
       el.appendChild(note);
     }
-    // 结构化展示「未补充内容」与逐轮「补充记录」（补充了什么 / 综合得分）
+    // 结构化展示「未补充内容」「可选优化建议」与逐轮「补充记录」
     if (info) {
       var remaining = (info.remaining || []).slice();
+      var optional = (info.optional || []).slice();
       var logs = info.supplementLog || [];
-      if (remaining.length || logs.length) {
+      if (remaining.length || optional.length || logs.length) {
         var box = document.createElement("div");
         box.className = "lc-card__dsp-extra";
         box.style.cssText =
@@ -7304,6 +8709,26 @@
           }
           box.appendChild(ulR);
         }
+        // 可选优化建议：检查器给出的「还能更好」类建议，不计入未补充内容
+        if (optional.length) {
+          var hO = document.createElement("div");
+          hO.style.cssText = "font-weight:600;margin-top:6px;color:#8a6d1f";
+          hO.textContent = "可选优化建议（" + optional.length + " 项）";
+          box.appendChild(hO);
+          var ulO = document.createElement("ul");
+          ulO.style.cssText = "margin:4px 0 0 16px;padding:0";
+          optional.slice(0, 10).forEach(function (t) {
+            var liO = document.createElement("li");
+            liO.textContent = String(t);
+            ulO.appendChild(liO);
+          });
+          if (optional.length > 10) {
+            var liOMore = document.createElement("li");
+            liOMore.textContent = "…另有 " + (optional.length - 10) + " 项";
+            ulO.appendChild(liOMore);
+          }
+          box.appendChild(ulO);
+        }
         if (logs.length) {
           var hL = document.createElement("div");
           hL.style.cssText = "font-weight:600;margin-top:6px";
@@ -7318,6 +8743,8 @@
             }
             var rr = r.remaining || [];
             parts.push(rr.length ? ("未补充 " + rr.length + " 项") : "未补充 0 项");
+            var ro = r.optional || [];
+            if (ro.length) { parts.push("可选优化建议 " + ro.length + " 项"); }
             var li = document.createElement("li");
             li.textContent = parts.join("；");
             ulL.appendChild(li);
@@ -7344,8 +8771,12 @@
       ApiClient.getDeliverableSupplementProgress(taskKey).then(function (resp) {
         if (!resp) { _dspPollTimers[taskKey] = setTimeout(_tick, _DSP_POLL_INTERVAL); return; }
         var status = resp.status;
-        // 进度卡片除文字外，还需结构化展示「未补充内容」与逐轮「补充记录」
-        var info = { remaining: resp.remaining, supplementLog: resp.supplement_log };
+        // 进度卡片除文字外，还需结构化展示「未补充内容」「可选优化建议」与逐轮「补充记录」
+        var info = {
+          remaining: resp.remaining,
+          optional: resp.optional_remaining,
+          supplementLog: resp.supplement_log
+        };
         if (status === "running") {
           _renderDspCard(
             cardEl, taskKey, resp.loop_check || null,
@@ -8887,7 +10318,7 @@
           "<span>" + Icons.book + escapeHtml(authors) + "</span>" +
           (journal ? "<span>" + Icons.document + escapeHtml(journal) + "</span>" : "") +
           (year ? "<span>" + Icons.date + escapeHtml(String(year)) + "</span>" : "") +
-          (doi ? "<span>" + Icons.info + escapeHtml(doi) + "</span>" : "") +
+          (doi ? paperSourceMetaHtml(r, doi) : "") +
           "</div>" +
           (abstract ? '<div class="result-card__abstract">' + escapeHtml(abstract) + "</div>" : "") +
           '<div class="result-card__tags">' +
@@ -8936,6 +10367,10 @@
         btnFavorite.dataset.doi = r.doi || "";
         btnFavorite.dataset.title = r.title || "";
         actions.appendChild(btnFavorite);
+
+        // 原文访问入口（DOI 优先 → PubMed 回退）：原「下载」入口已按要求
+        // 全部改为跳转源论文页面，这里即其替代入口。
+        actions.insertAdjacentHTML("beforeend", paperSourceButtonHtml(r, "查看原文"));
 
         card.appendChild(actions);
 
@@ -9037,6 +10472,19 @@
           var study = r.study_type || "-";
           var cc = typeof r.citation_count === "number" ? r.citation_count : (typeof r.citation_count === "string" ? parseInt(r.citation_count, 10) : 0) || 0;
           var isChecked = State.literatureChecked.indexOf(idx) !== -1;
+          // 原文标识符 + 原文访问链接（DOI 优先 → PubMed 回退）
+          var __idTxt = (r.doi ? String(r.doi).slice(0, 40) : "") +
+            (r.pmid ? (r.doi ? " " : "") + "PMID:" + String(r.pmid) : "");
+          var __srcUrl = paperSourceUrl(r);
+          var __idHtml = "";
+          if (__idTxt) {
+            __idHtml = __srcUrl
+              ? '<a class="paper-source-link paper-source-link--sm" href="' + escapeHtml(encodeURI(__srcUrl)) + '" target="_blank" rel="noopener noreferrer" title="在新窗口打开原文：' + escapeHtml(__srcUrl) + '">' + Icons.info + escapeHtml(__idTxt) + Icons.external + "</a>"
+              : '<span class="text-muted">' + Icons.info + escapeHtml(__idTxt) + "</span>";
+          }
+          var __srcBtnHtml = __srcUrl
+            ? '<a class="btn btn--sm btn--ghost paper-source-btn" href="' + escapeHtml(encodeURI(__srcUrl)) + '" target="_blank" rel="noopener noreferrer" style="padding:3px 8px;font-size:11px;" title="在新窗口打开原文：' + escapeHtml(__srcUrl) + '">' + Icons.external + "<span>原文</span></a>"
+            : "";
           var tr = document.createElement("tr");
           tr.dataset.idx = String(idx);
           tr.style.cssText = idx % 2 ? "background:#fafbfc;" : "background:#fff;";
@@ -9049,10 +10497,7 @@
             '</td>' +
             '<td style="padding:9px 12px;border-bottom:1px solid #f1f5f9;">' +
               '<div class="__litTbTitle" title="' + escapeHtml(String(title || "")) + '" style="color:#1d4ed8;cursor:pointer;font-weight:500;text-decoration:none;">' + escapeHtml(shortTitle) + '</div>' +
-              '<div class="text-muted" style="font-size:11px;margin-top:2px;">' +
-                (r.doi ? Icons.info + escapeHtml(String(r.doi).slice(0, 40)) + " " : "") +
-                (r.pmid ? "PMID:" + escapeHtml(String(r.pmid)) : "") +
-              '</div>' +
+              '<div style="font-size:11px;margin-top:2px;">' + __idHtml + '</div>' +
             '</td>' +
             '<td style="padding:9px 12px;border-bottom:1px solid #f1f5f9;font-size:12px;">' + escapeHtml(firstAuthor) + '</td>' +
             '<td style="padding:9px 12px;border-bottom:1px solid #f1f5f9;font-size:12px;color:#334155;">' + escapeHtml(String(year)) + '</td>' +
@@ -9065,6 +10510,7 @@
                 '<button class="btn btn--sm btn--ghost" data-act="read" style="padding:3px 8px;font-size:11px;">阅读</button>' +
                 '<button class="btn btn--sm btn--ghost" data-act="cmp" style="padding:3px 8px;font-size:11px;">对比</button>' +
                 '<button class="btn btn--sm btn--ghost __starBtn" data-act="star" style="padding:3px 8px;font-size:11px;">' + Icons.star + ' 收藏</button>' +
+                __srcBtnHtml +
               '</div>' +
             '</td>';
           tbody.appendChild(tr);
@@ -9340,7 +10786,7 @@
       "<span>" + Icons.book + escapeHtml(authors) + "</span>" +
       (journal ? "<span>" + Icons.document + escapeHtml(journal) + "</span>" : "") +
       (year ? "<span>" + Icons.date + escapeHtml(String(year)) + "</span>" : "") +
-      (doi ? "<span>" + Icons.info + escapeHtml(doi) + "</span>" : "") +
+      (doi ? paperSourceMetaHtml(r, doi) : "") +
       "</div>" +
       '<div class="preview-dialog__section-title">摘要</div>' +
       '<div class="preview-dialog__abstract">' +
@@ -9371,6 +10817,9 @@
     actions.appendChild(btnClose);
     actions.appendChild(btnCompare);
     actions.appendChild(btnRead);
+    // 原文访问入口（DOI 优先 → PubMed 回退）：原「下载」入口已按要求
+    // 全部改为跳转源论文页面，置于操作行首位便于直达原文。
+    actions.insertAdjacentHTML("afterbegin", paperSourceButtonHtml(r, "查看原文"));
     dialog.appendChild(actions);
 
     overlay.appendChild(dialog);
@@ -9417,7 +10866,13 @@
     // 于是对比表每一格都退化成「未报告」。year / journal 同为后端
     // _normalize_paper 消费的字段，一并带上。
     State.pendingComparePapers = picked.map(function (r) {
-      const item = { doi: r.doi || r.pmid || "", title: r.title || "无标题" };
+      const item = { title: r.title || "无标题" };
+      // doi / pmid 必须分开保留：DOI 优先拼 doi.org 链接，缺失时才回退
+      // PubMed。旧实现把 doi 写成 `r.doi || r.pmid`，会让只有 PMID 的论文
+      // 被拼成错误的 https://doi.org/{pmid}。url 一并透传作为最终回退。
+      if (r.doi) item.doi = String(r.doi);
+      if (r.pmid) item.pmid = String(r.pmid);
+      if (r.url) item.url = String(r.url);
       const abs = r.abstract || r.summary || "";
       if (abs) item.abstract = String(abs);
       if (r.year) item.year = String(r.year);
@@ -9781,6 +11236,26 @@
       container.appendChild(row);
       mdContent += "## " + sec.label + "\n\n" + value + "\n\n";
     });
+
+    // 原文访问链接：论文阅读结果同样提供直达原文的入口
+    // （DOI 优先 → PubMed/PMID 回退 → 后端透出的 url 字段）
+    var __linkRec = {
+      doi: pick(["doi"]),
+      pmid: pick(["pmid"]),
+      url: pick(["url", "URL", "source_url"]),
+    };
+    var __srcUrl = paperSourceUrl(__linkRec);
+    if (__srcUrl) {
+      var linkRow = document.createElement("div");
+      linkRow.className = "form-group";
+      linkRow.innerHTML =
+        '<label class="form-label">原文链接</label>' +
+        '<div style="font-size:14px;line-height:1.7;">' +
+        paperSourceLinkHtml(__linkRec, { label: __srcUrl }) +
+        "</div>";
+      container.appendChild(linkRow);
+      mdContent += "## 原文链接\n\n[" + __srcUrl + "](" + __srcUrl + ")\n\n";
+    }
 
     if (!badgeShown) {
       var badgeRow = document.createElement("div");
@@ -10728,9 +12203,13 @@
     State.selectedPapers.forEach(function (p, idx) {
       const item = document.createElement("div");
       item.className = "compare-paper-item";
-      // 标题与 DOI 不同时（来自文献检索带入）同时展示，便于识别
-      const showTitle = p.title || p.doi || "";
-      const showDoi = p.doi && p.doi !== p.title ? p.doi : "";
+      // 标题与 DOI/PMID 不同时（来自文献检索带入）同时展示，便于识别
+      const showTitle = p.title || p.doi || p.pmid || "";
+      const _ident = p.doi || p.pmid || "";
+      const showId = _ident && _ident !== p.title ? _ident : "";
+      // 原文访问入口（DOI 优先 → PubMed 回退）
+      const _srcLink = paperSourceLinkHtml(p, { label: "原文" });
+      const _srcLinkHtml = _srcLink ? '<span style="margin-left:8px;font-size:12px;">' + _srcLink + "</span>" : "";
       // 摘要状态必须显式呈现：没有摘要时对比表会大量落「未报告」，
       // 静默隐藏会让用户误判为系统算错。
       let status = "";
@@ -10743,7 +12222,8 @@
       }
       item.innerHTML =
         '<div style="font-size:13px;">' + (idx + 1) + ". " + escapeHtml(showTitle) +
-        (showDoi ? '<span class="text-muted" style="margin-left:8px;font-size:12px;">' + escapeHtml(showDoi) + "</span>" : "") +
+        (showId ? '<span class="text-muted" style="margin-left:8px;font-size:12px;">' + escapeHtml(showId) + "</span>" : "") +
+        _srcLinkHtml +
         status +
         "</div>";
       const removeBtn = document.createElement("span");
@@ -11246,9 +12726,32 @@
     });
 
     var tableWrap = document.createElement("div");
+    // 每列表头（论文条目）对应的原文链接数据源，按 优先级 取：
+    //   前端 State.selectedPapers（保留原始 doi/pmid/url）→ 后端 paper_sources →
+    //   response.papers/comparison.papers。DOI 优先 → PubMed/PMID 回退。
+    var __srcArr = (response.paper_sources && response.paper_sources.length)
+      ? response.paper_sources
+      : ((comparison && comparison.paper_sources && comparison.paper_sources.length) ? comparison.paper_sources : []);
+    function __srcFor(ci) {
+      var p1 = (papersForPos && papersForPos[ci - 1]) || {};
+      var p2 = (__srcArr && __srcArr[ci - 1]) || {};
+      var p3 = (State.selectedPapers && State.selectedPapers[ci - 1]) || {};
+      var rec = {};
+      ["doi", "pmid", "url", "title"].forEach(function (k) {
+        rec[k] = p3[k] || p2[k] || p1[k] || "";
+      });
+      return rec;
+    }
     var tableHtml = '<div class="data-table-wrap"><table class="data-table"><thead><tr>';
-    headers.forEach(function (h) {
-      tableHtml += "<th>" + escapeHtml(String(h)) + "</th>";
+    headers.forEach(function (h, ci) {
+      if (ci === 0) {
+        tableHtml += "<th>" + escapeHtml(String(h)) + "</th>";
+        return;
+      }
+      var __link = paperSourceLinkHtml(__srcFor(ci), { label: "原文", className: "paper-source-link paper-source-link--th" });
+      tableHtml += "<th>" + escapeHtml(String(h)) +
+        (__link ? '<div style="margin-top:4px;font-weight:400;">' + __link + "</div>" : "") +
+        "</th>";
     });
     tableHtml += "</tr></thead><tbody>";
     rows.forEach(function (r) {
@@ -12607,6 +14110,15 @@
       if (content.template_available === false) {
         traceNotes.push("未找到官方 Word 模板，本次按内置结构生成");
       }
+      // TC-PROTO-Q02：服务端已如实返回降级章节数，前端必须把它显式提示给用户，
+      // 否则用户会把模板兜底的「写作指路」当成可直接提交的方案正文。
+      if (content.degraded_section_count) {
+        traceNotes.push(
+          "⚠ 本方案有 " + String(content.degraded_section_count) + "/" +
+          String(content.section_count || "?") +
+          " 章为模板兜底或降级内容，请人工复核并补写后再使用"
+        );
+      }
       const docSecs = content.protocol_document_sections || content.sap_document_sections;
       if (Array.isArray(docSecs) && docSecs.length) {
         traceNotes.push("已接入上传文档章节 " + docSecs.length + " 个：" + docSecs.slice(0, 6).join("、") + (docSecs.length > 6 ? " 等" : ""));
@@ -12831,7 +14343,7 @@
   function renderSampleSizeView() {
     const wrapper = document.createElement("div");
     wrapper.className = "module-view";
-    wrapper.appendChild(createModuleHeader("样本量计算", "支持两均数比较、两率比较、生存分析、相关性、方差分析等多种设计类型"));
+    wrapper.appendChild(createModuleHeader("样本量计算", "支持两均数比较、两率比较、单臂单组率、生存分析、相关性、方差分析等多种设计类型"));
 
     const inputPanel = createPanel("计算参数", Icons.calculator);
     inputPanel.innerHTML +=
@@ -12841,6 +14353,7 @@
       '<select class="form-select" id="ssDesignType">' +
       '<option value="two_means">两均数比较</option>' +
       '<option value="two_proportions">两率比较</option>' +
+      '<option value="single_proportion">单臂单组率（无对照组）</option>' +
       '<option value="survival">生存分析 (Log-rank)</option>' +
       '<option value="correlation">相关性分析</option>' +
       '<option value="anova">方差分析 (ANOVA)</option>' +
@@ -12913,6 +14426,13 @@
         '<div class="form-group"><label class="form-label">试验组发生率 (p₂)</label><input type="number" class="form-input" id="ssP2" placeholder="如 0.15" step="0.01" min="0" max="1"></div>' +
         "</div>" +
         '<div class="form-hint">两组事件发生率差异，取值 0-1</div>';
+    } else if (designType === "single_proportion") {
+      html =
+        '<div class="form-row">' +
+        '<div class="form-group"><label class="form-label">单组预期发生率</label><input type="number" class="form-input" id="ssPExpected" placeholder="如 0.35" step="0.01" min="0" max="1"></div>' +
+        '<div class="form-group"><label class="form-label">外部参照值 (可选)</label><input type="number" class="form-input" id="ssP0" placeholder="如 0.20" step="0.01" min="0" max="1"></div>' +
+        "</div>" +
+        '<div class="form-hint">单臂研究无平行对照组。填写外部参照值（文献/登记/历史队列）按效能法估算；留空则按估计精度法估算（默认误差半宽 0.10）</div>';
     } else if (designType === "survival") {
       html =
         '<div class="form-row">' +
@@ -12975,6 +14495,16 @@
       }
       params.p1 = p1;
       params.p2 = p2;
+    } else if (designType === "single_proportion") {
+      const pExp = parseFloat(document.getElementById("ssPExpected").value);
+      const p0 = parseFloat(document.getElementById("ssP0").value);
+      if (isNaN(pExp)) {
+        valid = false;
+        missing = "请填写单组预期发生率";
+      }
+      params.p_expected = pExp;
+      // 外部参照值可选：留空时由后端按估计精度法估算
+      if (!isNaN(p0)) params.p0 = p0;
     } else if (designType === "survival") {
       const hr = parseFloat(document.getElementById("ssHR").value);
       const median = parseFloat(document.getElementById("ssMedianCtrl").value);
@@ -13049,6 +14579,7 @@
     const designNames = {
       two_means: "两均数比较",
       two_proportions: "两率比较",
+      single_proportion: "单臂单组率",
       survival: "生存分析 (Log-rank)",
       correlation: "相关性分析",
       anova: "方差分析 (ANOVA)",
@@ -13124,6 +14655,16 @@
       '<label class="form-label">研究方案 (JSON 或文本)</label>' +
       '<textarea class="form-textarea" id="proposalProtocol" rows="6" placeholder="粘贴研究方案内容，或从研究方案模块发送过来..."></textarea>' +
       "</div>" +
+      '<div class="form-group">' +
+      docUploadHtml(
+        "proposal_protocol",
+        "上传研究方案（可选，pdf / docx / md）",
+        "也可直接上传已定稿的研究方案文档，系统将从中读取<b>入排标准、终" +
+          "点、研究人群、随访安排、分组</b>等项目事实，作为标书撰写依据；" +
+          "方案未写明的内容不会凭空编造。",
+        "选择研究方案文档"
+      ) +
+      "</div>" +
       '<div class="form-row">' +
       '<div class="form-group">' +
       '<label class="form-label">标书模板</label>' +
@@ -13140,6 +14681,9 @@
     btnGroup.className = "btn-group";
     btnGroup.appendChild(createButton("生成标书", "primary", Icons.document, doProposalWrite));
     inputPanel.appendChild(btnGroup);
+
+    // 面板内含研究方案上传控件，插入 DOM 结构后需绑定事件
+    bindDocUpload(inputPanel);
 
     const resultPanel = createPanel("标书内容", Icons.report);
     const resultBody = document.createElement("div");
@@ -13163,8 +14707,9 @@
 
   async function doProposalWrite() {
     const protocolText = document.getElementById("proposalProtocol").value.trim();
-    if (!protocolText) {
-      showToast("warning", "请输入研究方案", "");
+    const protocolDoc = uploadedDocs.proposal_protocol;
+    if (!protocolText && !protocolDoc) {
+      showToast("warning", "请输入研究方案或上传研究方案文档", "");
       return;
     }
     const template = document.getElementById("proposalTemplate").value;
@@ -13178,10 +14723,12 @@
 
     const resultBody = document.getElementById("proposalResult");
     resultBody.innerHTML = "";
-    resultBody.appendChild(createLoading("正在撰写标书..."));
+    resultBody.appendChild(createLoading(
+      protocolDoc ? "正在读取研究方案并撰写标书..." : "正在撰写标书..."
+    ));
 
     try {
-      const response = await ApiClient.proposalWrite(protocol, template);
+      const response = await ApiClient.proposalWrite(protocol, template, protocolDoc);
       renderDocumentResult(response, resultBody, "课题标书", "proposal");
     } catch (err) {
       resultBody.innerHTML =
@@ -13343,15 +14890,37 @@
     const dataDictionary = data.data_dictionary || [];
     const formSchema = data.form_schema || {};
     const message = data.message || "";
+    const diseaseName = data.disease_name || "";
+    const diseaseId = data.disease_id || "";
+    const diseaseConfidence = data.disease_confidence;
+    const diseaseMatchedAlias = data.disease_matched_alias || "";
+    const diseaseModules = data.disease_modules || [];
+    const editChecks = data.edit_checks || [];
 
     // 1. 概览信息
     const overview = document.createElement("div");
     overview.className = "ecrf-overview";
+    let diseaseTag = "";
+    if (diseaseName) {
+      const confText =
+        typeof diseaseConfidence === "number"
+          ? " · 置信度 " + Math.round(diseaseConfidence * 100) + "%"
+          : "";
+      const aliasText =
+        diseaseMatchedAlias && diseaseMatchedAlias !== "（显式指定）"
+          ? " · 命中「" + escapeHtml(diseaseMatchedAlias) + "」"
+          : "";
+      diseaseTag =
+        '<span class="tag tag--success">疾病适配：' + escapeHtml(diseaseName) +
+        (diseaseId ? " (" + escapeHtml(diseaseId) + ")" : "") +
+        confText + aliasText + "</span>";
+    }
     overview.innerHTML =
       '<div class="ecrf-overview__title">' + escapeHtml(studyTitle) + "</div>" +
       '<div class="ecrf-overview__meta">' +
       (studyType ? '<span class="tag">' + escapeHtml(studyType) + "</span>" : "") +
       (specialty ? '<span class="tag">' + escapeHtml(specialty) + "</span>" : "") +
+      diseaseTag +
       (cdiscCompliant ? '<span class="tag tag--success">CDISC CDASH 合规</span>' : "") +
       "</div>" +
       (message ? '<div class="ecrf-overview__msg">' + escapeHtml(message) + "</div>" : "");
@@ -13397,6 +14966,56 @@
       });
 
       container.appendChild(groupSection);
+    }
+
+    // 3.5 疾病专属适配：采用模块 + 编辑核查
+    if (diseaseModules.length > 0 || editChecks.length > 0) {
+      const diseaseSection = document.createElement("div");
+      diseaseSection.className = "ecrf-section";
+      diseaseSection.innerHTML =
+        '<div class="ecrf-section__title">' + Icons.check + "<span>疾病专属适配</span></div>";
+
+      if (diseaseModules.length > 0) {
+        const moduleEl = document.createElement("div");
+        moduleEl.className = "ecrf-domain";
+        moduleEl.innerHTML =
+          '<div class="ecrf-domain__header">' +
+          '<div class="ecrf-domain__name">采用模块' +
+          '<span class="ecrf-domain__code">MODULES</span></div>' +
+          '<span class="ecrf-domain__count">' + diseaseModules.length + " 个模块</span>" +
+          "</div>" +
+          '<div class="ecrf-domain__fields">' +
+          diseaseModules.map(function (m) {
+            return '<span class="ecrf-field-tag">' + escapeHtml(String(m)) + "</span>";
+          }).join("") +
+          "</div>";
+        diseaseSection.appendChild(moduleEl);
+      }
+
+      if (editChecks.length > 0) {
+        const sevMap = { error: "错误", warning: "警告", info: "提示", fatal: "致命" };
+        const checksTable = document.createElement("div");
+        checksTable.className = "table-wrap";
+        let checkHtml =
+          '<table class="data-table"><thead><tr>' +
+          "<th>编号</th><th>适用范围</th><th>级别</th><th>说明</th><th>表达式</th>" +
+          "</tr></thead><tbody>";
+        editChecks.forEach(function (c) {
+          checkHtml +=
+            "<tr>" +
+            "<td>" + escapeHtml(c.id || "") + "</td>" +
+            '<td><span class="tag">' + escapeHtml(c.scope || "") + "</span></td>" +
+            "<td>" + escapeHtml(sevMap[c.severity] || c.severity || "") + "</td>" +
+            "<td>" + escapeHtml(c.desc || "") + "</td>" +
+            "<td><code>" + escapeHtml(c.expr || "") + "</code></td>" +
+            "</tr>";
+        });
+        checkHtml += "</tbody></table>";
+        checksTable.innerHTML = checkHtml;
+        diseaseSection.appendChild(checksTable);
+      }
+
+      container.appendChild(diseaseSection);
     }
 
     // 4. 访视计划表
@@ -14416,8 +16035,13 @@
     refreshBtn.classList.add("btn--sm");
     toolbar.appendChild(refreshBtn);
 
+    // 「转为任务」入口：不必先切到对话页，直接在此选择某个会话提取任务生成任务流
+    var pickBtn = createButton("转为任务", "primary", Icons.check, function () { pickConversationForTask(); });
+    pickBtn.classList.add("btn--sm");
+    toolbar.appendChild(pickBtn);
+
     if (State.currentConversationId) {
-      var convBtn = createButton("从当前会话生成任务流", "primary", Icons.plus, function () {
+      var convBtn = createButton("从当前会话生成任务流", "ghost", Icons.plus, function () {
         convertConversationToTask(State.currentConversationId, {});
       });
       convBtn.classList.add("btn--sm");
@@ -14481,6 +16105,14 @@
         escapeHtml(TASK_FLOW_STATUS_LABELS[flow.status] || flow.status || "") + "</span>" +
         '<span class="task-flow-card__time">' + escapeHtml(formatDateText(flow.updated_at) || "") + "</span>" +
         "</div>";
+      // 卡片右上角删除按钮：阻止冒泡，避免同时触发卡片的「打开详情」
+      var delBtn = createButton("", "ghost", Icons.trash, function (ev) {
+        if (ev) ev.stopPropagation();
+        deleteTaskFlowFromCard(flow);
+      });
+      delBtn.classList.add("btn--sm", "task-flow-card__delete");
+      delBtn.title = "删除任务流";
+      card.appendChild(delBtn);
       card.addEventListener("click", function () {
         container.querySelectorAll(".task-flow-card").forEach(function (c) {
           c.classList.remove("task-flow-card--active");
@@ -14492,6 +16124,23 @@
     });
   }
 
+  function deleteTaskFlowFromCard(flow) {
+    showConfirm("确认删除任务流「" + (flow.title || "") + "」及其全部节点？", async function () {
+      try {
+        await ApiClient.deleteTaskFlow(flow.id);
+        showToast("success", "已删除", "任务流已删除");
+        if (__activeTaskFlowId === flow.id) {
+          __activeTaskFlowId = null;
+          var d = document.getElementById("taskFlowDetail");
+          if (d) d.innerHTML = '<div class="empty-state"><div class="empty-state__desc">从左侧选择任务流查看节点与依赖</div></div>';
+        }
+        loadTaskFlows();
+      } catch (err) {
+        showToast("error", "删除失败", err && err.message ? err.message : "请稍后重试");
+      }
+    });
+  }
+
   async function openTaskFlowDetail(flowId) {
     var detailEl = document.getElementById("taskFlowDetail");
     if (!detailEl) return;
@@ -14500,7 +16149,10 @@
     detailEl.appendChild(createLoading("正在加载任务流..."));
     try {
       var data = await ApiClient.getTaskFlow(flowId);
-      renderTaskFlowDetail(detailEl, data.flow || {});
+      var flow = data.flow || {};
+      renderTaskFlowDetail(detailEl, flow);
+      // 流程执行到待确认节点时自动弹出确认事项弹窗
+      maybeAutoOpenConfirmations(flow);
     } catch (err) {
       detailEl.innerHTML =
         '<div class="empty-state"><div class="empty-state__title text-error">加载失败</div>' +
@@ -14543,6 +16195,11 @@
 
     var actions = document.createElement("div");
     actions.className = "task-detail__actions";
+    var autoBtn = createButton("自动执行", "primary", Icons.arrowRight, function () {
+      autoExecuteTaskFlow(flow, autoBtn);
+    });
+    autoBtn.classList.add("btn--sm");
+    actions.appendChild(autoBtn);
     var addBtn = createButton("新增节点", "ghost", Icons.plus, function () { openTaskEditor(flow, null); });
     addBtn.classList.add("btn--sm");
     actions.appendChild(addBtn);
@@ -14550,18 +16207,7 @@
     editBtn.classList.add("btn--sm");
     actions.appendChild(editBtn);
     var delBtn = createButton("删除任务流", "ghost", Icons.trash, function () {
-      showConfirm("确认删除任务流「" + (flow.title || "") + "」及其全部节点？", async function () {
-        try {
-          await ApiClient.deleteTaskFlow(flow.id);
-          showToast("success", "已删除", "任务流已删除");
-          if (__activeTaskFlowId === flow.id) __activeTaskFlowId = null;
-          var d = document.getElementById("taskFlowDetail");
-          if (d) d.innerHTML = '<div class="empty-state"><div class="empty-state__desc">从左侧选择任务流查看节点与依赖</div></div>';
-          loadTaskFlows();
-        } catch (err) {
-          showToast("error", "删除失败", err && err.message ? err.message : "请稍后重试");
-        }
-      });
+      deleteTaskFlowFromCard(flow);
     });
     delBtn.classList.add("btn--sm");
     actions.appendChild(delBtn);
@@ -14614,16 +16260,56 @@
     var ops = document.createElement("div");
     ops.className = "task-node__ops";
 
-    var execBtn = createButton("执行", "primary", Icons.arrowRight, function () {
-      executeTaskFlowNode(task.id, execBtn);
-    });
+    var execBtn = createButton(
+      task.status === "done" ? "重新执行" : "执行",
+      "primary", Icons.arrowRight, function () {
+        executeTaskFlowNode(task.id, execBtn);
+      });
     execBtn.classList.add("btn--sm");
-    if (!task.module) execBtn.disabled = true;
+    // ready：首次执行；done：重新执行（覆盖产出，用于补齐交付物）。
+    // 其余状态（pending 依赖未满足 / running / failed）一律置灰。
+    if (!task.module || (task.status !== "ready" && task.status !== "done")) {
+      execBtn.disabled = true;
+    }
     ops.appendChild(execBtn);
+
+    // 无模块节点无法被引擎实际执行，提供「标记完成」手动推进整条流：
+    // 点击后节点置 done，后续依赖它的节点随之下发为可执行。
+    if (!task.module && task.status !== "done" && !blockedBy.length) {
+      var doneBtn = createButton("标记完成", "ghost", Icons.check, function () {
+        markTaskNodeDone(flow, task, doneBtn);
+      });
+      doneBtn.classList.add("btn--sm");
+      ops.appendChild(doneBtn);
+    }
 
     var srcBtn = createButton("来源", "ghost", Icons.search, function () { openTaskSourceContext(task); });
     srcBtn.classList.add("btn--sm");
     ops.appendChild(srcBtn);
+
+    // 交付物下载：节点执行后若已落盘交付物（meta.deliverable_file），
+    // 提供直接下载入口——任务流执行不写对话消息，交付物只能从这里取。
+    if (task.meta && task.meta.deliverable_file) {
+      var dlLink = document.createElement("a");
+      dlLink.className = "btn btn--ghost btn--sm";
+      // <a download> 为浏览器原生请求，不带 Authorization 头，需附带令牌
+      dlLink.href = MarkdownRenderer.authorizeUrl(
+        "/api/v1/tasks/" + encodeURIComponent(task.id) + "/deliverable", true);
+      dlLink.setAttribute("download", task.meta.deliverable_file);
+      dlLink.title = task.meta.deliverable_file;
+      dlLink.innerHTML = Icons.download + "<span>交付物</span>";
+      ops.appendChild(dlLink);
+    }
+
+    // 统一确认事项入口：节点已执行（done）时可复核交付物中解析出的
+    // 「待确认事项」与节点预置的「请确认事项」，逐项选择并据此推进后续流程。
+    if (task.status === "done") {
+      var cfmBtn = createButton("确认事项", "ghost", Icons.check, function () {
+        openTaskConfirmations(flow, task);
+      });
+      cfmBtn.classList.add("btn--sm");
+      ops.appendChild(cfmBtn);
+    }
 
     var editNodeBtn = createButton("编辑", "ghost", Icons.text, function () { openTaskEditor(flow, task); });
     editNodeBtn.classList.add("btn--sm");
@@ -14646,6 +16332,238 @@
     return card;
   }
 
+  /**
+   * 自动检查某个任务流中是否存在待确认节点：
+   * 对已执行（done）且已产出交付物的节点按顺序尝试自动弹出确认事项弹窗，
+   * 有任一节点命中即停止（同一时刻只处理一个待确认节点），
+   * 交由用户完成后由 handleConfirmAction 传递选择结果并继续后续流程。
+   *
+   * @returns {Promise<boolean>} 是否成功弹出了某个节点的确认事项
+   */
+  function maybeAutoOpenConfirmations(flow) {
+    if (!window.ConfirmModal || typeof ConfirmModal.maybeOpen !== "function") {
+      return Promise.resolve(false);
+    }
+    var tasks = (flow && flow.tasks) || [];
+    var queue = [];
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i];
+      // 与节点卡片「确认事项」按钮一致：节点执行完成即可复核。
+      // 可确认内容有两类来源——交付物正文解析（需 deliverable_file）与节点预置
+      // （meta.confirm_items，无需交付物）；此处不预先按 deliverable_file 过滤，
+      // 交给 ConfirmModal 拉取后判定，避免漏掉只有节点预置事项的节点。
+      if (t.status === "done") queue.push(t);
+    }
+    return new Promise(function (resolve) {
+      var idx = 0;
+      function next() {
+        if (idx >= queue.length) return resolve(false);
+        var task = queue[idx++];
+        var title = (flow.title ? flow.title + " · " : "") + (task.title || "");
+        ConfirmModal.maybeOpen({
+          taskId: task.id,
+          taskTitle: title,
+          onAction: function (ctx) { handleConfirmAction(task, ctx); },
+          done: function (opened) { if (opened) resolve(true); else next(); },
+        });
+      }
+      next();
+    });
+  }
+
+  /**
+   * 对话界面触发入口：检查「当前会话」衍生出的任务流中是否存在待确认节点，
+   * 命中即自动弹出分步向导弹窗。
+   *
+   * 修复要点：此前自动弹出只挂在「任务编排」视图的 openTaskFlowDetail 上，
+   * 用户在对话界面等待确认时不会看到任何弹窗；这里补齐对话侧触发，
+   * 会话 → 任务流（conversation_id）→ 已执行节点 → 待确认事项 形成闭环。
+   * 全流程静默容错：自动弹出属增强能力，失败不打断对话。
+   */
+  async function maybeAutoOpenConfirmationsForConversation() {
+    if (!window.ConfirmModal || typeof ConfirmModal.maybeOpen !== "function") return false;
+    if (!State.currentConversationId) return false;
+    var flows;
+    try {
+      // 按会话过滤，权限由后端 scope_user_id 保证（只返回本人可见的任务流）
+      var data = await ApiClient.listTaskFlows({ conversation_id: State.currentConversationId });
+      flows = (data && data.flows) || [];
+    } catch (err) {
+      return false;
+    }
+    for (var i = 0; i < flows.length; i++) {
+      var detail;
+      try {
+        var res = await ApiClient.getTaskFlow(flows[i].id);
+        detail = res && res.flow;
+      } catch (err) {
+        continue;
+      }
+      if (!detail) continue;
+      // 复用任务编排页同一套判定与去重逻辑（含「同内容不重复弹出」）
+      var opened = await maybeAutoOpenConfirmations(detail);
+      if (opened) return true;
+    }
+    return false;
+  }
+
+  /* 「确认事项自动弹出」跨刷新去重（按内容指纹持久化）
+     ------------------------------------------------------------
+     此前用模块级变量 _lastAutoWizardConvId 去重，刷新即重置，
+     导致每次刷新页面都会再次自动弹出。这里改用内容指纹
+     （ConfirmCore.signature：task_id + item_key 列表）持久化到 localStorage，
+     同一内容只自动弹一次，跨刷新/跨会话均生效；
+     交付物重新生成导致 item_key 变化时会生成新指纹，允许再次弹出。 */
+  var CONFIRM_AUTOPEN_KEY = "medag_confirm_autopen_shown";
+
+  /* 气泡内联「待确认事项」卡片：就地选择后回发为对话消息（TRAE 式对话内确认）。
+     已发送的卡片按内容指纹持久化，跨刷新不重复回发；运行期选择暂存于内存。 */
+  var BUBBLE_CONFIRM_SENT_KEY = "medag_bubble_confirm_sent";
+  var bubbleConfirmItems = {};      // cardId -> 事项数组
+  var bubbleConfirmDecisions = {};  // cardId -> { <idx>: { decision, note } }
+
+  function loadConfirmAutopenMap() {
+    try {
+      var raw = localStorage.getItem(CONFIRM_AUTOPEN_KEY);
+      if (!raw) return {};
+      var map = JSON.parse(raw);
+      return map && typeof map === "object" ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function isConfirmAutopenShown(sig) {
+    if (!sig) return false;
+    return loadConfirmAutopenMap()[sig] === true;
+  }
+
+  function markConfirmAutopenShown(sig) {
+    if (!sig) return;
+    var map = loadConfirmAutopenMap();
+    map[sig] = true;
+    // 容量控制：超过 200 条时只保留最近写入的 100 条，避免无限增长
+    var keys = Object.keys(map);
+    if (keys.length > 200) {
+      var trimmed = {};
+      for (var i = keys.length - 100; i < keys.length; i++) trimmed[keys[i]] = true;
+      map = trimmed;
+    }
+    try { localStorage.setItem(CONFIRM_AUTOPEN_KEY, JSON.stringify(map)); } catch (e) {}
+  }
+
+  /**
+   * 进入/切换会话时自动弹出「确认事项」。
+   *
+   * 策略：仅当存在「未确认」事项时才自动弹出（由 ConfirmCore.shouldAutoOpen 判定：
+   * 无可确认内容 / 已全部确认 / submitted 时一律不弹），避免反复打扰；
+   * 同一内容指纹只自动弹一次并持久化到 localStorage，跨刷新不再重复弹出。
+   * 全流程静默容错：失败不打断对话。
+   */
+  async function autoOpenLatestConversationConfirmations() {
+    if (!window.ConfirmModal || typeof ConfirmModal.open !== "function") return;
+    if (!State.currentConversationId) return;
+    var convId = State.currentConversationId;
+    var C = window.ConfirmCore;
+
+    var candidates = [];
+    try {
+      var data = await ApiClient.listTaskFlows({ conversation_id: convId });
+      var flows = (data && data.flows) || [];
+      for (var i = 0; i < flows.length; i++) {
+        var res = await ApiClient.getTaskFlow(flows[i].id);
+        var flow = res && res.flow;
+        if (!flow) continue;
+        var tasks = flow.tasks || [];
+        for (var j = 0; j < tasks.length; j++) {
+          var t = tasks[j];
+          if (t.status !== "done") continue;
+          var meta = t.meta || {};
+          candidates.push({
+            flow: flow,
+            task: t,
+            ts: meta.last_run_at || meta.auto_done_at || "",
+          });
+        }
+      }
+    } catch (err) {
+      return;
+    }
+    // 最近执行的节点排在前面
+    candidates.sort(function (a, b) { return (b.ts || "").localeCompare(a.ts || ""); });
+
+    for (var k = 0; k < candidates.length; k++) {
+      var c = candidates[k];
+      var detail = null;
+      try {
+        detail = await ApiClient.getTaskConfirmations(c.task.id);
+      } catch (e) {
+        continue;
+      }
+      if (!detail || !((detail.items || []).length)) continue;
+
+      // 仅「存在未确认事项」才自动弹：已全部确认（submitted / pending<=0）不再打扰。
+      var decide = (C && C.shouldAutoOpen)
+        ? C.shouldAutoOpen(detail)
+        : { open: true, pending: (detail.items || []).length };
+      if (!decide.open) continue;
+
+      // 跨刷新去重：同一内容指纹只自动弹一次。
+      var sig = (C && C.signature) ? C.signature(detail) : String(c.task.id);
+      if (isConfirmAutopenShown(sig)) continue;
+      markConfirmAutopenShown(sig);
+
+      var title = (c.flow.title ? c.flow.title + " · " : "") + (c.task.title || "");
+      var taskRef = c.task;
+      ConfirmModal.open({
+        taskId: taskRef.id,
+        taskTitle: title,
+        prefetched: detail,
+        onAction: function (ctx) { handleConfirmAction(taskRef, ctx); },
+      });
+      return;
+    }
+  }
+
+  /**
+   * 统一处理「确认后」的动作分派：把用户选择结果产生的下一步建议
+   * 传递到后续流程节点（重新生成交付物 / 携带补充说明重跑 / 推进下一节点）。
+   */
+  function handleConfirmAction(task, ctx) {
+    var type = ctx && ctx.type;
+    var targetTaskId = (ctx && ctx.taskId) || task.id;
+    // 先关闭弹窗，再触发后续动作，避免遮罩挡住执行反馈
+    if (window.ConfirmModal) ConfirmModal.close(true);
+    if (type === "regenerate_deliverable" || type === "rerun_node_with_context") {
+      // 交付物可能被重新生成：item_key 含内容指纹，旧决策将自动失效，
+      // 用户可在执行完成后重新打开弹窗复核。
+      executeTaskFlowNode(targetTaskId, null);
+    } else if (type === "proceed_next") {
+      showToast("success", "确认通过", "正在推进后续节点");
+      refreshActiveTaskFlowDetail();
+    } else {
+      refreshActiveTaskFlowDetail();
+    }
+  }
+
+  /**
+   * 打开统一确认事项弹窗（用户手动触发）。
+   * 弹窗只负责「收集选择 + 展示下一步建议」；建议的实际执行在 handleConfirmAction 处理，
+   * 从而把用户的选择结果传递到后续流程节点。
+   */
+  function openTaskConfirmations(flow, task) {
+    if (!window.ConfirmModal) {
+      showToast("error", "组件未加载", "确认事项组件未就绪，请刷新页面后重试");
+      return;
+    }
+    var title = (flow && flow.title ? flow.title + " · " : "") + (task.title || "");
+    ConfirmModal.open({
+      taskId: task.id,
+      taskTitle: title,
+      onAction: function (ctx) { handleConfirmAction(task, ctx); },
+    });
+  }
+
   async function executeTaskFlowNode(taskId, btn) {
     if (btn) btn.disabled = true;
     showToast("info", "开始执行", "任务节点正在执行，长文档可能需要较长时间，请稍候…");
@@ -14661,10 +16579,63 @@
     }
   }
 
+  async function autoExecuteTaskFlow(flow, btn) {
+    if (!((flow && flow.tasks) || []).length) {
+      showToast("info", "无需执行", "该任务流还没有节点，请先新增节点");
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      var label = btn.querySelector("span");
+      if (label) label.textContent = "自动执行中…";
+    }
+    showToast("info", "自动执行", "正在按依赖顺序执行整条任务流，长文档节点较慢，请勿关闭页面…");
+    try {
+      var res = await ApiClient.autoExecuteTaskFlow(flow.id);
+      var steps = (res && res.executed) || [];
+      var files = steps.filter(function (s) { return s.deliverable_file; }).length;
+      var fileHint = files ? "，产出 " + files + " 份交付物（见各节点「交付物」按钮）" : "";
+      if (res && res.success) {
+        showToast("success", "自动执行完成",
+          "共处理 " + steps.length + " 个节点，任务流已全部完成" + fileHint);
+      } else {
+        var failed = steps.filter(function (s) { return !s.success; })[0];
+        showToast("warning", "自动执行中断",
+          "已处理 " + steps.length + " 个节点后停止：" + ((res && res.error) || "存在未完成节点") +
+          (failed ? "（节点「" + (failed.title || failed.task_id) + "」）" : "") + fileHint);
+      }
+    } catch (err) {
+      showToast("error", "自动执行失败", err && err.message ? err.message : "请稍后重试");
+    } finally {
+      refreshActiveTaskFlowDetail();
+      loadTaskFlows();
+    }
+  }
+
+  async function markTaskNodeDone(flow, task, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      var res = await ApiClient.updateTaskNode(flow.id, task.id, { status: "done" });
+      // 后端 update_task 返回重算后的整条流（serialize_flow 会刷新依赖就绪态）
+      renderTaskFlowDetail(document.getElementById("taskFlowDetail"), res.flow || {});
+      showToast("success", "已标记完成", "节点「" + (task.title || "") + "」已完成，后续节点已解锁");
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      showToast("error", "标记失败", err && err.message ? err.message : "请稍后重试");
+    }
+  }
+
   function openTaskEditor(flow, task) {
     var isEdit = !!task;
     var allTasks = flow.tasks || [];
     var otherTasks = allTasks.filter(function (t) { return !task || t.id !== task.id; });
+    // 节点预置「请确认事项」：以「每行一条」的纯文本编辑，回填自 task.meta.confirm_items
+    var confirmItemsText = ((task && task.meta && task.meta.confirm_items) || [])
+      .map(function (it) {
+        return typeof it === "string" ? it : ((it && (it.detail || it.title)) || "");
+      })
+      .filter(function (s) { return !!s; })
+      .join("\n");
 
     var body = document.createElement("div");
     body.className = "task-form";
@@ -14703,7 +16674,11 @@
               checked + " /> " + escapeHtml("#" + t.id + " " + (t.title || "")) + "</label>";
           }).join("")
         : '<div class="task-form__hint">暂无其它节点可依赖</div>') +
-      "</div>";
+      "</div>" +
+      '<label class="task-form__label">预置确认事项（每行一条，可选）</label>' +
+      '<textarea class="task-form__textarea" id="tfConfirmItems" rows="3" ' +
+      'placeholder="每行一条。节点生成前即须用户确认的信息，例如：请提供本中心伦理委员会名称与批件号">' +
+      escapeHtml(confirmItemsText) + "</textarea>";
 
     var footer = document.createElement("div");
     footer.className = "confirm-dialog__actions";
@@ -14722,6 +16697,10 @@
         priority: body.querySelector("#tfPriority").value,
         module: body.querySelector("#tfModule").value,
         depends_on: depIds,
+        confirm_items: body.querySelector("#tfConfirmItems").value
+          .split("\n")
+          .map(function (s) { return s.trim(); })
+          .filter(function (s) { return !!s; }),
       };
       saveBtn.disabled = true;
       try {
@@ -14867,6 +16846,55 @@
     if (flowId != null) {
       setTimeout(function () { openTaskFlowDetail(flowId); }, 450);
     }
+  }
+
+  /**
+   * 任务编排页「转为任务」入口：弹出会话选择器，选一个会话后走既定提取流程。
+   */
+  async function pickConversationForTask() {
+    var body = document.createElement("div");
+    body.className = "task-context";
+    body.appendChild(createLoading("正在加载会话列表…"));
+    var modal = showTaskModal("转为任务：选择会话", body, null);
+
+    var data;
+    try {
+      data = await ApiClient.listConversations();
+    } catch (err) {
+      modal.close();
+      showToast("error", "加载失败", err && err.message ? err.message : "请稍后重试");
+      return;
+    }
+    var convs = ((data && data.conversations) || []).filter(function (c) {
+      return (c.message_count || 0) > 0;
+    });
+    body.innerHTML = "";
+    if (!convs.length) {
+      body.innerHTML = '<div class="empty-state"><div class="empty-state__desc">' +
+        "暂无可提取的会话（会话需包含聊天消息）。</div></div>";
+      return;
+    }
+    var hint = document.createElement("div");
+    hint.className = "task-preview__hint";
+    hint.textContent = "选择一个会话，从它的聊天记录中提取任务并生成任务流";
+    body.appendChild(hint);
+
+    var list = document.createElement("div");
+    list.className = "task-preview__list";
+    convs.forEach(function (c) {
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "task-preview__item task-conv-pick";
+      row.innerHTML =
+        '<div class="task-conv-pick__title">' + escapeHtml(c.title || "新对话") + "</div>" +
+        '<div class="task-conv-pick__meta">' + (c.message_count || 0) + " 条消息</div>";
+      row.addEventListener("click", function () {
+        modal.close();
+        convertConversationToTask(c.id, {});
+      });
+      list.appendChild(row);
+    });
+    body.appendChild(list);
   }
 
   /**
@@ -16255,6 +18283,11 @@
       _restoreAutoCompletePollingIfNeeded();
       setTimeout(_restoreAutoCompletePollingIfNeeded, 200);
       setTimeout(_restoreAutoCompletePollingIfNeeded, 800);
+      // 刷新后若当前会话有「后台仍在跑」的生成，自动挂回订阅继续展示（对标 TRAE
+      // 断线重连）。两次尝试：首次等 chatMessages 挂载，二次兜底视图切换竞态；
+      // 已挂接时二次调用会直接返回，不产生重复订阅。
+      setTimeout(attachRunningChatIfAny, 300);
+      setTimeout(attachRunningChatIfAny, 1200);
     });
   }
 
@@ -17295,8 +19328,14 @@
       const authors = (p.meta && p.meta.authors) || (p.meta && p.meta.author_list && p.meta.author_list.join(", ")) || "";
       const journal = p.journal || (p.meta && p.meta.source) || "";
       const year = p.year || (p.meta && p.meta.publish_date) || "";
-      const doi = p.doi || "";
       const abstract = p.abstract || (p.meta && p.meta.summary) || "";
+      // 原文访问链接数据源：库记录里 doi 落在列上，pmid/url 多在 meta 里
+      const _srcRec = {
+        doi: p.doi || (p.meta && (p.meta.doi || p.meta.DOI)) || "",
+        pmid: (p.meta && p.meta.pmid) || p.pmid || "",
+        url: (p.meta && (p.meta.url || p.meta.URL)) || "",
+        title: p.title || "",
+      };
 
       const checked = !!(State._selectedLibraryPaperIds && State._selectedLibraryPaperIds[p.id]);
       card.innerHTML =
@@ -17310,7 +19349,7 @@
         (authors ? "<span>" + Icons.book + escapeHtml(String(authors).slice(0, 60)) + "</span>" : "") +
         (journal ? "<span>" + Icons.document + escapeHtml(journal) + "</span>" : "") +
         (year ? "<span>" + Icons.date + escapeHtml(String(year)) + "</span>" : "") +
-        (doi ? "<span>" + Icons.info + escapeHtml(String(doi).slice(0, 40)) + "</span>" : "") +
+        ((_srcRec.doi || _srcRec.pmid) ? paperSourceMetaHtml(_srcRec, String(_srcRec.doi || _srcRec.pmid).slice(0, 40)) : "") +
         "</div>" +
         (abstract ? '<div class="result-card__abstract">' + escapeHtml(String(abstract).slice(0, 200)) + (abstract.length > 200 ? "..." : "") + "</div>" : "") +
         '<div class="result-card__tags">' +
@@ -17337,15 +19376,19 @@
       btnRead.classList.add("btn--sm");
       actions.appendChild(btnRead);
 
+      // 原文访问入口（DOI 优先 → PubMed/PMID 回退）
+      actions.insertAdjacentHTML("beforeend", paperSourceButtonHtml(_srcRec, "查看原文"));
+
       const btnAddCompare = createButton("加入对比", "ghost", Icons.compare, function () {
         if (!State.pendingComparePapers) State.pendingComparePapers = [];
-        State.pendingComparePapers.push({
-          doi: p.doi || "",
-          title: p.title || "无标题",
-          abstract: p.abstract || "",
-          year: p.year ? String(p.year) : "",
-          journal: p.journal || "",
-        });
+        var _cmpItem = { title: p.title || "无标题" };
+        if (_srcRec.doi) _cmpItem.doi = String(_srcRec.doi);
+        if (_srcRec.pmid) _cmpItem.pmid = String(_srcRec.pmid);
+        if (_srcRec.url) _cmpItem.url = String(_srcRec.url);
+        if (p.abstract) _cmpItem.abstract = p.abstract;
+        if (p.year) _cmpItem.year = String(p.year);
+        if (p.journal) _cmpItem.journal = p.journal;
+        State.pendingComparePapers.push(_cmpItem);
         _persistState();
         showToast("success", "已加入对比", "已累计 " + State.pendingComparePapers.length + " 篇，可在论文对比模块中查看");
       });

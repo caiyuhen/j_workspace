@@ -22,9 +22,11 @@ from sqlalchemy import desc
 from backend.database.models import MetaAnalysis, MetaAnalysisStudy
 
 # ============================================================
-# 常量
+# 常量（集中出处见 backend/core/algorithm_params.py）
 # ============================================================
-Z_95 = 1.959963984540054  # 95% CI 的 z 值
+from backend.core.algorithm_params import ALGORITHM_PARAMS as _AP  # noqa: E402
+
+Z_95 = _AP.meta_z_95  # 95% CI 的 z 值
 
 
 # ============================================================
@@ -177,9 +179,11 @@ def effect_label(effect_measure: str) -> str:
 # 固定/随机效应模型
 # ============================================================
 
-def fixed_effect_model(effects: List[float], ses: List[float]) -> Dict[str, float]:
+def fixed_effect_model(effects: List[float], ses: List[float],
+                       z_crit: float = Z_95) -> Dict[str, float]:
     """
     固定效应模型 (Inverse Variance 法)
+    :param z_crit: 置信区间所用双侧临界 z 值 (默认 1.96 对应 95% CI)
     :return: {"pooled": float, "se": float, "ci_lower": float, "ci_upper": float, "p_value": float}
     """
     valid = [(e, s) for e, s in zip(effects, ses) if not math.isnan(e) and not math.isnan(s) and s > 0]
@@ -196,15 +200,17 @@ def fixed_effect_model(effects: List[float], ses: List[float]) -> Dict[str, floa
     return {
         "pooled": pooled,
         "se": se,
-        "ci_lower": pooled - Z_95 * se,
-        "ci_upper": pooled + Z_95 * se,
+        "ci_lower": pooled - z_crit * se,
+        "ci_upper": pooled + z_crit * se,
         "p_value": p_value,
     }
 
 
-def random_effect_model(effects: List[float], ses: List[float]) -> Dict[str, Any]:
+def random_effect_model(effects: List[float], ses: List[float],
+                        z_crit: float = Z_95) -> Dict[str, Any]:
     """
     随机效应模型 (DerSimonian-Laird 法)
+    :param z_crit: 置信区间所用双侧临界 z 值 (默认 1.96 对应 95% CI)
     :return: {"pooled", "se", "ci_lower", "ci_upper", "p_value", "tau_squared", "q", "q_df", "q_p", "i_squared"}
     """
     valid = [(e, s) for e, s in zip(effects, ses) if not math.isnan(e) and not math.isnan(s) and s > 0]
@@ -242,8 +248,8 @@ def random_effect_model(effects: List[float], ses: List[float]) -> Dict[str, Any
     return {
         "pooled": pooled,
         "se": se,
-        "ci_lower": pooled - Z_95 * se,
-        "ci_upper": pooled + Z_95 * se,
+        "ci_lower": pooled - z_crit * se,
+        "ci_upper": pooled + z_crit * se,
         "p_value": p_value,
         "tau_squared": tau_sq,
         "q": q,
@@ -284,7 +290,11 @@ def egger_test(effects: List[float], ses: List[float]) -> Dict[str, float]:
     y_pred = [slope * xi + intercept for xi in x]
     residuals = [yi - yp for yi, yp in zip(y, y_pred)]
     ss_res = sum(r * r for r in residuals)
-    se_intercept = math.sqrt(ss_res / (n - 2) / (n * sum_xx - sum_x ** 2)) if (n * sum_xx - sum_x ** 2) > 0 else float("nan")
+    # 截距标准误须用标准 OLS 公式 SE(b0) = sqrt(MSE·(1/n + x̄²/Sxx))，
+    # MSE = ss_res/(n-2)，Sxx = Σ(x-x̄)² = sum_xx - sum_x²/n。
+    # 等价形式 = sqrt(MSE·sum_xx / (n·sum_xx - sum_x²))；此前漏乘 sum_xx(即 Σx²)，
+    # 会把截距标准误低估 sqrt(Σx²) 倍，进而高估 Egger 检验的显著性。
+    se_intercept = math.sqrt(ss_res / (n - 2) * sum_xx / (n * sum_xx - sum_x ** 2)) if (n * sum_xx - sum_x ** 2) > 0 else float("nan")
     if math.isnan(se_intercept) or se_intercept == 0:
         return {"intercept": intercept, "p_value": float("nan")}
     t_stat = intercept / se_intercept
@@ -345,29 +355,65 @@ def _norm_sf(x: float) -> float:
     return 1.0 - _norm_cdf(x)
 
 
+def _z_for_confidence(confidence_level: float) -> float:
+    """按置信水平求双侧临界 z 值 z = Φ^{-1}(1-(1-cl)/2)。
+
+    默认 cl=0.95 时 z≈1.96，与既有 Z_95 常量一致，故默认行为不变。
+    非法/缺失的置信水平回退到 0.95。
+    """
+    cl = confidence_level if confidence_level and 0 < confidence_level < 1 else 0.95
+    q = 1.0 - (1.0 - cl) / 2.0
+    try:
+        from scipy.stats import norm
+
+        return float(norm.ppf(q))
+    except Exception:
+        # 无 scipy 时复用 sample_size 服务内置的纯 Python 正态分位数近似
+        from backend.modules.sample_size.service import _z_ppf
+
+        return _z_ppf(q)
+
+
 def _chi2_sf(x: float, df: int) -> float:
-    """卡方分布生存函数 (近似)"""
+    """卡方分布生存函数。
+
+    优先使用 scipy 的精确值；仅在 scipy 不可用时回退 Wilson-Hilferty 近似
+    （该近似随 df 减小误差增大，故仅作兜底，正式环境一律走精确值）。
+    """
     if df <= 0:
         return 1.0
     if x <= 0:
         return 1.0
-    # Wilson-Hilferty 近似
-    z = ((x / df) ** (1.0 / 3.0) - (1 - 2.0 / (9 * df))) / math.sqrt(2.0 / (9 * df))
-    return _norm_sf(z)
+    try:
+        from scipy.stats import chi2
+
+        return float(chi2.sf(x, df))
+    except Exception:
+        # Wilson-Hilferty 近似（df 越小误差越大）
+        z = ((x / df) ** (1.0 / 3.0) - (1 - 2.0 / (9 * df))) / math.sqrt(2.0 / (9 * df))
+        return _norm_sf(z)
 
 
 def _t_sf(t: float, df: int) -> float:
-    """t 分布生存函数 (近似)"""
+    """t 分布生存函数。
+
+    优先使用 scipy 的精确值；仅在 scipy 不可用时回退 Fisher 正态近似。
+    """
     if df <= 0:
         return 0.5
-    if df > 200:
-        return _norm_sf(t)
-    # Fisher 近似: z = sqrt(df * ln(1 + t^2/df))
-    z = math.sqrt(df * math.log(1 + t * t / df))
-    # 符号修正
-    if t < 0:
-        z = -z
-    return _norm_sf(z)
+    try:
+        from scipy.stats import t as _t_dist
+
+        return float(_t_dist.sf(t, df))
+    except Exception:
+        if df > 200:
+            return _norm_sf(t)
+        # Fisher 近似: z = sqrt(df * ln(1 + t^2/df))
+        z = math.sqrt(df * math.log(1 + t * t / df))
+        # 符号修正
+        if t < 0:
+            z = -z
+        return _norm_sf(z)
 
 
 def _rank(values: List[float]) -> List[float]:
@@ -408,8 +454,16 @@ class MetaAnalysisService:
         :param confidence_level: 置信水平 (默认 0.95)
         :return: Meta 分析结果字典
         """
+        # 空研究列表属于用户输入问题, 直接返回 error, 不抛异常 (避免路由 500)
+        if not studies:
+            return {"error": "studies 不能为空，至少需要 1 项研究"}
+
         em = effect_measure.upper()
         mt = model_type.lower()
+
+        # 置信区间的双侧临界 z 值由 confidence_level 决定；默认 0.95 时 z≈1.96，
+        # 与既有 Z_95 常量一致，故默认行为不变。
+        z_crit = _z_for_confidence(confidence_level)
 
         # 计算各研究效应量
         study_results = []
@@ -421,11 +475,11 @@ class MetaAnalysisService:
                 "year": s.get("year"),
                 "effect_size": effect,
                 "standard_error": se,
-                "ci_lower": effect - Z_95 * se if not math.isnan(effect) and not math.isnan(se) else float("nan"),
-                "ci_upper": effect + Z_95 * se if not math.isnan(effect) and not math.isnan(se) else float("nan"),
+                "ci_lower": effect - z_crit * se if not math.isnan(effect) and not math.isnan(se) else float("nan"),
+                "ci_upper": effect + z_crit * se if not math.isnan(effect) and not math.isnan(se) else float("nan"),
                 "display_effect": to_display_effect(effect, em),
-                "display_ci_lower": to_display_effect(effect - Z_95 * se, em) if not math.isnan(effect) and not math.isnan(se) else float("nan"),
-                "display_ci_upper": to_display_effect(effect + Z_95 * se, em) if not math.isnan(effect) and not math.isnan(se) else float("nan"),
+                "display_ci_lower": to_display_effect(effect - z_crit * se, em) if not math.isnan(effect) and not math.isnan(se) else float("nan"),
+                "display_ci_upper": to_display_effect(effect + z_crit * se, em) if not math.isnan(effect) and not math.isnan(se) else float("nan"),
                 "raw_data": s,
             })
 
@@ -437,10 +491,10 @@ class MetaAnalysisService:
 
         # 合并效应量
         if mt == "fixed":
-            pooled = fixed_effect_model(effects, ses)
+            pooled = fixed_effect_model(effects, ses, z_crit)
             model_used = "fixed"
         else:
-            pooled = random_effect_model(effects, ses)
+            pooled = random_effect_model(effects, ses, z_crit)
             model_used = "random"
 
         # 计算各研究权重

@@ -302,6 +302,43 @@ def test_plan_baseline_must_match_raw_fact_value_and_unit():
     assert any("基线指标" in issue for issue in wrong_unit.issues)
 
 
+@pytest.mark.parametrize(
+    ("name", "code", "value", "unit"),
+    [
+        ("BMI ((Kg/m*2)", "BMI", 24.3, "Kg/m^2"),
+        ("身高(厘米)", "HEIGHT", 178, "cm"),
+        ("体重(公斤)", "WEIGHT", 77, "kg"),
+    ],
+)
+def test_plan_baseline_unit_can_be_extracted_from_ooh_field_name(name, code, value, unit):
+    snapshot = {
+        "diagnosisData": [
+            {
+                "menuList": [
+                    {
+                        "fieldList": [
+                            {"name": name, "code": code, "value": str(value)}
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    hook = PlanValidationHook()
+
+    accepted = hook.run(
+        {"planContent": _baseline_plan(value, code=code, unit=unit)},
+        {"snapshot": snapshot},
+    )
+    assert not any("基线指标" in issue for issue in accepted.issues)
+
+    wrong_unit = hook.run(
+        {"planContent": _baseline_plan(value, code=code, unit="mg/dL")},
+        {"snapshot": snapshot},
+    )
+    assert any("基线指标" in issue for issue in wrong_unit.issues)
+
+
 def test_plan_baseline_without_raw_fact_is_rejected_even_if_code_was_seen_in_llm_profile():
     result = PlanValidationHook().run(
         {"planContent": _baseline_plan(7.2)},

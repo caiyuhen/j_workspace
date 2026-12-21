@@ -227,6 +227,7 @@ def save_plan(
     plan_content: Dict[str, Any],
     trace_id: str,
     ooh: Optional[OOHClient] = None,
+    task_id: Optional[str] = None,
 ) -> HealthPlan:
     # 同一患者、同一 trace 的生成重试直接复用已落库计划，避免外部超时后重复建计划。
     existing = _find_plan_by_trace(db, patient_pk, trace_id)
@@ -253,6 +254,7 @@ def save_plan(
         psychology_routine=execution.get("psychologyAndRoutine"),
         tracking_adjustment=plan_content.get("trackingAndAdjustment"),
         plan_content=plan_content,
+        task_id=task_id,
         source="agent",
         valid_from=now,
         valid_to=now + timedelta(days=365),

@@ -10,7 +10,8 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import AgentRun, AgentRunEvent
+from app.db.models import AgentRun
+from app.services import mongo_log_service as logs
 from app.services.ooh_outbox_service import safe_error
 
 
@@ -53,6 +54,7 @@ def _resume_existing_run(db: Session, run: AgentRun) -> AgentRun:
         trace_id = current.trace_id if current is not None else run.trace_id
         raise AgentRunAlreadyRunning(f"生成任务正在执行: {trace_id}")
     db.refresh(run)
+    _emit_event(run, "run", "RETRY", detail=f"attempt={run.attempt}")
     return run
 
 
@@ -89,6 +91,7 @@ def begin_run(
     db.add(run)
     try:
         db.commit()
+        _emit_event(run, "run", "STARTED", detail=f"trigger={trigger}")
         return run
     except IntegrityError:
         # 两个请求可能同时通过“先查后插”；唯一索引只允许一个 idempotency key。
@@ -104,6 +107,32 @@ def begin_run(
         return _resume_existing_run(db, run)
 
 
+def _emit_event(
+    run: AgentRun,
+    stage: str,
+    status: str,
+    *,
+    duration_ms: Optional[float] = None,
+    detail: str = "",
+) -> None:
+    logs.record_agent_event(
+        run_id=run.id,
+        stage=stage,
+        status=status,
+        attempt=run.attempt,
+        duration_ms=duration_ms,
+        detail=detail,
+        trace_id=run.trace_id,
+        patient_id=run.patient_id,
+        plan_id=run.plan_id,
+        context={
+            "trigger": run.trigger,
+            "ooh_patient_id": run.ooh_patient_id,
+            "error_code": run.error_code,
+        },
+    )
+
+
 def record_event(
     db: Session,
     run: AgentRun,
@@ -112,16 +141,9 @@ def record_event(
     duration_ms: Optional[float] = None,
     detail: str = "",
 ) -> None:
-    db.add(AgentRunEvent(
-        run_id=run.id,
-        stage=stage,
-        attempt=run.attempt,
-        status=status,
-        duration_ms=round(duration_ms, 3) if duration_ms is not None else None,
-        detail=(detail or "")[:2000] or None,
-    ))
     run.stage = stage
     db.commit()
+    _emit_event(run, stage, status, duration_ms=duration_ms, detail=detail)
 
 
 def fail_run(db: Session, run: AgentRun, stage: str, exc: Exception, duration_ms: float) -> None:
@@ -130,15 +152,12 @@ def fail_run(db: Session, run: AgentRun, stage: str, exc: Exception, duration_ms
     run.error_code = type(exc).__name__
     run.error_message = safe_error(exc)
     run.finished_at = _now()
-    db.add(AgentRunEvent(
-        run_id=run.id,
-        stage=stage,
-        attempt=run.attempt,
-        status="FAILED",
-        duration_ms=round(duration_ms, 3),
-        detail=safe_error(exc),
-    ))
     db.commit()
+    _emit_event(
+        run, stage, "FAILED",
+        duration_ms=duration_ms,
+        detail=safe_error(exc),
+    )
 
 
 def succeed_run(db: Session, run: AgentRun, result: Dict[str, Any]) -> None:
@@ -148,6 +167,12 @@ def succeed_run(db: Session, run: AgentRun, result: Dict[str, Any]) -> None:
     run.error_message = None
     run.finished_at = _now()
     db.commit()
+    _emit_event(
+        run,
+        "pipeline",
+        "SUCCESS",
+        detail=f"plan_id={result.get('plan_id')} tasks={result.get('task_count')}",
+    )
 
 
 @contextmanager
@@ -155,6 +180,7 @@ def tracked_stage(db: Session, run: AgentRun, stage: str) -> Iterator[None]:
     started = time.perf_counter()
     run.stage = stage
     db.commit()
+    _emit_event(run, stage, "STARTED")
     try:
         yield
     except Exception as exc:

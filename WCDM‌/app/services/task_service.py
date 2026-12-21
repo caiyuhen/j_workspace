@@ -22,7 +22,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditLog, HealthPlan, ScaleBinding, Task, TaskCompletion
+from app.db.models import HealthPlan, ScaleBinding, Task, TaskCompletion
+from app.services import mongo_log_service as logs
 
 # 监测记录表（每日体征/体重等）的量表编码前缀；心理量表（HADS 等）不在此列
 _MONITOR_SCALE_PREFIX = "MON-T"
@@ -49,14 +50,17 @@ def _record_task_status_transition(
         "reason": reason,
     }
     payload.update(extra)
-    db.add(AuditLog(
+    logs.record_audit_after_commit(
+        db,
         trace_id=None,
         patient_id=task.patient_id,
+        plan_id=task.plan_id,
+        run_id=payload.get("run_id"),
         hook="task",
         action="STATUS_TRANSITION",
         detail=f"任务 {task.id} 状态 {from_status} -> {to_status}（{reason}）",
         payload=payload,
-    ))
+    )
 
 # 标题相似度阈值：不同类目下 >= 该值才判定为“类似任务”
 SIMILAR_THRESHOLD = 0.85

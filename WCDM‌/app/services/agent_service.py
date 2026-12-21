@@ -28,6 +28,7 @@ from app.agent.hooks.audit import AuditHook
 from app.db.models import Conversation, Message, OOHMeasuredFact
 from app.services import (
     agent_run_service,
+    mongo_log_service as logs,
     patient_service,
     plan_service,
     scale_service,
@@ -101,6 +102,7 @@ def run_full_pipeline(
     idempotency_key: Optional[str] = None,
     trace_id: Optional[str] = None,
     trigger: str = "MANUAL",
+    task_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     ooh = ooh or OOHClient()
     llm = llm or LLMClient()
@@ -116,6 +118,14 @@ def run_full_pipeline(
 
     run_id = run.id
     run_started = time.perf_counter()
+    audit = AuditHook(
+        db,
+        run.trace_id,
+        patient_id=run.patient_id,
+        run_id=run_id,
+        plan_id=run.plan_id,
+        ooh_patient_id=ooh_patient_id,
+    )
     try:
         if run.engine_result:
             engine_payload = dict(run.engine_result)
@@ -127,7 +137,7 @@ def run_full_pipeline(
             result = AgentRunResult(**engine_payload)
         else:
             with agent_run_service.tracked_stage(db, run, "engine"):
-                engine = AgentEngine(ooh=ooh, llm=llm)
+                engine = AgentEngine(ooh=ooh, llm=llm, audit_hook=audit)
                 result = engine.run(
                     ooh_patient_id, progress=progress, trace_id=run.trace_id
                 )
@@ -151,20 +161,16 @@ def run_full_pipeline(
             )
             db.commit()
             run.patient_id = patient.id
-            audit = AuditHook(db, result.trace_id, patient_id=patient.id)
-            for entry in result.loop_log:
-                audit.record(
-                    action=entry["stage"] + ":" + entry["status"],
-                    detail=entry.get("detail", ""),
-                    hook=entry["stage"],
-                )
+            audit.patient_id = patient.id
 
         with agent_run_service.tracked_stage(db, run, "plan"):
             plan = plan_service.save_plan(
                 db, patient.id, ooh_patient_id, result.plan,
-                result.trace_id, ooh=ooh,
+                result.trace_id, ooh=ooh, task_id=task_id,
             )
             run.plan_id = plan.id
+            audit.plan_id = plan.id
+            logs.link_run_to_plan(run_id, plan.id)
 
         with agent_run_service.tracked_stage(db, run, "tasks"):
             tasks = task_service.save_tasks(db, plan, result.tasks)

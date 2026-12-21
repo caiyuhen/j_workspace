@@ -539,18 +539,34 @@ class ProjectAutoComplete:
                     project_id, AUTOCOMPLETE_TOTAL_WALL_TIMEOUT_S,
                 )
                 _outer.extra["timed_out"] = True
+                # wait_for 超时会取消 body 协程、丢弃其局部变量；但 body 每完成
+                # 一个阶段就把快照写入 _outer.extra（在协程之外），故此处回收已
+                # 完成阶段明细，避免一次超时把此前已生成并落盘的全部交付物一并丢弃。
+                _partial = list(_outer.extra.get("partial_stages_detail") or [])
+                _completed = int(_outer.extra.get("partial_completed", 0) or 0)
+                _failed = int(_outer.extra.get("partial_failed", 0) or 0)
+                _skipped = int(_outer.extra.get("partial_skipped", 0) or 0)
+                _scored = int(_outer.extra.get("partial_scored_count", 0) or 0)
+                _score_sum = float(
+                    _outer.extra.get("partial_total_score_sum", 0.0) or 0.0
+                )
+                _overall = round(_score_sum / _scored, 2) if _scored > 0 else 0.0
+                _proj = self._get_project_info(project_id)
                 return {
                     "project_id": project_id,
-                    "project_name": self._get_project_info(project_id).get("name", "") if self._get_project_info(project_id) else "",
-                    "total_stages": 0,
-                    "completed_stages": 0,
-                    "failed_stages": 0,
-                    "skipped_stages": 0,
-                    "stages_detail": [],
-                    "overall_score": 0.0,
+                    "project_name": _proj.get("name", "") if _proj else "",
+                    # 超时属「部分完成」：total_stages 记为已处理的阶段数
+                    "total_stages": len(_partial),
+                    "completed_stages": _completed,
+                    "failed_stages": _failed,
+                    "skipped_stages": _skipped,
+                    "stages_detail": _partial,
+                    "overall_score": _overall,
+                    "timed_out": True,
                     "summary": (
                         f"自动完成全局超时（{AUTOCOMPLETE_TOTAL_WALL_TIMEOUT_S//60} 分钟）："
-                        "下游 LLM 或服务不可用，请稍后重试或联系管理员。"
+                        f"已完成 {_completed}/{len(_partial)} 个阶段（其余因超时中止），"
+                        "请稍后重试或联系管理员。"
                     ),
                 }
 
@@ -724,6 +740,24 @@ class ProjectAutoComplete:
         # 各阶段完整正文，供流程末尾做跨文档一致性校验
         # （stages_detail 中仅保留 200 字预览，不足以比对）
         stage_contents: Dict[str, str] = {}
+
+        def _publish_partial() -> None:
+            """把当前进度快照写入外层上下文（``_outer.extra``）。
+
+            外层 ``auto_complete`` 用 ``asyncio.wait_for`` 包裹本协程，墙钟
+            超时会取消本协程、丢弃全部局部变量；但 ``_outer.extra`` 在协程
+            之外创建，故每完成一个阶段就同步快照，超时分支即可回收已完成
+            阶段明细，避免一次超时把此前已生成并落盘的全部交付物一并丢弃。
+            """
+            try:
+                _outer.extra["partial_stages_detail"] = list(stages_detail)
+                _outer.extra["partial_completed"] = completed_count
+                _outer.extra["partial_failed"] = failed_count
+                _outer.extra["partial_skipped"] = skipped_count
+                _outer.extra["partial_total_score_sum"] = total_score_sum
+                _outer.extra["partial_scored_count"] = scored_count
+            except Exception:
+                pass
 
         for stage_info in active_stages:
             stage_name = stage_info["stage"]
@@ -1022,6 +1056,8 @@ class ProjectAutoComplete:
                     "preview": preview,
                     "file_path": file_path if status in ("completed", "failed") and content and content.strip() else None,
                 })
+                # 阶段结果已入账，同步快照供超时分支回收
+                _publish_partial()
 
                 # 报告：此阶段已完成
                 stage_status_label = "✅ 通过" if status == "completed" else "❌ 未通过"
@@ -1049,6 +1085,8 @@ class ProjectAutoComplete:
                     },
                     "preview": "",
                 })
+                # 阶段失败结果已入账，同步快照供超时分支回收
+                _publish_partial()
 
                 # 报告：此阶段异常
                 _report_progress(

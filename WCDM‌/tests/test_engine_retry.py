@@ -5,6 +5,7 @@ import pytest
 
 from app.adapters.ooh.client import OOHError
 from app.agent.engine import AgentEngine
+from app.agent.hooks.audit import AuditHook
 from app.agent.hooks.base import HookResult
 
 
@@ -219,3 +220,46 @@ def test_task_validation_feedback_retry_uses_corrected_tasks(monkeypatch, tmp_pa
     result = engine.run(1)
     assert result.tasks == corrected
     assert any("请修正 dayOffset" in prompt for prompt in llm.task_calls)
+
+
+def test_validation_states_include_attempts_issues_and_run_context(
+    monkeypatch, tmp_path, mongo_logs
+):
+    llm = FakeLLM(
+        structured_responses=[{}, _valid_structured()],
+        task_responses=[[_daily()]],
+    )
+    engine, _ = _engine(
+        monkeypatch,
+        tmp_path,
+        llm,
+        task_results=[
+            HookResult.fail(["dayOffset 非法"], "请修正 dayOffset"),
+            HookResult.ok(data={"applicable_dimensions": []}),
+        ],
+    )
+    plan_results = iter([
+        HookResult.fail(["目标不可衡量"], "请补齐衡量指标"),
+        HookResult.ok(),
+    ])
+    engine.plan_hook = SimpleNamespace(run=lambda *_args: next(plan_results))
+    engine.audit = AuditHook(
+        None, "trace-engine-context", patient_id=88, run_id=99, plan_id=100
+    )
+
+    engine.run(1)
+
+    docs = mongo_logs.documents("audit_log")
+    for action, attempt in (
+        ("structure_validation:fail", 1),
+        ("plan_validation:fail", 1),
+        ("task_validation:fail", 1),
+    ):
+        doc = next(item for item in docs if item["action"] == action)
+        assert doc["run_id"] == 99
+        assert doc["patient_id"] == 88
+        assert doc["plan_id"] == 100
+        assert doc["payload"]["attempt"] == attempt
+        assert doc["payload"]["issues"]
+    assert any(doc["action"] == "plan_validation:pass" for doc in docs)
+    assert any(doc["action"] == "task_validation:pass" for doc in docs)

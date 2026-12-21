@@ -109,6 +109,7 @@ class HealthPlan(Base):
     plan_content: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)
     source: Mapped[str] = mapped_column(String(32), nullable=False)                       # AI_AGENT 等
     ooh_plan_id: Mapped[Optional[int]] = mapped_column(Integer)
+    task_id: Mapped[Optional[str]] = mapped_column(String(64), comment="OOH 管理计划生成任务 ID")
     valid_from: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     valid_to: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     validation_log: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)

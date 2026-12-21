@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -24,6 +25,9 @@ from app.db.models import (
     PlanDoctor,
     PlanRevision,
 )
+from app.services import mongo_log_service as logs
+
+logger = logging.getLogger(__name__)
 
 # ------------------------------------------------------------ 异常
 class DoctorPlanError(ValueError):
@@ -367,13 +371,15 @@ def _build_diff(base_content: Dict[str, Any], changes: Dict[str, Any]) -> List[D
 
 def _write_audit(db: Session, plan: HealthPlan, doctor: Doctor, action: str,
                  payload: Dict[str, Any], detail: str) -> None:
-    db.add(AuditLog(
+    logs.record_audit_after_commit(
+        db,
         patient_id=plan.patient_id,
+        plan_id=plan.id,
         hook="DOCTOR_PLAN_EDIT",
         action=action,
         payload={"plan_id": plan.id, "doctor_id": doctor.id, "doctor_name": doctor.name, **payload},
         detail=detail,
-    ))
+    )
 
 
 # ------------------------------------------------------------ 草稿保存
@@ -529,19 +535,56 @@ def latest_published_opinion(db: Session, plan_id: int) -> Optional[Dict[str, An
 
 
 def list_audit_logs(db: Session, plan: HealthPlan) -> List[Dict[str, Any]]:
-    rows = (
+    pg_rows = (
         db.query(AuditLog)
         .filter(AuditLog.patient_id == plan.patient_id, AuditLog.hook == "DOCTOR_PLAN_EDIT")
         .order_by(AuditLog.id.desc())
         .all()
     )
-    return [
-        {
-            "id": r.id,
-            "action": r.action,
-            "detail": r.detail,
-            "payload": r.payload,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
-        }
-        for r in rows
-    ]
+    mongo_rows: List[Dict[str, Any]] = []
+    try:
+        mongo_rows = logs.find_documents("audit_log", {
+            "patient_id": plan.patient_id,
+            "hook": "DOCTOR_PLAN_EDIT",
+        })
+    except Exception:
+        logger.warning("MongoDB 审计日志读取失败，仅返回 PostgreSQL 历史", exc_info=True)
+
+    backfilled_event_ids = {
+        str(row.get("event_id"))
+        for row in mongo_rows
+        if row.get("event_id")
+    }
+    entries = []
+    for row in pg_rows:
+        if f"pg:audit_log:{row.id}" in backfilled_event_ids:
+            continue
+        entries.append((row.created_at, row.id, {
+            "id": row.id,
+            "action": row.action,
+            "detail": row.detail,
+            "payload": row.payload,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }))
+    for row in mongo_rows:
+        created_at = row.get("created_at")
+        entries.append((created_at, row.get("id"), {
+            "id": row.get("id"),
+            "action": row.get("action"),
+            "detail": row.get("detail"),
+            "payload": row.get("payload"),
+            "created_at": created_at.isoformat() if created_at else None,
+        }))
+
+    def _sort_key(entry):
+        created_at, audit_id, _ = entry
+        if created_at is None:
+            created_ts = float("-inf")
+        elif created_at.tzinfo is None:
+            created_ts = created_at.replace(tzinfo=timezone.utc).timestamp()
+        else:
+            created_ts = created_at.timestamp()
+        return created_ts, audit_id or 0
+
+    entries.sort(key=_sort_key, reverse=True)
+    return [entry[2] for entry in entries]

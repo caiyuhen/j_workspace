@@ -74,7 +74,7 @@ UPGRADE_FACTORS = [
         "id": "large_effect",
         "name": "大效应量",
         "name_en": "Large Effect",
-        "description": "效应量 RR > 2 或 RR < 0.5",
+        "description": "效应量 RR > 2 或 RR < 0.5 记 +1；RR > 5 或 RR < 0.2 记 +2",
     },
     {
         "id": "dose_response",
@@ -98,6 +98,10 @@ QUALITY_LEVELS = {
     2: {"level": "low", "label": "低", "label_en": "Low", "color": "orange",
         "description": "进一步研究很可能对效应估计有重要影响，很可能改变信心"},
     1: {"level": "very_low", "label": "极低", "label_en": "Very Low", "color": "red",
+        "description": "对效应估计的任何估计都不确定"},
+    # 得分为 0 时同样映射为「极低」：五级降级全部 serious 时理论下限为 0，
+    # 不能再被钳到 1 而给出偏高等级。
+    0: {"level": "very_low", "label": "极低", "label_en": "Very Low", "color": "red",
         "description": "对效应估计的任何估计都不确定"},
 }
 
@@ -129,10 +133,14 @@ class GradeService:
         large_effect: bool = False,
         dose_response: bool = False,
         plausible_confounding: bool = False,
+        large_effect_rr: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         根据 GRADE 因素计算最终证据等级
         :param study_type: RCT 或 observational
+        :param large_effect_rr: 大效应量对应的效应量点估计（如 RR/HR），
+            提供且 >5 或 <0.2 时按 GRADE 记 +2 级（极强效应），否则 +1 级；
+            未提供时保守按 +1 级处理。
         :return: {"score": int, "level": str, "label": str, "factors": [...]}
         """
         # 起始分: RCT = 4 (high), 观察性研究 = 2 (low)
@@ -168,18 +176,30 @@ class GradeService:
                 fid = factor_def["id"]
                 is_applied = locals().get(fid, False)
                 if is_applied:
-                    score += 1
+                    # GRADE：大效应量分两级——RR 2~5（或 0.5~0.2）记 +1，
+                    # RR > 5 或 < 0.2（近乎排除混杂所致）记 +2。仅当调用方
+                    # 给出效应量点估计时才判定 +2，否则保守按 +1 处理。
+                    delta = 1
+                    if (fid == "large_effect" and large_effect_rr is not None):
+                        try:
+                            rr = float(large_effect_rr)
+                        except (TypeError, ValueError):
+                            rr = None
+                        if rr is not None and rr > 0 and (rr > 5.0 or rr < 0.2):
+                            delta = 2
+                    score += delta
                     upgrade_applied.append({
                         "id": fid,
                         "name": factor_def["name"],
                         "name_en": factor_def["name_en"],
                         "description": factor_def["description"],
+                        "delta": delta,
                     })
 
-        # 确保得分在 1-4 范围内
-        score = max(1, min(4, score))
+        # 确保得分在 0-4 范围内：下限 0（五级降级全 serious 时），上限 4（升级不得突破顶级）
+        score = max(0, min(4, score))
 
-        quality_info = QUALITY_LEVELS.get(score, QUALITY_LEVELS[1])
+        quality_info = QUALITY_LEVELS.get(score, QUALITY_LEVELS[0])
 
         return {
             "score": score,
@@ -222,7 +242,14 @@ class GradeService:
             large_effect=data.get("large_effect", False),
             dose_response=data.get("dose_response", False),
             plausible_confounding=data.get("plausible_confounding", False),
+            large_effect_rr=data.get("large_effect_rr"),
         )
+
+        # 把大效应量点估计随 meta 一并落库，供后续重算/序列化时复现 +2 判定，
+        # 避免「创建时 +2、再次计算回落 +1」的口径不一致。
+        meta = dict(data.get("meta") or {})
+        if data.get("large_effect_rr") is not None:
+            meta["large_effect_rr"] = data.get("large_effect_rr")
 
         assessment = GradeAssessment(
             user_id=user_id,
@@ -244,7 +271,7 @@ class GradeService:
             effect_estimate=data.get("effect_estimate"),
             confidence_interval=data.get("confidence_interval"),
             notes=data.get("notes"),
-            meta=data.get("meta"),
+            meta=meta or None,
         )
         db.add(assessment)
         db.commit()
@@ -305,6 +332,7 @@ class GradeService:
             large_effect=a.large_effect,
             dose_response=a.dose_response,
             plausible_confounding=a.plausible_confounding,
+            large_effect_rr=(a.meta or {}).get("large_effect_rr"),
         )
         a.quality_level = calc["level"]
         a.quality_score = calc["score"]
@@ -477,6 +505,7 @@ class GradeService:
                 large_effect=a.large_effect,
                 dose_response=a.dose_response,
                 plausible_confounding=a.plausible_confounding,
+                large_effect_rr=(a.meta or {}).get("large_effect_rr"),
             )
 
         data = {
@@ -492,6 +521,7 @@ class GradeService:
             "imprecision": a.imprecision,
             "publication_bias": a.publication_bias,
             "large_effect": a.large_effect,
+            "large_effect_rr": (a.meta or {}).get("large_effect_rr"),
             "dose_response": a.dose_response,
             "plausible_confounding": a.plausible_confounding,
             "quality_level": a.quality_level,

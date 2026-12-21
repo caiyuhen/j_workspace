@@ -27,10 +27,10 @@ from app.db.models import (
     HealthPlan,
     ScaleBinding,
     ScaleDefinition,
-    ScaleReviewAudit,
     ScaleSubmission,
     Task,
 )
+from app.services import mongo_log_service as logs
 
 logger = logging.getLogger(__name__)
 
@@ -275,7 +275,8 @@ def review_scale(
     definition.review_note = note or None
     if approved:
         definition.reviewed_schema_hash = schema_hash
-    audit = ScaleReviewAudit(
+    logs.record_scale_review_after_commit(
+        db,
         scale_id=definition.id,
         action=action,
         reviewer=reviewer,
@@ -283,7 +284,6 @@ def review_scale(
         schema_version=str(definition.version),
         schema_hash=schema_hash,
     )
-    db.add(audit)
     db.commit()
     db.refresh(definition)
     return definition

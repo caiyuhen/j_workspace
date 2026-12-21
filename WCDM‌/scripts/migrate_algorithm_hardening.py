@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from sqlalchemy import Numeric, inspect, text  # noqa: E402
+from sqlalchemy import Float, Numeric, inspect, text  # noqa: E402
 from sqlalchemy.engine import Connection  # noqa: E402
 
 from app.db.base import Base  # noqa: E402
@@ -111,6 +111,8 @@ def _column_names(conn: Connection, table: str) -> set[str]:
 def _is_decimal_column(column: Dict[str, Any]) -> bool:
     """接受浮点及保留小数位的 NUMERIC，拒绝 INTEGER/NUMERIC(x,0)。"""
     column_type = column.get("type")
+    if isinstance(column_type, Float):
+        return True
     if not isinstance(column_type, Numeric):
         return False
     scale = getattr(column_type, "scale", None)

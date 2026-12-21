@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import psycopg
 
 DSN = "postgresql://postgres:postgres@192.168.0.214:5432/wcdm"
+LOG_COUNT_TABLES = ("audit_log", "agent_run_event", "scale_review_audit")
 SQL_LOG = []
 RESULT = {}
 
@@ -204,10 +205,29 @@ with psycopg.connect(DSN, client_encoding="UTF8") as conn, conn.cursor() as cur:
     """)
     # 精确行数：n_live_tup 仅为统计估算，评估口径以 count(*) 实测为准
     cur.execute("SELECT relname FROM pg_stat_user_tables ORDER BY relname")
-    for (tname,) in cur.fetchall():
+    table_names = [row[0] for row in cur.fetchall()]
+    for tname in table_names:
         run(cur, f"exact_count__{tname}", f"SELECT count(*) AS exact_rows FROM {tname}")
 
-out = {"generated_at": datetime.now(timezone.utc).isoformat(), "sql_log": SQL_LOG, "results": RESULT}
+# 这些结果保留原 PG 历史口径；MongoDB 新日志尚未合并，避免被误读为全量。
+SOURCES = {
+    "audit_overview": "postgresql_history_only: audit_log 未合并 MongoDB 新数据",
+    "audit_trace_gap": "postgresql_history_only: audit_log 未合并 MongoDB 新数据",
+    "time_range": "仅 audit_log 行为 postgresql_history_only；其余表为 PostgreSQL",
+    "table_rowcounts": "PostgreSQL 统计估算；audit_log/agent_run_event/scale_review_audit 不含 MongoDB 新数据",
+}
+for tname in LOG_COUNT_TABLES:
+    if tname in table_names:
+        SOURCES[f"exact_count__{tname}"] = (
+            f"postgresql_history_only: {tname} 未合并 MongoDB 新数据"
+        )
+
+out = {
+    "generated_at": datetime.now(timezone.utc).isoformat(),
+    "sql_log": SQL_LOG,
+    "results": RESULT,
+    "sources": SOURCES,
+}
 with open("/tmp/wcdm_eval_data.json", "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, indent=2, default=str)
 print("SQL statements executed:", len(SQL_LOG))

@@ -22,6 +22,8 @@ from httpx import (
 
 logger = logging.getLogger(__name__)
 
+from backend.core.algorithm_params import ALGORITHM_PARAMS
+
 
 def _new_trc(prefix: str = "rt") -> str:
     """生成一个短 trace id，用于日志关联（Fail-Safe 不抛出）。"""
@@ -55,11 +57,12 @@ except Exception:  # pragma: no cover - FS
 
 DEFAULT_RETRYABLE_STATUS: Set[int] = {429, 500, 502, 503, 504}
 
-DEFAULT_MAX_RETRIES = 5
-DEFAULT_BACKOFF_BASE = 2.0
-DEFAULT_BACKOFF_JITTER = 0.3
-DEFAULT_MIN_DELAY = 0.1
-DEFAULT_MAX_DELAY = 60.0
+# 重试退避参数（集中出处见 backend/core/algorithm_params.py）
+DEFAULT_MAX_RETRIES = ALGORITHM_PARAMS.retry_max_retries
+DEFAULT_BACKOFF_BASE = ALGORITHM_PARAMS.retry_backoff_base
+DEFAULT_BACKOFF_JITTER = ALGORITHM_PARAMS.retry_backoff_jitter
+DEFAULT_MIN_DELAY = ALGORITHM_PARAMS.retry_min_delay
+DEFAULT_MAX_DELAY = ALGORITHM_PARAMS.retry_max_delay
 
 
 def jittered_backoff(

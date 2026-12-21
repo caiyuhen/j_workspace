@@ -19,6 +19,7 @@ HookLoopEngine 生成能力，互不改写：任务流节点通过 module 字段
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -171,6 +172,39 @@ def compute_ready_status(tasks: List[Dict[str, Any]]) -> None:
         if status not in ("pending", "ready"):
             continue
         t["status"] = "ready" if not unmet_dependencies(t, tasks) else "pending"
+
+
+def _normalize_confirm_items(raw: Any) -> List[Any]:
+    """规范化节点预置确认事项（「请确认事项」），写入 ``task.meta["confirm_items"]``。
+
+    接受字符串列表（每项一条）、字典列表（可带 title / detail / risk），或单个
+    多行字符串（按行切分）。空项被丢弃；字典项 risk 非法时归一为 medium；上限
+    50 条以免节点元数据失控。产物由确认事项服务以 ``source=node`` 聚合展示。
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = raw.splitlines()
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: List[Any] = []
+    for entry in raw:
+        if isinstance(entry, str):
+            text = entry.strip()
+            if text:
+                out.append(text)
+        elif isinstance(entry, dict):
+            title = str(entry.get("title") or "").strip()
+            detail = str(entry.get("detail") or entry.get("text") or title or "").strip()
+            if not detail:
+                continue
+            risk = entry.get("risk")
+            out.append({
+                "title": title,
+                "detail": detail,
+                "risk": risk if risk in ("high", "medium", "low") else "medium",
+            })
+    return out[:50]
 
 
 # ============================================================
@@ -386,6 +420,14 @@ class TaskOrchestrationService:
         except (TypeError, ValueError):
             source_msg = None
         due_text = str(item.get("due_text") or "").strip()[:128]
+        meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        if "confirm_items" in item:
+            meta = {**meta}
+            confirm_items = _normalize_confirm_items(item.get("confirm_items"))
+            if confirm_items:
+                meta["confirm_items"] = confirm_items
+            else:
+                meta.pop("confirm_items", None)
         return TaskItem(
             flow_id=flow.id,
             user_id=user_id,
@@ -401,7 +443,7 @@ class TaskOrchestrationService:
             depends_on=[],
             source_conversation_id=conversation_id or item.get("source_conversation_id"),
             source_message_id=source_msg,
-            meta=item.get("meta") if isinstance(item.get("meta"), dict) else {},
+            meta=meta,
         )
 
     def add_task(self, db: Session, flow_id: int, data: Dict[str, Any],
@@ -459,6 +501,14 @@ class TaskOrchestrationService:
             task.order_index = int(data["order_index"])
         if isinstance(data.get("meta"), dict):
             task.meta = {**(task.meta or {}), **data["meta"]}
+        if "confirm_items" in data:
+            merged = {**(task.meta or {})}
+            confirm_items = _normalize_confirm_items(data.get("confirm_items"))
+            if confirm_items:
+                merged["confirm_items"] = confirm_items
+            else:
+                merged.pop("confirm_items", None)
+            task.meta = merged
         if "depends_on" in data:
             self._assign_dependencies(db, f, task, data["depends_on"])
         db.flush()
@@ -589,6 +639,46 @@ class TaskOrchestrationService:
             return _TASK_TIMEOUT_MEDIUM
         return _TASK_TIMEOUT_DEFAULT
 
+    def _persist_deliverable(
+        self,
+        task: TaskItem,
+        reply: str,
+        engine_data: Optional[Dict[str, Any]],
+        project_name: str,
+        project_id: Optional[Any],
+    ) -> Optional[str]:
+        """把节点产出落盘为交付物文件，返回文件绝对路径；非交付物模块或空产出返回 None。
+
+        引擎在「节点标题命中模块的交付物生成 handler」时已在 feedback() 落盘，
+        此时直接复用 data["file_path"]；否则（节点标题未命中生成闸门、走通用问答
+        回落，_fallback_qa=True 而跳过落盘）在此补写一份，使「自动执行」跑完的
+        节点始终有可下载的交付物，而不是只有前端看不到的 meta 摘要。
+        """
+        if not reply or not reply.strip():
+            return None
+        existing = engine_data.get("file_path") if isinstance(engine_data, dict) else None
+        if existing:
+            return existing
+        try:
+            from backend.core.agents.research_agent import ResearchAgent
+            from backend.core.deliverable_storage import MODULE_CN_MAP, save_deliverable
+        except Exception:  # noqa: BLE001 - 依赖导入失败不影响节点执行结果
+            logger.debug("交付物落盘依赖导入失败，跳过 task_id=%s", task.id)
+            return None
+        if task.module not in ResearchAgent.DELIVERABLE_MODULES:
+            return None
+        try:
+            return save_deliverable(
+                project_name=project_name or "独立对话",
+                stage_name=MODULE_CN_MAP.get(task.module, task.module),
+                module=task.module,
+                content=reply,
+                project_id=(str(project_id) if project_id else None),
+            )
+        except Exception:  # noqa: BLE001 - 落盘失败不影响节点执行结果
+            logger.exception("任务节点交付物落盘失败 task_id=%s", task.id)
+            return None
+
     async def execute_task(
         self,
         db: Session,
@@ -596,6 +686,8 @@ class TaskOrchestrationService:
         *,
         user_id: Optional[int] = None,
         project_context: str = "",
+        deliverable_project_name: str = "",
+        deliverable_project_id: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """执行任务节点：调用 HookLoopEngine 产出内容，并写回节点状态与 meta。
 
@@ -644,6 +736,20 @@ class TaskOrchestrationService:
         try:
             result = await asyncio.wait_for(engine.process(chat_request), timeout=timeout_s)
             reply = str(result.get("reply") or "")
+            # 结构化确认通道：模型按提示词约定在回复末尾输出 medag-confirm 块，
+            # 在此解析为一等事项并从正文剥离（避免 JSON 块污染交付物/质检），
+            # 落入 meta.confirm_items_structured 供确认服务以 source=structured 聚合。
+            # 未输出该块时 items 为空，确认服务自动回退解析正文的文本小节。
+            from backend.modules.confirmations.parser import extract_confirm_block
+
+            reply, _structured_raw = extract_confirm_block(reply)
+            _structured_confirm = _normalize_confirm_items(_structured_raw)
+            # 交付物落盘：命中模块生成器的节点已由引擎落盘，其余在此补写一份，
+            # 保证「自动执行」跑完的节点在任务流界面可直接查看/下载产出。
+            _deliverable_path = self._persist_deliverable(
+                task, reply, result.get("data"),
+                deliverable_project_name, deliverable_project_id,
+            )
             meta = {**(task.meta or {})}
             meta.update({
                 "last_run_at": _iso(started),
@@ -652,6 +758,13 @@ class TaskOrchestrationService:
                 "last_summary": (reply[:500] if reply else ""),
                 "last_conversation_message_id": (result.get("data") or {}).get("conversation_message_id"),
             })
+            if _structured_confirm:
+                meta["confirm_items_structured"] = _structured_confirm
+            else:
+                meta.pop("confirm_items_structured", None)
+            if _deliverable_path:
+                meta["deliverable_path"] = _deliverable_path
+                meta["deliverable_file"] = os.path.basename(_deliverable_path)
             task.meta = meta
             task.status = "done" if reply else "failed"
             db.commit()
@@ -663,6 +776,7 @@ class TaskOrchestrationService:
                 "module": task.module,
                 "reply": reply,
                 "reply_len": len(reply),
+                "deliverable_path": _deliverable_path,
                 "duration_ms": int((datetime.utcnow() - started).total_seconds() * 1000),
                 "error": None if reply else "引擎未返回内容",
             }
@@ -679,6 +793,109 @@ class TaskOrchestrationService:
             db.commit()
             return {"success": False, "task_id": task.id, "status": "failed",
                     "error": f"{type(exc).__name__}: {exc}"}
+
+    async def auto_execute_flow(
+        self,
+        db: Session,
+        flow_id: int,
+        *,
+        user_id: Optional[int] = None,
+        project_context: str = "",
+        deliverable_project_name: str = "",
+        deliverable_project_id: Optional[Any] = None,
+        max_steps: int = 200,
+    ) -> Dict[str, Any]:
+        """按依赖顺序自动跑完整条任务流（「自动执行」入口）。
+
+        规则：
+        - 只处理「前置全部 done」的节点，因此天然按拓扑顺序推进；
+        - 无 module 的节点直接标记 done（无内容产出，仅用于推进流程）；
+        - 有 module 的节点调用 execute_task 真实执行；
+        - 某节点失败即停止（后续节点依赖不满足），已完成的节点保留；
+        - 已 done 的节点跳过，故失败后重跑可续做，不会重复生成。
+        """
+        flow = self._get_flow(db, flow_id, user_id)
+        if not flow:
+            return {"success": False, "error": "任务流不存在"}
+
+        executed: List[Dict[str, Any]] = []
+        for _ in range(max_steps):
+            tasks = sorted(list(flow.tasks or []), key=lambda t: (t.order_index or 0, t.id or 0))
+            plain = [
+                {"id": t.id, "depends_on": list(t.depends_on or []), "status": t.status}
+                for t in tasks if t.id is not None
+            ]
+            candidate = None
+            for t in tasks:
+                if str(t.status) == "done":
+                    continue
+                self_plain = next((p for p in plain if p["id"] == t.id), None)
+                if self_plain is None:
+                    continue
+                if not unmet_dependencies(self_plain, plain):
+                    candidate = t
+                    break
+            if candidate is None:
+                # 没有可推进的节点：要么已全部完成，要么剩余节点被失败/阻塞节点卡住
+                break
+
+            if not candidate.module:
+                candidate.status = "done"
+                candidate.meta = {
+                    **(candidate.meta or {}),
+                    "auto_done": True,
+                    "auto_done_at": _iso(datetime.utcnow()),
+                }
+                db.commit()
+                executed.append({
+                    "task_id": candidate.id,
+                    "title": candidate.title,
+                    "action": "mark_done",
+                    "success": True,
+                })
+                continue
+
+            res = await self.execute_task(
+                db, candidate.id, user_id=user_id, project_context=project_context,
+                deliverable_project_name=deliverable_project_name,
+                deliverable_project_id=deliverable_project_id,
+            )
+            executed.append({
+                "task_id": candidate.id,
+                "title": candidate.title,
+                "action": "execute",
+                "module": candidate.module,
+                "success": bool(res.get("success")),
+                "error": res.get("error"),
+                "deliverable_file": os.path.basename(res["deliverable_path"])
+                if res.get("deliverable_path") else None,
+            })
+            if not res.get("success"):
+                db.refresh(flow)
+                return {
+                    "success": False,
+                    "error": res.get("error") or "节点执行失败",
+                    "failed_task_id": candidate.id,
+                    "executed": executed,
+                    "flow": self.serialize_flow(flow, detailed=True),
+                }
+
+        db.refresh(flow)
+        serialized = self.serialize_flow(flow, detailed=True)
+        remaining = [t["id"] for t in serialized["tasks"] if t["status"] != "done"]
+        # 全部完成则把流状态推进到 completed，避免停在进行中与实际不符
+        if not remaining and flow.status != "completed":
+            flow.status = "completed"
+            db.commit()
+            db.refresh(flow)
+            serialized = self.serialize_flow(flow, detailed=True)
+        return {
+            "success": not remaining,
+            "executed": executed,
+            "remaining": remaining,
+            "error": None if not remaining else "仍有节点未完成（依赖未满足或被失败节点阻塞）",
+            "flow": serialized,
+        }
 
     # ---------------- 从提取结果创建任务流 ----------------
     def create_flow_from_extraction(

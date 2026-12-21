@@ -71,9 +71,10 @@ def test_ensure_refresh_idempotent(monkeypatch, patient):
     monkeypatch.setattr(auto_refresh_service, "SessionLocal", lambda: _FakeSession())
 
     def _fake_pipeline(
-        db, ooh_patient_id, progress=None, trigger="MANUAL", idempotency_key=None
+        db, ooh_patient_id, progress=None, trigger="MANUAL", idempotency_key=None,
+        task_id=None,
     ):
-        calls.append(("pipeline", ooh_patient_id, idempotency_key))
+        calls.append(("pipeline", ooh_patient_id, idempotency_key, task_id))
         return {"plan_id": 123, "title": "刷新计划", "task_count": 5}
 
     monkeypatch.setattr(auto_refresh_service.agent_service, "run_full_pipeline", _fake_pipeline)
@@ -88,12 +89,18 @@ def test_ensure_refresh_idempotent(monkeypatch, patient):
 
     # 正常触发：复用 run_full_pipeline，并在结束后释放锁、关闭会话
     outcome = auto_refresh_service.ensure_refresh(
-        ooh_id, idempotency_key="request-1"
+        ooh_id, idempotency_key="request-1", task_id="task-10001"
     )
     assert outcome["status"] == "done"
     assert outcome["result"]["plan_id"] == 123
-    assert ("pipeline", ooh_id, "request-1") in calls
+    assert ("pipeline", ooh_id, "request-1", "task-10001") in calls
     assert "close" in calls
+    assert auto_refresh_service.is_refresh_running(ooh_id) is False
+
+    # 非幂等入口同样需要透传，确保首次生成在请求线程外落库 task_id
+    outcome = auto_refresh_service.ensure_refresh(ooh_id, task_id="task-10002")
+    assert outcome["status"] == "done"
+    assert ("pipeline", ooh_id, None, "task-10002") in calls
     assert auto_refresh_service.is_refresh_running(ooh_id) is False
 
 
@@ -519,8 +526,8 @@ def test_recent_failed_run_creates_cross_process_cooldown(monkeypatch, db, patie
 
 # ---------------------------------------------------------- skipped 审计
 class _RecordingAuditSession:
-    def __init__(self, rows):
-        self.rows = rows
+    def __init__(self):
+        self.info = {}
         self.commits = 0
         self.closed = False
 
@@ -533,11 +540,11 @@ class _RecordingAuditSession:
     def scalar(self):
         return 424242
 
-    def add(self, row):
-        self.rows.append(row)
-
     def commit(self):
         self.commits += 1
+        from app.services.mongo_log_service import _dispatch_pending_logs
+
+        _dispatch_pending_logs(self)
 
     def rollback(self):
         pass
@@ -549,7 +556,7 @@ class _RecordingAuditSession:
 @pytest.mark.parametrize(
     "reason", ["ooh_not_configured", "already_running", "failure_cooldown"]
 )
-def test_early_skip_persists_privacy_safe_audit(monkeypatch, reason):
+def test_early_skip_persists_privacy_safe_audit(monkeypatch, reason, mongo_logs):
     ooh_id = 999000777
     monkeypatch.setattr(
         auto_refresh_service, "ooh_configured", lambda: reason != "ooh_not_configured"
@@ -559,11 +566,10 @@ def test_early_skip_persists_privacy_safe_audit(monkeypatch, reason):
     elif reason == "failure_cooldown":
         auto_refresh_service._failure_cooldown_until[ooh_id] = time.monotonic() + 30
 
-    rows = []
     sessions = []
 
     def _session_factory():
-        session = _RecordingAuditSession(rows)
+        session = _RecordingAuditSession()
         sessions.append(session)
         return session
 
@@ -573,32 +579,38 @@ def test_early_skip_persists_privacy_safe_audit(monkeypatch, reason):
 
     assert outcome["status"] == "skipped"
     assert outcome["reason"] == reason
+    rows = mongo_logs.find_documents("audit_log", {
+        "hook": "auto_refresh",
+        "action": "REFRESH_SKIPPED",
+    })
     assert len(rows) == 1
     assert len(sessions) == 1
     assert sessions[0].commits == 1
     assert sessions[0].closed is True
 
     row = rows[0]
-    assert row.hook == "auto_refresh"
-    assert row.action == "REFRESH_SKIPPED"
-    assert row.patient_id == 424242
-    assert row.patient_id != ooh_id
-    assert row.detail is None
-    assert row.payload["trigger"] == "SCHEDULED"
-    assert row.payload["reason"] == reason
-    assert set(row.payload) <= {"trigger", "reason", "retry_after_seconds"}
+    assert row["hook"] == "auto_refresh"
+    assert row["action"] == "REFRESH_SKIPPED"
+    assert row["patient_id"] == 424242
+    assert row["patient_id"] != ooh_id
+    assert row["detail"] is None
+    assert row["payload"]["trigger"] == "SCHEDULED"
+    assert row["payload"]["reason"] == reason
+    assert set(row["payload"]) <= {"trigger", "reason", "retry_after_seconds"}
     if reason == "failure_cooldown":
-        assert row.payload["retry_after_seconds"] == outcome["retry_after_seconds"]
+        assert row["payload"]["retry_after_seconds"] == outcome["retry_after_seconds"]
     else:
-        assert "retry_after_seconds" not in row.payload
-    serialized = json.dumps(row.payload, ensure_ascii=False)
+        assert "retry_after_seconds" not in row["payload"]
+    serialized = json.dumps(row["payload"], ensure_ascii=False)
     assert str(ooh_id) not in serialized
 
 
-def test_db_failure_cooldown_audit_uses_internal_patient_id(monkeypatch, db, patient):
+def test_db_failure_cooldown_audit_uses_internal_patient_id(
+    monkeypatch, db, patient, mongo_logs
+):
     from datetime import datetime, timezone
 
-    from app.db.models import AgentRun, AuditLog
+    from app.db.models import AgentRun
 
     now = datetime.now(timezone.utc)
     db.add(AgentRun(
@@ -625,23 +637,23 @@ def test_db_failure_cooldown_audit_uses_internal_patient_id(monkeypatch, db, pat
     )
 
     assert outcome["reason"] == "failure_cooldown"
-    rows = db.query(AuditLog).filter(
-        AuditLog.hook == "auto_refresh",
-        AuditLog.action == "REFRESH_SKIPPED",
-        AuditLog.patient_id == patient.id,
-    ).all()
+    rows = mongo_logs.find_documents("audit_log", {
+        "hook": "auto_refresh",
+        "action": "REFRESH_SKIPPED",
+        "patient_id": patient.id,
+    })
     assert len(rows) == 1
     row = rows[0]
-    assert row.patient_id == patient.id
-    assert row.patient_id != patient.ooh_patient_id
-    assert row.detail is None
-    assert row.payload == {
+    assert row["patient_id"] == patient.id
+    assert row["patient_id"] != patient.ooh_patient_id
+    assert row["detail"] is None
+    assert row["payload"] == {
         "trigger": "API",
         "reason": "failure_cooldown",
         "retry_after_seconds": outcome["retry_after_seconds"],
     }
     assert "must-not-leak-secret-error" not in json.dumps(
-        {"payload": row.payload, "detail": row.detail}, ensure_ascii=False
+        {"payload": row["payload"], "detail": row["detail"]}, ensure_ascii=False
     )
 
 
